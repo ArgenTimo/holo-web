@@ -3,15 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "description": "The catalog contract: TypeScript types that generate the JSON Schema handed to the mobile team.",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "main": "./dist/cjs/index.js",
+  "types": "./dist/cjs/index.d.ts",
   "files": [
     "dist",
     "schema"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.cjs.json && tsc -p tsconfig.esm.json && node scripts/mark-esm.mjs",
+    "typecheck": "tsc -p tsconfig.cjs.json --noEmit",
     "schema": "node scripts/generate-schema.mjs",
     "test": "vitest run"
   },
@@ -19,5 +19,14 @@
     "ts-json-schema-generator": "^2.9.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.11"
+  },
+  "module": "./dist/esm/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/cjs/index.d.ts",
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js"
+    },
+    "./package.json": "./package.json"
   }
 }

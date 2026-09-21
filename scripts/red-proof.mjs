@@ -31,6 +31,7 @@ const CONFIG = 'functions/src/lib/config.ts';
 const CAPABILITIES = 'shared/src/capabilities.ts';
 const OUTPUT_FORMATS = 'shared/src/output-formats.ts';
 const SHARED_VALIDATION = 'shared/src/validation.ts';
+const FIRESTORE_RULES = 'firestore.rules';
 
 /**
  * @typedef {object} Mutation
@@ -41,7 +42,21 @@ const SHARED_VALIDATION = 'shared/src/validation.ts';
  * @property {string} find        exact source text to replace (must be unique)
  * @property {string} replace
  * @property {string[]} expectFail substrings of the test names that must fail
+ * @property {'emulator'} [requires] skipped, loudly, when the emulators are down
  */
+
+/** The rules tests skip without a Firestore emulator, so their mutations would
+ *  wrongly look like uncovered guarantees. */
+async function emulatorRunning() {
+  try {
+    const response = await fetch('http://127.0.0.1:8080/', {
+      signal: AbortSignal.timeout(1500),
+    });
+    return response.ok || response.status < 500;
+  } catch {
+    return false;
+  }
+}
 
 /** @type {Mutation[]} */
 const MUTATIONS = [
@@ -259,6 +274,36 @@ const MUTATIONS = [
     expectFail: ['gives up on', 'gives up rather than emitting a one-character command'],
   },
   {
+    id: 'rules-allow-anonymous',
+    guarantee: 'Firestore is closed to an unauthenticated client (07 §7.1)',
+    workspace: '@holo/functions',
+    requires: 'emulator',
+    file: FIRESTORE_RULES,
+    find: '    function signedIn() {\n      return request.auth != null;\n    }',
+    replace: '    function signedIn() {\n      return true;\n    }',
+    expectFail: ['cannot write to', 'cannot read', 'cannot read the catalog counter'],
+  },
+  {
+    id: 'rules-client-bumps-catalog',
+    guarantee: 'only the publish transaction may change the catalog counter (03 §3.1)',
+    workspace: '@holo/functions',
+    requires: 'emulator',
+    file: FIRESTORE_RULES,
+    find: '    match /meta/{docId} {\n      allow read: if signedIn();\n      allow write: if false;\n    }',
+    replace: '    match /meta/{docId} {\n      allow read: if signedIn();\n      allow write: if signedIn();\n    }',
+    expectFail: ['cannot write the catalog counter'],
+  },
+  {
+    id: 'rules-client-writes-audit',
+    guarantee: 'the audit trail is written server-side only (03 §3.1)',
+    workspace: '@holo/functions',
+    requires: 'emulator',
+    file: FIRESTORE_RULES,
+    find: '    match /audit/{entryId} {\n      allow read: if signedIn();\n      allow write: if false;\n    }',
+    replace: '    match /audit/{entryId} {\n      allow read: if signedIn();\n      allow write: if signedIn();\n    }',
+    expectFail: ['cannot write the audit trail'],
+  },
+  {
     id: 'stale-schema',
     guarantee: 'the committed JSON Schema cannot drift from the types',
     workspace: '@holo/shared',
@@ -328,7 +373,7 @@ function withMutation(mutation, fn) {
   }
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
 
   if (args.includes('--list')) {
@@ -336,7 +381,15 @@ function main() {
     return;
   }
 
-  const selected = args.length > 0 ? MUTATIONS.filter((m) => args.includes(m.id)) : MUTATIONS;
+  let selected = args.length > 0 ? MUTATIONS.filter((m) => args.includes(m.id)) : MUTATIONS;
+
+  if (selected.some((m) => m.requires === 'emulator') && !(await emulatorRunning())) {
+    const skipped = selected.filter((m) => m.requires === 'emulator');
+    selected = selected.filter((m) => m.requires !== 'emulator');
+    console.log('Firestore emulator is not running; skipping rules mutations:');
+    for (const m of skipped) console.log(`  skip ${m.id}`);
+    console.log("Start it with 'npm run dev' to prove these too.\n");
+  }
   if (selected.length === 0) {
     console.error(`No mutation matched ${args.join(', ')}. Try --list.`);
     process.exit(1);
@@ -388,4 +441,4 @@ function main() {
   console.log(`All ${selected.length} guarantees were shown red on broken input.`);
 }
 
-main();
+await main();

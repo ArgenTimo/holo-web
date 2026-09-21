@@ -2,5 +2,8 @@ export * from './catalog';
 export * from './api';
 export * from './capabilities';
 export * from './domain';
+export * from './emulators';
+export * from './factories';
+export * from './ids';
 export * from './output-formats';
 export * from './validation';

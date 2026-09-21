@@ -227,6 +227,7 @@ npm-debug.log*
 
 # Build output
 shared/dist/
+shared/lib/
 functions/lib/
 web/dist/
 *.tsbuildinfo
