@@ -25,7 +25,7 @@
     "lan-ip": "node scripts/lan-ip.mjs",
     "reset": "bash scripts/reset.sh",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run build:shared && npm run test --workspaces --if-present",
+    "test": "npm run build:shared && npm run build:functions && npm run test --workspaces --if-present",
     "red-proof": "node scripts/red-proof.mjs"
   },
   "devDependencies": {

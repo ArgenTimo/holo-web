@@ -16,3 +16,4 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0006](0006-file-url-strategy-keying.md) | `FileUrlStrategy` is keyed on the Storage path | S1 |
 | [0007](0007-catalog-builder-contract.md) | Ordering, timestamp precision and dropped entries | S1 |
 | [0008](0008-test-tooling-and-red-proof.md) | Vitest, Ajv, and the mutation harness that proves tests can fail | S1 |
+| [0009](0009-api-skeleton.md) | API mount points, CORS and the error envelope | S0 |

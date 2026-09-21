@@ -25,6 +25,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BUILDER = 'functions/src/lib/catalog-builder.ts';
 const URL_STRATEGY = 'functions/src/lib/file-url-strategy.ts';
 const CONTRACT_TYPES = 'shared/src/catalog.ts';
+const API_APP = 'functions/src/api/app.ts';
+const API_ERRORS = 'functions/src/api/errors.ts';
+const CONFIG = 'functions/src/lib/config.ts';
 
 /**
  * @typedef {object} Mutation
@@ -154,6 +157,46 @@ const MUTATIONS = [
     find: '    if (!location) throw new InvalidPublishedPathError(path);',
     replace: '    if (!location) return `${this.base}/api/v1/files/${path}`;',
     expectFail: ['refuses to build a URL for a draft path'],
+  },
+  {
+    id: 'html-error-pages',
+    guarantee: 'an error is the JSON envelope, never HTML (05 §5.4)',
+    workspace: '@holo/functions',
+    file: API_APP,
+    find: '  app.use(notFoundHandler);',
+    replace: '',
+    expectFail: [
+      'returns the JSON envelope for an unknown path',
+      'returns the JSON envelope for a path outside the API',
+      'uses only the closed set of error codes',
+    ],
+  },
+  {
+    id: 'leaks-internal-detail',
+    guarantee: 'an internal failure does not leak its reason to the phone',
+    workspace: '@holo/functions',
+    file: API_ERRORS,
+    find: "  sendError(res, new ApiError('INTERNAL', 'Internal error'));",
+    replace: "  sendError(res, new ApiError('INTERNAL', String(error)));",
+    expectFail: ['turns an unexpected failure into INTERNAL'],
+  },
+  {
+    id: 'health-is-cached',
+    guarantee: 'everything but the catalog and files is no-cache (05 §5.3)',
+    workspace: '@holo/functions',
+    file: API_APP,
+    find: "      res.set('Cache-Control', NO_CACHE).json(body);",
+    replace: '      res.json(body);',
+    expectFail: ['is JSON and not cached'],
+  },
+  {
+    id: 'config-defaults-to-localhost',
+    guarantee: 'the service will not start without a reachable PUBLIC_BASE_URL',
+    workspace: '@holo/functions',
+    file: CONFIG,
+    find: "  if (!publicBaseUrl) throw new MissingConfigError('PUBLIC_BASE_URL');",
+    replace: "  if (!publicBaseUrl) return { publicBaseUrl: 'http://localhost:5000', fileUrls: new ProxyFileUrlStrategy('http://192.168.1.20:5000') };",
+    expectFail: ['refuses to start without it'],
   },
   {
     id: 'stale-schema',

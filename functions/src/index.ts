@@ -1,0 +1,29 @@
+/**
+ * Cloud Functions entry point (02 §2.1).
+ *
+ * Exports `api`, the HTTP function that Hosting rewrites `/api/**` to.
+ */
+
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { onRequest } from 'firebase-functions/v2/https';
+
+import { createApi } from './api/app';
+import { FirestoreCatalogVersion } from './lib/catalog-version';
+
+initializeApp();
+
+const db = getFirestore();
+
+export const api = onRequest(
+  {
+    // The phone is on the LAN, not the internet; this is a read-only surface.
+    // Rate limiting and App Check are items 3 and 4 of 07 §7.2.
+    invoker: 'public',
+    // Files are streamed through this function in pre-MVP (02 §2.4 rule 3), so
+    // a request can be as long as a 50 MB download over Wi-Fi.
+    timeoutSeconds: 120,
+    memory: '512MiB',
+  },
+  createApi({ catalogVersion: new FirestoreCatalogVersion(db) }),
+);
