@@ -1,0 +1,43 @@
+rules_version = '2';
+
+// 07 §7.1 — pre-MVP posture.
+// The API and the publish callables use the Admin SDK and bypass these rules
+// entirely; what is written here governs the web UI's direct Firestore access.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Rigs, models, animations: the operator console reads and writes drafts.
+    match /rigs/{rigId} {
+      allow read, write: if signedIn();
+    }
+
+    match /models/{modelId} {
+      allow read, write: if signedIn();
+    }
+
+    match /animations/{animationId} {
+      allow read, write: if signedIn();
+    }
+
+    // The catalog counter is bumped only inside the publish transaction, which
+    // runs with admin privileges. Clients read it to show what the phone sees.
+    match /meta/{docId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // The audit trail is written server-side only.
+    match /audit/{entryId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

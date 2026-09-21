@@ -1,0 +1,46 @@
+rules_version = '2';
+
+// 07 §7.1 — clients upload into drafts/ and never read from Storage directly;
+// every byte the mobile app receives is streamed by the API (02 §2.4 rule 3).
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function mb(n) {
+      return n * 1024 * 1024;
+    }
+
+    // 04 §4.2. Draft file names are fixed by the storage layout in 03 §3.4, so
+    // the limit can be picked by name here and re-checked in the trigger.
+    function withinLimit(fileName) {
+      return (fileName == 'model.glb'     && request.resource.size <= mb(50))
+          || (fileName == 'animation.glb' && request.resource.size <= mb(10))
+          || (fileName == 'model.usdz'    && request.resource.size <= mb(50))
+          || (fileName == 'source.blend'  && request.resource.size <= mb(200))
+          || (fileName == 'thumbnail.png' && request.resource.size <= mb(2));
+    }
+
+    match /drafts/models/{modelId}/{uploadId}/{fileName} {
+      allow read: if signedIn();
+      allow write: if signedIn() && withinLimit(fileName);
+    }
+
+    match /drafts/animations/{animationId}/{uploadId}/{fileName} {
+      allow read: if signedIn();
+      allow write: if signedIn() && withinLimit(fileName);
+    }
+
+    // published/ is written only by the publish callable through the Admin SDK,
+    // and is never read by a client: the API streams those bytes (02 §2.4).
+    match /published/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

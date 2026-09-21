@@ -1,0 +1,18 @@
+# Decisions
+
+One file per decision that the specification left open. Each records what was
+decided, why, and what would have to change to reverse it.
+
+Anything that contradicts `docs/00-index.md` or changes the contract in
+`docs/05-api.md` is not decided here — it is asked.
+
+| # | Decision | Stage |
+|---|---|---|
+| [0001](0001-workspace-layout.md) | npm workspaces and package names | S0 |
+| [0002](0002-dev-server-and-hosting.md) | Vite dev server alongside the Hosting emulator | S0 |
+| [0003](0003-dependency-versions.md) | Dependency versions pinned to what Node 20 supports | S0 |
+| [0004](0004-published-snapshot.md) | A published entity carries a snapshot, not just its files | S1 |
+| [0005](0005-api-response-envelopes.md) | Response shape of the endpoints `05` leaves open | S1 |
+| [0006](0006-file-url-strategy-keying.md) | `FileUrlStrategy` is keyed on the Storage path | S1 |
+| [0007](0007-catalog-builder-contract.md) | Ordering, timestamp precision and dropped entries | S1 |
+| [0008](0008-test-tooling-and-red-proof.md) | Vitest, Ajv, and the mutation harness that proves tests can fail | S1 |

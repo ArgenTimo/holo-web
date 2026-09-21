@@ -1,0 +1,72 @@
+---
+doc_id: local-dev
+depends_on: [architecture]
+---
+
+# 08 — Local Development
+
+## 8.1 Prerequisites
+
+| Tool | Version | Why |
+|---|---|---|
+| Node.js | 20 LTS | Functions runtime and web tooling |
+| Firebase CLI | current | `npm i -g firebase-tools` |
+| **Java JDK** | **17+** | **Required by the Firestore and Storage emulators.** Most common reason emulators fail to start |
+| Blender | 4.2+ | Only for `tools/blend2glb` |
+
+## 8.2 Configuration
+
+`.env` at repo root (gitignored), `.env.example` committed:
+
+```
+PUBLIC_BASE_URL=http://192.168.1.20:5000
+OPERATOR_EMAIL=operator@holo.local
+OPERATOR_PASSWORD=change-me
+```
+
+`PUBLIC_BASE_URL` must be the laptop's **LAN address**, not `localhost`. A helper
+script prints the detected LAN address.
+
+## 8.3 Commands
+
+| Command | Does |
+|---|---|
+| `npm install` | Installs all workspaces |
+| `npm run dev` | Builds shared and functions, starts all emulators on `0.0.0.0` with `--import=./.emulator-data --export-on-exit`, starts the web dev server |
+| `npm run seed` | Creates the operator account and a sample rig |
+| `npm run schema` | Regenerates `shared/schema/catalog.schema.json` |
+| `npm test` | Unit tests plus emulator integration tests |
+| `npm run reset` | Deletes `.emulator-data/` after confirmation |
+| `npm run lan-ip` | Prints the address to put into `PUBLIC_BASE_URL` |
+| `npm run red-proof` | Breaks the code on purpose and checks the right tests go red (`decisions/0008`) |
+| `npm run emulators` | Emulators only, without the web dev server |
+
+## 8.4 Emulator ports
+
+| Emulator | Port |
+|---|---|
+| Hosting (web + `/api`) | 5000 |
+| Functions | 5001 |
+| Firestore | 8080 |
+| Auth | 9099 |
+| Storage | 9199 |
+| Emulator UI | 4000 |
+
+All bound to `0.0.0.0` in `firebase.json`.
+
+## 8.5 Connecting the phone
+
+1. Phone and laptop on the same Wi-Fi.
+2. `npm run lan-ip`, put the address into `PUBLIC_BASE_URL`, restart `npm run dev`.
+3. Open `http://<lan-ip>:5000/api/v1/health` **in the phone's browser first.** If
+   it does not open, the app will not either — fix the network before touching
+   the app.
+4. If it does not open: check the laptop firewall (on Ubuntu `ufw` may block
+   port 5000), and check the router does not isolate wireless clients.
+5. iOS app debug build needs the two `Info.plist` keys from `05` §5.6.
+
+## 8.6 Persistence
+
+Uploaded models live in `.emulator-data/`. Stopping emulators with Ctrl+C
+exports state. Killing the process hard loses everything since the last clean
+exit — the dev script traps signals to export first.
