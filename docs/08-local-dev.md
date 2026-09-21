@@ -12,7 +12,7 @@ depends_on: [architecture]
 | Node.js | 20 LTS | Functions runtime and web tooling |
 | Firebase CLI | current | `npm i -g firebase-tools` |
 | **Java JDK** | **17+** | **Required by the Firestore and Storage emulators.** Most common reason emulators fail to start |
-| Blender | 4.2+ | Only for `tools/blend2glb` |
+| **Blender** | **4.2+** | **Required.** The converter normalises every upload through it (`11`). Nothing can be uploaded without it. Verified here against 5.2.2 LTS |
 
 ## 8.2 Configuration
 
@@ -22,6 +22,16 @@ depends_on: [architecture]
 PUBLIC_BASE_URL=http://192.168.1.20:5000
 OPERATOR_EMAIL=operator@holo.local
 OPERATOR_PASSWORD=change-me
+
+# Runtime formats the phone is offered (11 §11.4). Comma-separated, from
+# glb,usdz. Widening this makes existing records unpublishable until they are
+# regenerated — that is deliberate.
+OUTPUT_FORMATS=glb
+
+# Path to the Blender binary, if it is not on PATH.
+BLENDER_BIN=blender
+# Seconds before a conversion job is killed and becomes eligible for its one retry.
+CONVERSION_TIMEOUT_S=300
 ```
 
 `PUBLIC_BASE_URL` must be the laptop's **LAN address**, not `localhost`. A helper
@@ -32,13 +42,15 @@ script prints the detected LAN address.
 | Command | Does |
 |---|---|
 | `npm install` | Installs all workspaces |
-| `npm run dev` | Builds shared and functions, starts all emulators on `0.0.0.0` with `--import=./.emulator-data --export-on-exit`, starts the web dev server |
+| `npm run dev` | Builds shared, functions and the converter, starts all emulators on `0.0.0.0` with `--import=./.emulator-data --export-on-exit`, starts the converter worker and the web dev server |
 | `npm run seed` | Creates the operator account and a sample rig |
 | `npm run schema` | Regenerates `shared/schema/catalog.schema.json` |
 | `npm test` | Unit tests plus emulator integration tests |
 | `npm run reset` | Deletes `.emulator-data/` after confirmation |
 | `npm run lan-ip` | Prints the address to put into `PUBLIC_BASE_URL` |
 | `npm run red-proof` | Breaks the code on purpose and checks the right tests go red (`decisions/0008`) |
+| `npm run converter` | Runs the converter worker alone, against already-running emulators |
+| `npm run regenerate` | Queues a regeneration of the output formats for every record (`11` §11.4) |
 | `npm run emulators` | Emulators only, without the web dev server |
 
 ## 8.4 Emulator ports

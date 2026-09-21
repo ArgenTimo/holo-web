@@ -28,6 +28,9 @@ const CONTRACT_TYPES = 'shared/src/catalog.ts';
 const API_APP = 'functions/src/api/app.ts';
 const API_ERRORS = 'functions/src/api/errors.ts';
 const CONFIG = 'functions/src/lib/config.ts';
+const CAPABILITIES = 'shared/src/capabilities.ts';
+const OUTPUT_FORMATS = 'shared/src/output-formats.ts';
+const SHARED_VALIDATION = 'shared/src/validation.ts';
 
 /**
  * @typedef {object} Mutation
@@ -50,15 +53,6 @@ const MUTATIONS = [
     find: "  return doc.status === 'published';",
     replace: "  return doc.status !== 'nonexistent-status';",
     expectFail: ['serves only published entities', 'serves only published animations'],
-  },
-  {
-    id: 'blend-in-files',
-    guarantee: 'the .blend source is never served (00 rule 1)',
-    workspace: '@holo/functions',
-    file: BUILDER,
-    find: "    { format: 'usdz', ref: files.usdz },",
-    replace: "    { format: 'usdz', ref: files.usdz },\n    { format: 'blend', ref: files.blend },",
-    expectFail: ['never exposes the .blend source'],
   },
   {
     id: 'unreferenced-rigs',
@@ -118,7 +112,7 @@ const MUTATIONS = [
     replace: '  skipped.length = 0;\n  return {\n    catalog: {',
     expectFail: [
       'drops a published model missing',
-      'drops a published animation that has no GLB',
+      'drops a published animation that has no output files',
       'keeps serving the healthy entries alongside a broken one',
     ],
   },
@@ -197,6 +191,72 @@ const MUTATIONS = [
     find: "  if (!publicBaseUrl) throw new MissingConfigError('PUBLIC_BASE_URL');",
     replace: "  if (!publicBaseUrl) return { publicBaseUrl: 'http://localhost:5000', fileUrls: new ProxyFileUrlStrategy('http://192.168.1.20:5000') };",
     expectFail: ['refuses to start without it'],
+  },
+  {
+    id: 'source-in-files',
+    guarantee: 'the source file is never served, whatever its format (11 §11.3)',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: '    const ref: FileRef | undefined = files.outputs[format];',
+    replace: '    const ref: FileRef | undefined = files.outputs[format] ?? files.source;',
+    expectFail: ['never exposes the source file'],
+  },
+  {
+    id: 'format-filter-keeps-everything',
+    guarantee: '?format= excludes entries without that format (05 §5.2)',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: '  return files.length === 0 ? null : { ...entry, files };',
+    replace: '  return { ...entry, files };',
+    expectFail: ['keeps only entries that have a USDZ', 'recomputes rigs over what is left'],
+  },
+  {
+    id: 'format-filter-does-not-narrow',
+    guarantee: '?format= leaves only that format in files',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: '  const files = entry.files.filter((file) => file.format === format);',
+    replace: '  const files = entry.files;',
+    expectFail: ['leaves only the USDZ in files'],
+  },
+  {
+    id: 'unknown-capability-accepted',
+    guarantee: 'an unknown capability is rejected on write (03 §3.6)',
+    workspace: '@holo/shared',
+    file: CAPABILITIES,
+    find: '  if (unknown.length > 0) throw new UnknownCapabilityError(unknown);',
+    replace: '',
+    expectFail: ['rejects an unknown id', 'names every unknown id at once'],
+  },
+  {
+    id: 'bad-output-format-accepted',
+    guarantee: 'a typo in OUTPUT_FORMATS fails instead of silently changing what publish requires',
+    workspace: '@holo/shared',
+    file: OUTPUT_FORMATS,
+    find: '  const unknown = parts.filter((part) => !isRuntimeFormat(part));',
+    replace: '  const unknown = [];',
+    expectFail: ['refuses gltf', 'refuses fbx', 'names the offending value'],
+  },
+  {
+    id: 'missing-output-not-reported',
+    guarantee: 'a record missing a required output format is detected (04 §4.5)',
+    workspace: '@holo/shared',
+    file: OUTPUT_FORMATS,
+    find: '  return required.filter((format) => present[format] === undefined);',
+    replace: '  return [];',
+    expectFail: [
+      'reports the format a record predating a widened set is missing',
+      'reports everything for a record with no outputs at all',
+    ],
+  },
+  {
+    id: 'invalid-command-from-clip',
+    guarantee: 'a clip name never becomes a command the pattern rejects (11 §11.7)',
+    workspace: '@holo/shared',
+    file: SHARED_VALIDATION,
+    find: '  return COMMAND_PATTERN.test(candidate) ? candidate : null;',
+    replace: '  return candidate;',
+    expectFail: ['gives up on', 'gives up rather than emitting a one-character command'],
   },
   {
     id: 'stale-schema',

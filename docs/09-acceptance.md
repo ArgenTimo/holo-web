@@ -10,9 +10,11 @@ depends_on: [all]
 1. `npm run dev` then `npm run seed` on a clean checkout, with prerequisites met.
 2. Log in as operator.
 3. Create a rig. Import its bone names from a GLB.
-4. Upload a model GLB and a `.blend`. Metadata and validation appear within
-   seconds. `.blend` is listed as source.
-5. The model renders in the viewer at correct scale against the 1.7 m reference.
+4. Upload a model `.blend` that has textures. Conversion runs and finishes;
+   metadata and validation appear. The source is listed as source and is offered
+   nowhere else.
+5. The model renders in the viewer **with its textures**, at correct scale
+   against the 1.7 m reference.
 6. Capture a thumbnail.
 7. Upload an animation GLB for the same rig. Play it on the model in the viewer.
 8. Upload an animation with a mismatched bone name. It is flagged
@@ -26,6 +28,23 @@ depends_on: [all]
     change, `200` after.
 13. Unpublish the model: it disappears from the catalog; its files still download.
 14. Restart the emulators: all of the above persists.
+15. Upload a `.zip` containing an `.fbx` and its textures in a subfolder. It
+    converts and renders **with textures** (`11` §11.6).
+16. Upload a `.blend` holding a rig and several actions. «Извлечь клипы как
+    анимации» lists every action; selecting them creates animation records with
+    `command` pre-filled from the clip names, each with its own GLB.
+17. Set `OUTPUT_FORMATS=glb,usdz` and restart. The already-published model shows
+    «не хватает формата usdz» and cannot be published. «Перегенерировать
+    выходные форматы» produces the USDZ; publishing then succeeds and
+    `GET /catalog` lists both formats.
+18. `GET /catalog?format=usdz` returns only entries that have a USDZ, with only
+    the USDZ in `files`. The `ETag` differs from the unfiltered one, and
+    `If-None-Match` with the unfiltered `ETag` returns `200`, not `304`.
+19. Upload a `.blend` whose texture path is broken. Validation reports
+    `TEXTURES_MISSING` naming the file, and the record cannot be published.
+
+Steps 15–19 depend on Blender being installed; it is a hard prerequisite, not an
+optional one (`08` §8.1).
 
 ## 9.2 Automated tests
 
@@ -39,6 +58,12 @@ depends_on: [all]
 | Stale trigger | Out-of-order extraction does not overwrite newer draft metadata |
 | API | `304` on matching ETag; `NOT_FOUND` for drafts; JSON errors only |
 | Rig edit | Change breaking a published entity is rejected with the affected list |
+| Clip name → command | `Sit_Down` → `sit_down`; a name that cannot be normalised yields empty, never an invalid command (`11` §11.7) |
+| Capability registry | An unknown capability is rejected on write; an unknown one in a stored record is still served |
+| Conversion queue | A claimed job cannot be claimed twice; an expired lease is retried exactly once; a stale `uploadId` writes nothing |
+| Output formats | Publish is refused while a format in `OUTPUT_FORMATS` is missing; narrowing the set deletes nothing |
+| Catalog `?format=` | Entries without the format are excluded; `files` carries only it; the `ETag` differs per format; an unknown value is `BAD_REQUEST` |
+| Converter (Blender) | Normalisation of each accepted input format produces a canonical GLB with the expected clips, bones and packed textures |
 
 **Every new check must be shown failing once** on a deliberately broken input
 before it is accepted. A test that has never been red is unverified.

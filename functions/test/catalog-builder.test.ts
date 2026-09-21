@@ -10,6 +10,7 @@ import {
   aPublishedModel,
   aRig,
   ts,
+  withUsdz,
 } from './support/fixtures';
 
 const LAN_BASE = 'http://192.168.1.20:5000';
@@ -172,8 +173,8 @@ describe('buildCatalog — the wire shape (05 §5.2)', () => {
 });
 
 describe('buildCatalog — files', () => {
-  // 00 rule 1 / 04 §4.1. The phone cannot load `.blend` at all.
-  it('never exposes the .blend source, even when one is published by mistake', () => {
+  // 00 rule 1 / 11 §11.3. The source is never served, whatever its format.
+  it('never exposes the source file, even when one is published by mistake', () => {
     const model = aPublishedModel();
     const { catalog } = build({
       models: [
@@ -181,16 +182,16 @@ describe('buildCatalog — files', () => {
           ...model,
           publishedFiles: {
             ...model.publishedFiles!,
-            blend: aFileRef({ path: 'published/models/mdl_iris/v3/source.blend' }),
+            source: aFileRef({ path: 'published/models/mdl_iris/v3/source.blend' }),
           },
         },
       ],
       animations: [],
     });
 
-    const formats = catalog.models[0]!.files.map((f) => f.format);
-    expect(formats).toEqual(['glb']);
+    expect(catalog.models[0]!.files.map((f) => f.format)).toEqual(['glb']);
     expect(JSON.stringify(catalog)).not.toContain('.blend');
+    expect(JSON.stringify(catalog)).not.toContain('source');
   });
 
   it('lists USDZ after GLB when both are published', () => {
@@ -199,13 +200,10 @@ describe('buildCatalog — files', () => {
       models: [
         {
           ...model,
-          publishedFiles: {
-            ...model.publishedFiles!,
-            usdz: aFileRef({
-              path: 'published/models/mdl_iris/v3/model.usdz',
-              sizeBytes: 11_223_344,
-            }),
-          },
+          publishedFiles: withUsdz(
+            model.publishedFiles!,
+            'published/models/mdl_iris/v3/model.usdz',
+          ),
         },
       ],
       animations: [],
@@ -293,8 +291,10 @@ describe('buildCatalog — broken published data is dropped and reported', () =>
 
   it('drops a published model that has no thumbnail (03 §3.5 invariant 4)', () => {
     const model = aPublishedModel({ id: 'mdl_nothumb' });
+    const files = { ...model.publishedFiles! };
+    delete files.thumbnail;
     const { catalog, skipped } = build({
-      models: [{ ...model, publishedFiles: { glb: model.publishedFiles!.glb } }],
+      models: [{ ...model, publishedFiles: files }],
       animations: [],
     });
 
@@ -302,15 +302,35 @@ describe('buildCatalog — broken published data is dropped and reported', () =>
     expect(skipped[0]!.reason).toContain('thumbnail');
   });
 
-  it('drops a published animation that has no GLB', () => {
+  it('drops a published model that has no canonical GLB', () => {
+    const model = aPublishedModel({ id: 'mdl_nocanon' });
+    const files = { ...model.publishedFiles! };
+    delete files.canonical;
+    const { catalog, skipped } = build({
+      models: [{ ...model, publishedFiles: files }],
+      animations: [],
+    });
+
+    expect(catalog.models).toEqual([]);
+    expect(skipped[0]!.reason).toContain('canonical');
+  });
+
+  it('drops a published animation that has no output files', () => {
+    const animation = aPublishedAnimation({ id: 'anim_nofile' });
     const { catalog, skipped } = build({
       models: [],
-      animations: [aPublishedAnimation({ id: 'anim_nofile', publishedFiles: {} })],
+      animations: [
+        { ...animation, publishedFiles: { ...animation.publishedFiles!, outputs: {} } },
+      ],
     });
 
     expect(catalog.animations).toEqual([]);
     expect(skipped).toEqual([
-      { kind: 'animations', id: 'anim_nofile', reason: 'published animation has no GLB' },
+      {
+        kind: 'animations',
+        id: 'anim_nofile',
+        reason: 'published animation has no output files',
+      },
     ]);
   });
 

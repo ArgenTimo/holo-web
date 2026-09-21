@@ -15,7 +15,8 @@ depends_on: [scope]
 | Cloud Functions (v2, Node 20, TypeScript) | Firebase Emulator | REST API (`api`), storage trigger for metadata extraction, callable publish operations |
 | Hosting | Firebase Emulator | Serves the web UI and rewrites `/api/**` to the `api` function — one origin for everything |
 | Web UI | Vite, React, TypeScript, three.js | Operator interface and 3D viewer |
-| `tools/blend2glb` | Python script run by Blender CLI | Local `.blend` → GLB conversion |
+| `workers/converter` | Node, TypeScript, Blender CLI | Takes conversion jobs from Firestore, normalises any upload to a canonical GLB, produces the output formats (`11`) |
+| `tools/blend2glb` | Python script run by Blender CLI | The same export without a queue — a debugging tool |
 
 Project id: **`demo-holo-web`**. The `demo-` prefix makes the emulators run
 without any real Firebase project and prevents accidental calls to production
@@ -44,24 +45,38 @@ holo-web/
     src/pages/             Login, Library, RigList, RigDetail, ModelDetail, AnimationDetail, Upload
     src/viewer/            three.js scene, animation player, thumbnail capture
     src/lib/               firebase client, api client
+  workers/
+    converter/             job loop, Blender runner, texture packing, output formats
+      src/
+      blender/             normalize.py, export_usdz.py, extract_clip.py
+      test/
   tools/
-    blend2glb/             Blender export script and shell wrapper
+    blend2glb/             Blender export script and shell wrapper — debugging
     seed/                  create operator account, create a sample rig
   docs/                    this documentation
   .emulator-data/          persisted emulator state (gitignored)
 ```
 
-`shared` is imported by both `functions` and `web`. The JSON Schema in
-`shared/schema/` is generated from the TypeScript types and committed; it is the
-artefact given to the mobile team.
+`shared` is imported by `functions`, `web` and `workers/converter`. The JSON
+Schema in `shared/schema/` is generated from the TypeScript types and committed;
+it is the artefact given to the mobile team.
+
+The converter is a plain process rather than a function because Cloud Functions
+cannot run Blender (`11` §11.1). It reaches Firestore and Storage through the
+Admin SDK and is started by the same `npm run dev`.
 
 ## 2.3 Data flow
 
 ```
-Operator ── web UI ── upload ──► Storage (drafts/...)
+Operator ── web UI ── upload ──► Storage (drafts/.../source.{ext})
                                      │ onObjectFinalized
                                      ▼
-                           metadata + sha256 ──► Firestore (draft record)
+                       sha256 ──► Firestore draft · conversionJobs (queued)
+                                     │
+                    workers/converter claims the job, runs Blender
+                                     ▼
+                    canonical GLB + every OUTPUT_FORMAT ──► Storage
+                    metadata + validation from the canonical GLB ──► Firestore
 Operator ── publish (callable) ──► copy drafts → published/.../v{n}/ (immutable)
                                    Firestore: status, version, publishedFiles
                                    meta/catalog.version += 1   (transaction)

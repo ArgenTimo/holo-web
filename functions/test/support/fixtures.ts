@@ -8,6 +8,7 @@
 import {
   DEFAULT_CAPABILITIES,
   DEFAULT_MIN_APP_VERSION,
+  type FileSet,
   type AnimationDoc,
   type FileRef,
   type ModelDoc,
@@ -28,6 +29,17 @@ export function ts(iso: string): TimestampLike {
 
 export const T_CREATED = ts('2026-09-20T10:00:00Z');
 export const T_PUBLISHED = ts('2026-09-21T13:50:02Z');
+
+/** A published file set with a USDZ output next to the GLB (11 §11.4). */
+export function withUsdz(files: FileSet, path: string): FileSet {
+  return {
+    ...files,
+    outputs: {
+      ...files.outputs,
+      usdz: aFileRef({ path, sizeBytes: 11_223_344 }),
+    },
+  };
+}
 
 export function aFileRef(overrides: Partial<FileRef> = {}): FileRef {
   return {
@@ -64,11 +76,15 @@ export function aPublishedModel(overrides: Partial<ModelDoc> = {}): ModelDoc {
     status: 'published',
     version: 3,
     draftFiles: {
-      glb: aFileRef({ path: `drafts/models/${id}/up_2/model.glb` }),
+      source: aFileRef({ path: `drafts/models/${id}/up_2/source.blend` }),
+      canonical: aFileRef({ path: `drafts/models/${id}/up_2/model.glb` }),
+      outputs: { glb: aFileRef({ path: `drafts/models/${id}/up_2/model.glb` }) },
       thumbnail: aFileRef({ path: `drafts/models/${id}/up_2/thumbnail.png` }),
     },
     publishedFiles: {
-      glb: aFileRef({ path: `published/models/${id}/v3/model.glb` }),
+      // The canonical GLB and the `glb` output are the same file (11 §11.3).
+      canonical: aFileRef({ path: `published/models/${id}/v3/model.glb` }),
+      outputs: { glb: aFileRef({ path: `published/models/${id}/v3/model.glb` }) },
       thumbnail: aFileRef({
         path: `published/models/${id}/v3/thumbnail.png`,
         sizeBytes: 184_233,
@@ -126,6 +142,14 @@ export function aDraftModel(overrides: Partial<ModelDoc> = {}): ModelDoc {
   });
 }
 
+function animationGlb(id: string): FileRef {
+  return aFileRef({
+    path: `published/animations/${id}/v2/animation.glb`,
+    sizeBytes: 812_345,
+    contentHash: 'sha256:3333333333333333333333333333333333333333333333333333333333333333',
+  });
+}
+
 export function aPublishedAnimation(overrides: Partial<AnimationDoc> = {}): AnimationDoc {
   const id = overrides.id ?? 'anim_sit';
   return {
@@ -137,14 +161,14 @@ export function aPublishedAnimation(overrides: Partial<AnimationDoc> = {}): Anim
     loop: false,
     status: 'published',
     version: 2,
-    draftFiles: { glb: aFileRef({ path: `drafts/animations/${id}/up_1/animation.glb` }) },
+    draftFiles: {
+      source: aFileRef({ path: `drafts/animations/${id}/up_1/source.blend` }),
+      canonical: aFileRef({ path: `drafts/animations/${id}/up_1/animation.glb` }),
+      outputs: { glb: aFileRef({ path: `drafts/animations/${id}/up_1/animation.glb` }) },
+    },
     publishedFiles: {
-      glb: aFileRef({
-        path: `published/animations/${id}/v2/animation.glb`,
-        sizeBytes: 812_345,
-        contentHash:
-          'sha256:3333333333333333333333333333333333333333333333333333333333333333',
-      }),
+      canonical: animationGlb(id),
+      outputs: { glb: animationGlb(id) },
     },
     publishedSnapshot: {
       name: 'Сядь',

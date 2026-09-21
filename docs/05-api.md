@@ -16,7 +16,7 @@ Only **published** content is ever returned.
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/health` | `{ "ok": true, "catalog_version": n }` |
-| GET | `/catalog` | Full catalog. Supports `If-None-Match` → `304` |
+| GET | `/catalog` | Full catalog. Supports `If-None-Match` → `304` and `?format=` |
 | GET | `/models/{id}` | One published model entry |
 | GET | `/animations?rig_id={id}` | Published animations, optional rig filter |
 | GET | `/rigs` | Rigs referenced by published content |
@@ -80,6 +80,25 @@ Only **published** content is ever returned.
 }
 ```
 
+### `?format=` — one runtime format only
+
+`GET /catalog?format=usdz` narrows the response:
+
+- every entry's `files` contains only that format;
+- entries that have no file in that format are **excluded** from `models` and
+  `animations`;
+- `rigs` is recomputed over what remains, so it still lists exactly the rigs the
+  returned entries reference;
+- `thumbnail` is unaffected — it is a PNG, not a runtime format.
+
+Accepted values are the runtime formats, `glb` and `usdz`. Anything else is
+`BAD_REQUEST`. Without the parameter the response is exactly as before, so this
+is an additive change: an app that never sends it sees no difference.
+
+It exists so an app that can load exactly one format does not have to filter
+`files` on every entry and does not download a catalog describing files it
+cannot use.
+
 ### Field rules
 
 - `unlocked_by: []` means free. In pre-MVP it is always empty. **Do not omit it.**
@@ -87,7 +106,8 @@ Only **published** content is ever returned.
   **must ignore unknown values** — never switch exhaustively over the list.
 - `min_app_version`: an app older than this must hide the entry, not crash.
 - `version` is per entity; `catalog_version` is global.
-- `.blend` never appears in `files`.
+- No source file ever appears in `files` — `.blend`, `.fbx` and the rest are
+  stored and never served (`11` §11.3). `files` lists output formats only.
 - Fields are `snake_case` on the wire. Internally the service uses `camelCase`;
   the mapping lives in one place, the catalog builder.
 
@@ -119,9 +139,13 @@ are support and diagnostics.
 
 | Resource | Header | Behaviour |
 |---|---|---|
-| `/catalog` | `ETag: "c17"` (from `catalog_version`) | `If-None-Match` equal → `304` with empty body |
+| `/catalog` | `ETag: "c17"`, or `"c17.usdz"` with `?format=usdz` | `If-None-Match` equal → `304` with empty body |
 | `/files/...` | `ETag` = content hash, `Cache-Control: public, max-age=31536000, immutable` | Safe to cache forever: published paths never change |
 | everything else | `Cache-Control: no-cache` | |
+
+The format is part of the `ETag` because the two responses are different
+documents at the same `catalog_version`. Without it, a client that switched
+formats would be answered `304` and keep the wrong one.
 
 ## 5.4 Errors
 

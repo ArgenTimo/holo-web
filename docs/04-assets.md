@@ -7,43 +7,66 @@ depends_on: [data-model]
 
 ## 4.1 Formats
 
+### On the way in
+
+`.blend`, `.fbx`, `.glb`, `.gltf`, `.obj`, `.usdz`, and `.zip` carrying a model
+with its textures. Every one of them is normalised by the converter into a
+canonical GLB — see `11` §11.2 and §11.3. A GLB upload included: one path for
+all formats beats a special case.
+
+### On the way out
+
 | Format | Role | Served to app | Parsed server-side |
 |---|---|---|---|
-| **GLB** | Runtime. Required for publish | Yes | Yes |
-| **USDZ** | Optional second runtime format | Yes, if present | No — stored as is |
-| **`.blend`** | Source archive for re-export | **Never** | No |
+| **Canonical GLB** | The single derived truth: preview, metadata, validation, hash | As the `glb` output | Yes |
+| **GLB output** | Runtime | Yes | Yes |
+| **USDZ output** | Runtime, generated from the canonical GLB | Yes | Structural check only (`11` §11.8) |
+| **Source** | Archive for re-export, any format | **Never** | Only by the converter |
 | **PNG** | Thumbnail | Yes | Size check only |
 
-**The mobile app cannot load `.blend`.** It is Blender's working format, not a
-runtime format. Which runtime format the app actually needs is an **open
-question for the mobile team** — GLB requires a glTF loader on iOS, USDZ is
-native to RealityKit. The API returns every available format per asset, so
-either can be added without a contract change.
+**The mobile app cannot load a source file**, and `.blend` least of all — it is
+Blender's working format, not a runtime format. Which runtime format the app
+actually needs is an **open question for the mobile team**: GLB requires a glTF
+loader on iOS, USDZ is native to RealityKit. `OUTPUT_FORMATS` answers it by
+configuration rather than by code (`11` §11.4), and the API returns every
+available format per asset, so either can be chosen without a contract change.
 
 ## 4.2 Size limits
 
 | File | Limit |
 |---|---|
-| Model GLB | 50 MB |
-| Animation GLB | 10 MB |
-| USDZ | 50 MB |
-| `.blend` | 200 MB |
+| Model source (`.blend`, `.fbx`, `.zip`, …) | 200 MB |
+| Animation source | 200 MB |
+| Model GLB (canonical / output) | 50 MB |
+| Animation GLB (canonical / output) | 10 MB |
+| USDZ output | 50 MB |
 | Thumbnail PNG | 2 MB, 512×512 to 1024×1024 |
 
-Enforced in storage rules and re-checked in the trigger.
+Source limits are enforced in storage rules and re-checked in the trigger.
+Output limits are checked by the converter: an output over its limit fails the
+job rather than being stored.
 
 ## 4.3 Server-side extraction
 
-Storage trigger `onObjectFinalized` on `drafts/**/*.glb`:
+Two steps now, because the metadata must describe the canonical GLB and the
+canonical GLB does not exist until Blender has run.
 
-1. Compute `sha256` of the bytes.
-2. Parse with `@gltf-transform/core`. Parse failure → validation `error`,
-   code `GLB_PARSE_FAILED`.
-3. Extract metadata (`03` §3.2): triangle count, skin bone names, animation clip
+**Storage trigger `onObjectFinalized` on `drafts/**/source.*`:**
+
+1. Compute `sha256` of the uploaded bytes, record it as `draftFiles.source`.
+2. Reject an unsupported extension with `SOURCE_FORMAT_UNSUPPORTED`.
+3. Queue a `conversionJobs` entry and set validation to `pending`.
+
+**The converter worker (`11`), once Blender has produced the canonical GLB:**
+
+4. Compute `sha256` of the canonical GLB and of every output.
+5. Parse the canonical GLB with `@gltf-transform/core`. Parse failure →
+   validation `error`, code `GLB_PARSE_FAILED`.
+6. Extract metadata (`03` §3.2): triangle count, skin bone names, animation clip
    names and durations (max of each clip's input accessor), bounding box height,
    largest texture dimension.
-4. Run validation (§4.4).
-5. Write to the draft record **only if `uploadId` still matches** the current
+7. Run validation (§4.4).
+8. Write to the draft record **only if `uploadId` still matches** the current
    draft upload.
 
 Tests must build their fixture GLBs **in code** with `@gltf-transform/core` — a
@@ -65,6 +88,12 @@ the repository.
 | `HEIGHT_IMPLAUSIBLE` | model | warn | Height outside 0.1–3.0 m — usually a unit error (centimetres exported as metres) |
 | `COMMAND_TAKEN` | animation | error | Another published animation on the same rig has this `command` |
 | `NO_THUMBNAIL` | model | error | Thumbnail present (at publish time) |
+| `SOURCE_FORMAT_UNSUPPORTED` | all | error | The uploaded extension is in `11` §11.2 |
+| `ZIP_NO_MODEL` | all | error | A `.zip` contains exactly one model file |
+| `CONVERSION_FAILED` | all | error | Blender produced a canonical GLB. Message carries the tail of stderr |
+| `TEXTURES_MISSING` | all | error | Every image reference resolved. Message names the missing file |
+| `TEXTURES_NONE` | model | warn | Some material references an image — see `11` §11.6 |
+| `OUTPUT_FORMAT_MISSING` | all | error | A file exists for every `OUTPUT_FORMATS` entry (at publish time) |
 
 `BONES_MISSING` is the rule that makes "any animation for rig X plays on any
 model with rig X" true. It is the most valuable check here: animations produced
@@ -75,8 +104,12 @@ at runtime — the clip plays, nothing moves.
 
 | Entity | Required |
 |---|---|
-| Model | GLB, thumbnail, `rigId`, validation not `error` |
-| Animation | GLB, `rigId`, `command`, validation not `error`, command unique on rig |
+| Model | Canonical GLB, a file for **every** format in `OUTPUT_FORMATS`, thumbnail, `rigId`, validation not `error` |
+| Animation | Canonical GLB, a file for **every** format in `OUTPUT_FORMATS`, `rigId`, `command`, validation not `error`, command unique on rig |
+
+Widening `OUTPUT_FORMATS` therefore makes existing records unpublishable until
+they are regenerated (`11` §11.4). This is deliberate: a catalog where some
+entries lack the format the app asked for is worse than one that says so.
 
 ## 4.6 Rig compatibility
 
@@ -90,8 +123,10 @@ it is re-validated. A change that makes a **published** entity fail
 
 ## 4.7 `.blend` conversion — `tools/blend2glb`
 
-Server-side conversion is out of scope: Cloud Functions cannot run Blender. A
-local tool does it instead.
+Cloud Functions cannot run Blender, so conversion happens in the worker
+described in `11`. This tool is what remains: the same export, run on one file,
+without a queue or an emulator — the fastest way to answer a question about an
+export flag.
 
 ```
 tools/blend2glb/blend2glb.sh <input.blend> <output.glb> [--mode model|animation]
@@ -104,12 +139,14 @@ The wrapper invokes `blender -b <input> --python blend2glb.py -- ...`.
 | `model` | Meshes, armature, skins, materials, embedded textures. Animations optional |
 | `animation` | Armature and actions only. No meshes |
 
-Export flags must be verified against the Blender version installed locally and
-recorded in the tool's README. The tool fails with a clear message if `blender`
-is not on `PATH`.
+Export flags are verified against the Blender version installed locally and
+recorded in `11` §11.10, which is the authoritative list for both this tool and
+the worker; the tool's README points at it. The tool fails with a clear message if `blender` is
+not on `PATH`.
 
 ## 4.8 Thumbnails
 
-Captured in the browser from the 3D viewer: fixed camera framing, transparent or
-neutral background, 1024×1024 PNG, uploaded to the draft. The viewer offers
+Captured in the browser from the 3D viewer, which always renders the canonical
+GLB (`11` §11.8): fixed camera framing, transparent or neutral background,
+1024×1024 PNG, uploaded to the draft. The viewer offers
 «Capture thumbnail» and shows the result before saving.

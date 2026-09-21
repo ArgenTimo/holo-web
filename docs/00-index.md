@@ -28,6 +28,7 @@ users other than the operator.
 | `08-local-dev.md` | Running locally, connecting a phone | 02 |
 | `09-acceptance.md` | Definition of done and test plan | all |
 | `10-implementation-plan.md` | Build order and stage exit criteria | all |
+| `11-conversion.md` | Upload formats, the converter worker, output formats | 02, 03, 04 |
 
 ## Terms
 
@@ -35,6 +36,9 @@ users other than the operator.
 |---|---|
 | **Rig** | A named skeleton definition: an ordered list of bone names. Models and animations reference a rig. |
 | **Model** | A character mesh bound to a rig. Runtime file is GLB. |
+| **Source** | The file as the operator uploaded it, in whatever format. Stored, never served. |
+| **Canonical GLB** | The normalised GLB every upload becomes. Preview, metadata, validation and every output format derive from it and from nothing else. |
+| **Output format** | A runtime format the phone is offered, chosen by `OUTPUT_FORMATS`. |
 | **Animation** | One or more clips authored for a rig. Plays on any model with the same rig. |
 | **Draft** | Editable working state of an asset. Never visible to the app. |
 | **Published** | An immutable, versioned snapshot visible through the API. |
@@ -43,7 +47,9 @@ users other than the operator.
 
 ## Non-negotiable rules
 
-1. **The phone never reads `.blend`.** Publishing requires a runtime GLB.
+1. **The phone never reads a source file.** Any upload is normalised to a
+   canonical GLB, and the source — `.blend` above all — is never copied to
+   `published/` and never served (`11` §11.3).
 2. **Published files are immutable.** An update writes a new version path. A
    published URL, once issued, keeps working.
 3. **The API returns URLs built from a configured public base URL**, never

@@ -52,6 +52,17 @@ A rig is never deleted once any published entity references it.
 | `status`, `version`, `draftFiles`, `publishedFiles`, `publishedSnapshot`, `validation`, `minAppVersion`, timestamps | as in models | `publishedSnapshot` is an `AnimationPublishedSnapshot` |
 | `metadata` | AnimationMetadata | Clip names, durations, bone names |
 
+### `conversionJobs/{jobId}`
+
+The queue the converter worker takes work from. Fields and rules are specified
+in `11` §11.5 — `entityType`, `entityId`, `uploadId`, `mode`, `sourcePath`,
+`sourceFormat`, `targetFormats`, `clipName`, `status`, `attempt`, `workerId`,
+`leaseExpiresAt`, `blenderVersion`, `log`, `error` and timestamps.
+
+A job is claimed in a transaction (`queued → running` plus a lease), so two
+workers cannot take the same one. A worker writes nothing back when `uploadId`
+is no longer the draft's `currentUploadId`.
+
 ### `meta/catalog`
 
 | Field | Type | Notes |
@@ -79,11 +90,15 @@ type FileRef = {
 };
 
 type FileSet = {
-  glb?: FileRef;         // runtime file — required to publish
-  usdz?: FileRef;        // optional runtime file
-  blend?: FileRef;       // optional source archive — never served to the app
+  source?: FileRef;      // as uploaded, any accepted format. NEVER published, never served
+  canonical?: FileRef;   // the normalised GLB everything derives from (11 §11.3)
+  outputs: Partial<Record<'glb' | 'usdz', FileRef>>;  // one per OUTPUT_FORMAT
   thumbnail?: FileRef;   // PNG — required to publish a model
 };
+
+// `canonical` and `outputs.glb` are the SAME file when `glb` is an output — one
+// path, one hash, two roles. Only `outputs` reaches the API (05 §5.2).
+
 
 type ModelMetadata = {
   triangleCount: number;
@@ -157,23 +172,71 @@ type AnimationPublishedSnapshot = {
 ## 3.4 Storage layout
 
 ```
-drafts/models/{modelId}/{uploadId}/{model.glb | source.blend | model.usdz | thumbnail.png}
-drafts/animations/{animationId}/{uploadId}/{animation.glb | source.blend}
+drafts/models/{modelId}/{uploadId}/source.{blend|fbx|glb|gltf|obj|usdz|zip}
+drafts/models/{modelId}/{uploadId}/{model.glb | model.usdz | thumbnail.png}
+drafts/animations/{animationId}/{uploadId}/source.{…}
+drafts/animations/{animationId}/{uploadId}/{animation.glb | animation.usdz}
 published/models/{modelId}/v{version}/{model.glb | model.usdz | thumbnail.png}
-published/animations/{animationId}/v{version}/{animation.glb}
+published/animations/{animationId}/v{version}/{animation.glb | animation.usdz}
 ```
+
+`model.glb` and `animation.glb` are produced by the converter, not uploaded:
+they are the canonical GLB (`11` §11.3), and also the `glb` output when `glb` is
+in `OUTPUT_FORMATS`.
 
 `uploadId` separates successive draft uploads so a stale trigger cannot
 overwrite newer metadata: the trigger writes only if the upload is still the
 current one referenced by the draft record.
 
-`.blend` is **never** copied to `published/`.
+**No source file is ever copied to `published/`**, whatever its format. `00`
+rule 1 said this of `.blend`; with arbitrary inputs it generalises to all of
+them, which is simpler and strictly safer.
 
 ## 3.5 Invariants
 
 1. A published path is never overwritten and never deleted.
 2. `meta/catalog.version` changes if and only if the published catalog changes.
 3. No two published animations on the same rig share a `command`.
-4. Every published model has a GLB and a thumbnail; every published animation
-   has a GLB.
+4. Every published model has a thumbnail; every published entity has a file for
+   every format in `OUTPUT_FORMATS` at the moment it was published (`11` §11.4).
+   Every published entity has a canonical GLB.
 5. Every `contentHash` was computed by the server from the stored bytes.
+
+## 3.6 Capability registry
+
+`capabilities` is a **closed registry**, not a free-text array. It lives in
+`shared/` as data, so the server, the web UI and the schema all read one list.
+
+```ts
+type CapabilityKind = 'behavioral' | 'descriptive';
+
+type CapabilityDef = {
+  id: string;
+  description: string;
+  kind: CapabilityKind;
+  since: string;        // app version that introduced it, semver
+  deprecated?: boolean;
+};
+```
+
+| Capability | Kind | Meaning |
+|---|---|---|
+| `pose.library` | behavioral | Accepts animations and poses from the shared library for its rig. The default |
+| `face.blink_texture` | descriptive | Blinking driven by a texture |
+| `garment.baked_sets` | descriptive | Clothing variants are separate baked models, not modular parts |
+
+Names match the registry of the main application. Nothing else from that
+registry is added here until something actually carries it.
+
+**Different rules at each end, deliberately:**
+
+- **On write, the server rejects an unknown id.** A typo in a capability is a
+  silent behaviour difference on the device; it must fail where it is typed.
+- **On read, the app ignores an unknown id** (`05` §5.2). An app that refused to
+  parse a capability added after it shipped would break on every additive
+  change.
+
+Adding a capability is a non-breaking change. **Removing one is forbidden** — it
+is marked `deprecated` instead, because a published entry may already carry it.
+
+The web UI renders checkboxes from this registry, never a text field.

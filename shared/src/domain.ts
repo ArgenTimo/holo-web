@@ -6,7 +6,7 @@
  * the web UI read documents, so the shapes live here rather than in either.
  */
 
-import type { AnimationCategory, ModelKind } from './catalog';
+import type { AnimationCategory, ModelKind, RuntimeFormat } from './catalog';
 import type { IssueSeverity, ValidationCode, ValidationStatus } from './validation';
 
 /**
@@ -37,12 +37,36 @@ export interface FileRef {
   uploadedAt: TimestampLike;
 }
 
+/** What the operator may upload (11 §11.2). */
+export const SOURCE_FORMATS = ['blend', 'fbx', 'glb', 'gltf', 'obj', 'usdz', 'zip'] as const;
+export type SourceFormat = (typeof SOURCE_FORMATS)[number];
+
+export function isSourceFormat(value: string): value is SourceFormat {
+  return (SOURCE_FORMATS as readonly string[]).includes(value);
+}
+
+/** Runtime formats an entity can be published in; a subset of `OUTPUT_FORMATS`. */
+export type OutputFiles = Partial<Record<RuntimeFormat, FileRef>>;
+
 export interface FileSet {
-  /** Runtime file. Required to publish either entity type (04 §4.5). */
-  glb?: FileRef;
-  usdz?: FileRef;
-  /** Source archive. Stored, never copied to `published/`, never served (00 rule 1). */
-  blend?: FileRef;
+  /**
+   * The file exactly as uploaded, in whatever format.
+   *
+   * Never copied to `published/` and never served, whatever its format
+   * (11 §11.3). `00` rule 1 said this of `.blend`; generalising it to every
+   * source is simpler and strictly safer.
+   */
+  source?: FileRef;
+  /**
+   * The normalised GLB every upload becomes (11 §11.3). Preview, metadata,
+   * validation and every output format derive from this file and nothing else.
+   *
+   * When `glb` is in `OUTPUT_FORMATS` this is the *same file* as
+   * `outputs.glb` — one path, one hash, two roles.
+   */
+  canonical?: FileRef;
+  /** One entry per format in `OUTPUT_FORMATS`. Only these reach the API. */
+  outputs: OutputFiles;
   /** PNG preview. Required to publish a model (04 §4.5). */
   thumbnail?: FileRef;
 }
@@ -193,6 +217,45 @@ export interface AuditDoc {
   at: TimestampLike;
 }
 
-/** Neutral pre-MVP defaults (01 §1.5, 03 §3.1). */
-export const DEFAULT_CAPABILITIES: readonly string[] = ['pose.library'];
+export type ConversionStatus = 'queued' | 'running' | 'done' | 'failed';
+
+/**
+ * What a job asks the converter to do (11 §11.5).
+ *
+ * `normalize` is the whole pipeline from a source file. The other two skip it:
+ * both start from a canonical GLB that already exists.
+ */
+export type ConversionMode = 'normalize' | 'regenerate_outputs' | 'extract_clip';
+
+/** `conversionJobs/{jobId}` — the queue the worker takes work from (11 §11.5). */
+export interface ConversionJobDoc {
+  id: string;
+  entityType: EntityKind;
+  entityId: string;
+  /** The draft upload this job belongs to; a stale one writes nothing (03 §3.4). */
+  uploadId: string;
+  mode: ConversionMode;
+  sourcePath: string;
+  sourceFormat: SourceFormat;
+  /** Snapshot of `OUTPUT_FORMATS` when the job was queued. */
+  targetFormats: RuntimeFormat[];
+  /** `extract_clip` only: which clip of the canonical GLB to export. */
+  clipName: string | null;
+  status: ConversionStatus;
+  /** 1, then at most one retry. */
+  attempt: number;
+  workerId: string | null;
+  /** A running job whose lease has expired is eligible to be claimed again. */
+  leaseExpiresAt: TimestampLike | null;
+  blenderVersion: string | null;
+  /** Last 16 KB of each stream — enough to read an error, bounded in size. */
+  log: { stdout: string; stderr: string } | null;
+  error: { code: ValidationCode; message: string } | null;
+  queuedAt: TimestampLike;
+  startedAt: TimestampLike | null;
+  finishedAt: TimestampLike | null;
+}
+
+/** Neutral pre-MVP default (01 §1.5). `DEFAULT_CAPABILITIES` lives with the
+ *  registry in `capabilities.ts`. */
 export const DEFAULT_MIN_APP_VERSION = '0.0.0';

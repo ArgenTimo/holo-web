@@ -18,6 +18,7 @@
 
 import {
   MANIFEST_VERSION,
+  RUNTIME_FORMATS,
   type AnimationDoc,
   type Catalog,
   type CatalogAnimation,
@@ -30,6 +31,7 @@ import {
   type FileSet,
   type ModelDoc,
   type RigDoc,
+  type RuntimeFormat,
   type TimestampLike,
 } from '@holo/shared';
 
@@ -42,6 +44,12 @@ export interface CatalogBuilderInput {
   models: ModelDoc[];
   animations: AnimationDoc[];
   fileUrls: FileUrlStrategy;
+  /**
+   * `?format=` (05 §5.2). When set, every entry carries only this format and
+   * entries without a file in it are excluded — not reported as skipped, since
+   * being absent from a filtered view is the requested behaviour, not a fault.
+   */
+  format?: RuntimeFormat;
 }
 
 /**
@@ -76,19 +84,17 @@ function timestampToIso(ts: TimestampLike): string {
 }
 
 /**
- * Runtime files, in a fixed order, with `.blend` structurally excluded.
+ * Runtime files, in a fixed order.
  *
- * The exclusion is by construction rather than by filter: a future format added
- * to `FileSet` has to be listed here before it can ever reach the phone.
+ * Only `files.outputs` is read. The source — `.blend`, `.fbx`, whatever it was
+ * — lives in `files.source` and is structurally unreachable from here, so no
+ * filter has to remember to exclude it (11 §11.3). The canonical GLB reaches
+ * the phone only when `glb` is an output, in which case it *is* that output.
  */
 function runtimeFiles(files: FileSet, fileUrls: FileUrlStrategy): CatalogFile[] {
-  const ordered: { format: 'glb' | 'usdz'; ref: FileRef | undefined }[] = [
-    { format: 'glb', ref: files.glb },
-    { format: 'usdz', ref: files.usdz },
-  ];
-
   const out: CatalogFile[] = [];
-  for (const { format, ref } of ordered) {
+  for (const format of RUNTIME_FORMATS) {
+    const ref: FileRef | undefined = files.outputs[format];
     if (!ref) continue;
     out.push({
       format,
@@ -121,8 +127,11 @@ function buildModel(
 
   if (!snapshot) return { error: 'published model has no publishedSnapshot' };
   if (!files) return { error: 'published model has no publishedFiles' };
-  if (!files.glb) return { error: 'published model has no GLB' };
+  if (!files.canonical) return { error: 'published model has no canonical GLB' };
   if (!files.thumbnail) return { error: 'published model has no thumbnail' };
+  if (Object.keys(files.outputs).length === 0) {
+    return { error: 'published model has no output files' };
+  }
   if (!doc.publishedAt) return { error: 'published model has no publishedAt' };
 
   return {
@@ -153,7 +162,10 @@ function buildAnimation(
 
   if (!snapshot) return { error: 'published animation has no publishedSnapshot' };
   if (!files) return { error: 'published animation has no publishedFiles' };
-  if (!files.glb) return { error: 'published animation has no GLB' };
+  if (!files.canonical) return { error: 'published animation has no canonical GLB' };
+  if (Object.keys(files.outputs).length === 0) {
+    return { error: 'published animation has no output files' };
+  }
   if (!doc.publishedAt) return { error: 'published animation has no publishedAt' };
 
   return {
@@ -191,8 +203,19 @@ function byId(a: { id: string }, b: { id: string }): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/**
+ * Narrows an entry to one runtime format.
+ *
+ * @returns `null` when the entry has no file in that format, so the caller
+ *          drops it (05 §5.2).
+ */
+function onlyFormat<T extends { files: CatalogFile[] }>(entry: T, format: RuntimeFormat): T | null {
+  const files = entry.files.filter((file) => file.format === format);
+  return files.length === 0 ? null : { ...entry, files };
+}
+
 export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
-  const { fileUrls } = input;
+  const { fileUrls, format } = input;
   const skipped: SkippedEntry[] = [];
 
   const models: CatalogModel[] = [];
@@ -201,6 +224,11 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
     const entry = buildModel(doc, fileUrls);
     if (isError(entry)) {
       skipped.push({ kind: 'models', id: doc.id, reason: entry.error });
+      continue;
+    }
+    if (format) {
+      const narrowed = onlyFormat(entry, format);
+      if (narrowed) models.push(narrowed);
       continue;
     }
     models.push(entry);
@@ -212,6 +240,11 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
     const entry = buildAnimation(doc, fileUrls);
     if (isError(entry)) {
       skipped.push({ kind: 'animations', id: doc.id, reason: entry.error });
+      continue;
+    }
+    if (format) {
+      const narrowed = onlyFormat(entry, format);
+      if (narrowed) animations.push(narrowed);
       continue;
     }
     animations.push(entry);

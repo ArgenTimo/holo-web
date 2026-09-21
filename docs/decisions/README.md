@@ -17,3 +17,6 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0007](0007-catalog-builder-contract.md) | Ordering, timestamp precision and dropped entries | S1 |
 | [0008](0008-test-tooling-and-red-proof.md) | Vitest, Ajv, and the mutation harness that proves tests can fail | S1 |
 | [0009](0009-api-skeleton.md) | API mount points, CORS and the error envelope | S0 |
+| [0010](0010-converter-worker-and-queue.md) | The converter is a worker on a Firestore queue | S3.5 |
+| [0011](0011-canonical-glb-and-source.md) | One canonical GLB; the source is never published | S3.5 |
+| [0012](0012-stage-numbering-and-etag-format.md) | Stage S3.5, and the format in the catalog `ETag` | S3.5 |

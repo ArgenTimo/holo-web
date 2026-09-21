@@ -27,22 +27,28 @@ replaceable.
 ## 1.3 In scope
 
 - Rigs: create, edit bone list, view
-- Models: upload GLB (required) and `.blend` (optional source), extract metadata,
-  validate against rig, preview in 3D, capture thumbnail, publish, unpublish,
-  update with versioning
-- Animations: upload GLB, extract clips, validate against rig, preview on any
-  compatible model, assign a command key, publish, unpublish, update
+- Models: upload `.blend`, `.fbx`, `.glb`, `.gltf`, `.obj`, `.usdz` or a `.zip`
+  carrying a model with its textures; server-side normalisation to a canonical
+  GLB; extract metadata, validate against rig, preview in 3D with textures,
+  capture thumbnail, publish, unpublish, update with versioning
+- Animations: upload any accepted format, extract clips, validate against rig,
+  preview on any compatible model, assign a command key, publish, unpublish,
+  update. Extract the clips of an uploaded model into separate animations
 - REST API: catalog, single entities, file download
 - Local operation on the Firebase Emulator Suite, reachable from a phone on the
   same local network
-- A local command-line tool converting `.blend` to GLB via headless Blender
+- Server-side conversion through headless Blender, run by a worker process
+  beside the emulators (`11`)
+- Output formats chosen by configuration, not by code
+- A local command-line tool converting `.blend` to GLB via headless Blender,
+  kept as a debugging tool for the same export the worker runs
 
 ## 1.4 Out of scope — deliberately
 
 Payments, entitlements enforcement, end-user accounts, multiple operators with
-roles, public deployment, CDN, analytics, localisation, automatic `.blend`
-conversion on the server, USDZ generation (supported as an optional uploaded
-format only — see `04`), mobile push of catalog updates.
+roles, public deployment, CDN, analytics, localisation, mobile push of catalog
+updates, conversion on macOS with Apple's own tools (an interface is defined
+for it, no implementation — `11` §11.8).
 
 ## 1.5 Relationship to the wider product
 
