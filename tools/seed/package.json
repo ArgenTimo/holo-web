@@ -1,0 +1,12 @@
+{
+  "name": "@holo/seed",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Creates the operator account and a sample rig in the emulators.",
+  "scripts": {
+    "seed": "node src/seed.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.10.0"
+  }
+}

@@ -1,0 +1,364 @@
+import { describe, expect, it } from 'vitest';
+
+import { buildCatalog, toIsoSeconds } from '../src/lib/catalog-builder';
+import { ProxyFileUrlStrategy } from '../src/lib/file-url-strategy';
+import {
+  T_PUBLISHED,
+  aDraftModel,
+  aFileRef,
+  aPublishedAnimation,
+  aPublishedModel,
+  aRig,
+  ts,
+} from './support/fixtures';
+
+const LAN_BASE = 'http://192.168.1.20:5000';
+const GENERATED_AT = new Date('2026-09-21T14:03:11Z');
+
+function build(input: Partial<Parameters<typeof buildCatalog>[0]> = {}) {
+  return buildCatalog({
+    catalogVersion: 17,
+    generatedAt: GENERATED_AT,
+    rigs: [aRig()],
+    models: [aPublishedModel()],
+    animations: [aPublishedAnimation()],
+    fileUrls: new ProxyFileUrlStrategy(LAN_BASE),
+    ...input,
+  });
+}
+
+describe('buildCatalog — what the phone is allowed to see', () => {
+  it('serves only published entities', () => {
+    const { catalog } = build({
+      models: [
+        aPublishedModel({ id: 'mdl_published' }),
+        aDraftModel({ id: 'mdl_draft' }),
+        aPublishedModel({ id: 'mdl_unpublished', status: 'unpublished' }),
+      ],
+    });
+
+    expect(catalog.models.map((m) => m.id)).toEqual(['mdl_published']);
+  });
+
+  it('serves only published animations', () => {
+    const { catalog } = build({
+      animations: [
+        aPublishedAnimation({ id: 'anim_live' }),
+        aPublishedAnimation({ id: 'anim_draft', status: 'draft' }),
+        aPublishedAnimation({ id: 'anim_gone', status: 'unpublished' }),
+      ],
+    });
+
+    expect(catalog.animations.map((a) => a.id)).toEqual(['anim_live']);
+  });
+
+  it('includes only rigs that published content references', () => {
+    const { catalog } = build({
+      rigs: [aRig({ id: 'rig_used' }), aRig({ id: 'rig_unused' })],
+      models: [
+        aPublishedModel({
+          publishedSnapshot: {
+            ...aPublishedModel().publishedSnapshot!,
+            rigId: 'rig_used',
+          },
+        }),
+      ],
+      animations: [],
+    });
+
+    expect(catalog.rigs.map((r) => r.id)).toEqual(['rig_used']);
+  });
+});
+
+describe('buildCatalog — the wire shape (05 §5.2)', () => {
+  it('maps a model to snake_case with every contract field present', () => {
+    const { catalog } = build({ animations: [] });
+
+    expect(catalog.models[0]).toEqual({
+      id: 'mdl_iris',
+      kind: 'character',
+      name: 'Ирис',
+      rig_id: 'rig_humanoid_f_v1',
+      version: 3,
+      height_m: 1.68,
+      capabilities: ['pose.library'],
+      min_app_version: '0.0.0',
+      unlocked_by: [],
+      default_animation_id: null,
+      tags: [],
+      thumbnail: {
+        url: 'http://192.168.1.20:5000/api/v1/files/models/mdl_iris/v3/thumbnail.png',
+        content_hash:
+          'sha256:2222222222222222222222222222222222222222222222222222222222222222',
+        size_bytes: 184_233,
+      },
+      files: [
+        {
+          format: 'glb',
+          url: 'http://192.168.1.20:5000/api/v1/files/models/mdl_iris/v3/model.glb',
+          content_hash:
+            'sha256:1111111111111111111111111111111111111111111111111111111111111111',
+          size_bytes: 12_345_678,
+        },
+      ],
+      published_at: '2026-09-21T13:50:02Z',
+    });
+  });
+
+  it('maps an animation to snake_case with its clips', () => {
+    const { catalog } = build({ models: [] });
+
+    expect(catalog.animations[0]).toEqual({
+      id: 'anim_sit',
+      name: 'Сядь',
+      command: 'sit',
+      rig_id: 'rig_humanoid_f_v1',
+      category: 'pose',
+      loop: false,
+      version: 2,
+      clips: [{ name: 'sit', duration_s: 2.4 }],
+      min_app_version: '0.0.0',
+      files: [
+        {
+          format: 'glb',
+          url: 'http://192.168.1.20:5000/api/v1/files/animations/anim_sit/v2/animation.glb',
+          content_hash:
+            'sha256:3333333333333333333333333333333333333333333333333333333333333333',
+          size_bytes: 812_345,
+        },
+      ],
+      published_at: '2026-09-21T13:51:40Z',
+    });
+  });
+
+  it('maps a rig to its bone count and root bone', () => {
+    const { catalog } = build({ animations: [] });
+
+    expect(catalog.rigs[0]).toEqual({
+      id: 'rig_humanoid_f_v1',
+      name: 'Humanoid female v1',
+      bone_count: 5,
+      root_bone: 'Hips',
+    });
+  });
+
+  it('reports the manifest version, catalog version and generation time', () => {
+    const { catalog } = build({ catalogVersion: 42 });
+
+    expect(catalog.manifest_version).toBe(1);
+    expect(catalog.catalog_version).toBe(42);
+    expect(catalog.generated_at).toBe('2026-09-21T14:03:11Z');
+  });
+
+  // 01 §1.5 — the one decision in this project that is expensive to reverse.
+  it('always emits unlocked_by, even though pre-MVP has no entitlements', () => {
+    const { catalog } = build({
+      models: [aPublishedModel({ id: 'a' }), aPublishedModel({ id: 'b' })],
+    });
+
+    expect(catalog.models).toHaveLength(2);
+    for (const model of catalog.models) {
+      expect(model).toHaveProperty('unlocked_by');
+      expect(model.unlocked_by).toEqual([]);
+    }
+  });
+
+  it('emits capabilities and min_app_version with their neutral values', () => {
+    const { catalog } = build({ animations: [] });
+
+    expect(catalog.models[0]!.capabilities).toEqual(['pose.library']);
+    expect(catalog.models[0]!.min_app_version).toBe('0.0.0');
+  });
+});
+
+describe('buildCatalog — files', () => {
+  // 00 rule 1 / 04 §4.1. The phone cannot load `.blend` at all.
+  it('never exposes the .blend source, even when one is published by mistake', () => {
+    const model = aPublishedModel();
+    const { catalog } = build({
+      models: [
+        {
+          ...model,
+          publishedFiles: {
+            ...model.publishedFiles!,
+            blend: aFileRef({ path: 'published/models/mdl_iris/v3/source.blend' }),
+          },
+        },
+      ],
+      animations: [],
+    });
+
+    const formats = catalog.models[0]!.files.map((f) => f.format);
+    expect(formats).toEqual(['glb']);
+    expect(JSON.stringify(catalog)).not.toContain('.blend');
+  });
+
+  it('lists USDZ after GLB when both are published', () => {
+    const model = aPublishedModel();
+    const { catalog } = build({
+      models: [
+        {
+          ...model,
+          publishedFiles: {
+            ...model.publishedFiles!,
+            usdz: aFileRef({
+              path: 'published/models/mdl_iris/v3/model.usdz',
+              sizeBytes: 11_223_344,
+            }),
+          },
+        },
+      ],
+      animations: [],
+    });
+
+    expect(catalog.models[0]!.files.map((f) => f.format)).toEqual(['glb', 'usdz']);
+    expect(catalog.models[0]!.files[1]!.url).toBe(
+      'http://192.168.1.20:5000/api/v1/files/models/mdl_iris/v3/model.usdz',
+    );
+  });
+
+  // 00 rule 3. This is the check that catches a regression the emulator would
+  // happily serve and the phone would silently fail on.
+  it('never emits a localhost or Storage URL', () => {
+    const { catalog } = build();
+    const serialised = JSON.stringify(catalog);
+
+    expect(serialised).not.toContain('localhost');
+    expect(serialised).not.toContain('127.0.0.1');
+    expect(serialised).not.toContain('9199');
+    expect(serialised).not.toContain('/v0/b/');
+
+    const urls = [
+      ...catalog.models.flatMap((m) => [m.thumbnail.url, ...m.files.map((f) => f.url)]),
+      ...catalog.animations.flatMap((a) => a.files.map((f) => f.url)),
+    ];
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) {
+      expect(url.startsWith(`${LAN_BASE}/api/v1/files/`)).toBe(true);
+    }
+  });
+});
+
+describe('buildCatalog — the published snapshot, not the draft (03 §3.3)', () => {
+  it('serves the published name and rig while the draft is being edited', () => {
+    const model = aPublishedModel();
+    const { catalog } = build({
+      models: [
+        {
+          ...model,
+          // The operator is mid-edit: draft fields have moved on.
+          name: 'Ирис (новая)',
+          rigId: 'rig_other',
+          capabilities: ['pose.library', 'experimental.thing'],
+          metadata: { ...model.metadata!, heightM: 9.99 },
+        },
+      ],
+      animations: [],
+    });
+
+    expect(catalog.models[0]!.name).toBe('Ирис');
+    expect(catalog.models[0]!.rig_id).toBe('rig_humanoid_f_v1');
+    expect(catalog.models[0]!.capabilities).toEqual(['pose.library']);
+    expect(catalog.models[0]!.height_m).toBe(1.68);
+  });
+
+  it('serves the published command while the draft command is being changed', () => {
+    const animation = aPublishedAnimation();
+    const { catalog } = build({
+      models: [],
+      animations: [{ ...animation, command: 'sit_down', name: 'Присядь' }],
+    });
+
+    expect(catalog.animations[0]!.command).toBe('sit');
+    expect(catalog.animations[0]!.name).toBe('Сядь');
+  });
+});
+
+describe('buildCatalog — broken published data is dropped and reported', () => {
+  it.each([
+    ['publishedSnapshot', { publishedSnapshot: null }],
+    ['publishedFiles', { publishedFiles: null }],
+    ['publishedAt', { publishedAt: null }],
+  ] as const)('drops a published model missing %s', (_label, overrides) => {
+    const { catalog, skipped } = build({
+      models: [aPublishedModel({ id: 'mdl_broken', ...overrides })],
+      animations: [],
+    });
+
+    expect(catalog.models).toEqual([]);
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]!.id).toBe('mdl_broken');
+    expect(skipped[0]!.kind).toBe('models');
+  });
+
+  it('drops a published model that has no thumbnail (03 §3.5 invariant 4)', () => {
+    const model = aPublishedModel({ id: 'mdl_nothumb' });
+    const { catalog, skipped } = build({
+      models: [{ ...model, publishedFiles: { glb: model.publishedFiles!.glb } }],
+      animations: [],
+    });
+
+    expect(catalog.models).toEqual([]);
+    expect(skipped[0]!.reason).toContain('thumbnail');
+  });
+
+  it('drops a published animation that has no GLB', () => {
+    const { catalog, skipped } = build({
+      models: [],
+      animations: [aPublishedAnimation({ id: 'anim_nofile', publishedFiles: {} })],
+    });
+
+    expect(catalog.animations).toEqual([]);
+    expect(skipped).toEqual([
+      { kind: 'animations', id: 'anim_nofile', reason: 'published animation has no GLB' },
+    ]);
+  });
+
+  it('keeps serving the healthy entries alongside a broken one', () => {
+    const { catalog, skipped } = build({
+      models: [
+        aPublishedModel({ id: 'mdl_ok' }),
+        aPublishedModel({ id: 'mdl_broken', publishedSnapshot: null }),
+      ],
+      animations: [],
+    });
+
+    expect(catalog.models.map((m) => m.id)).toEqual(['mdl_ok']);
+    expect(skipped.map((s) => s.id)).toEqual(['mdl_broken']);
+  });
+
+  it('reports nothing when everything is well-formed', () => {
+    expect(build().skipped).toEqual([]);
+  });
+});
+
+describe('buildCatalog — determinism', () => {
+  it('orders entries by id regardless of input order', () => {
+    const forwards = build({
+      models: [aPublishedModel({ id: 'mdl_a' }), aPublishedModel({ id: 'mdl_b' })],
+      animations: [aPublishedAnimation({ id: 'anim_a' }), aPublishedAnimation({ id: 'anim_b' })],
+    }).catalog;
+    const backwards = build({
+      models: [aPublishedModel({ id: 'mdl_b' }), aPublishedModel({ id: 'mdl_a' })],
+      animations: [aPublishedAnimation({ id: 'anim_b' }), aPublishedAnimation({ id: 'anim_a' })],
+    }).catalog;
+
+    expect(forwards.models.map((m) => m.id)).toEqual(['mdl_a', 'mdl_b']);
+    expect(JSON.stringify(forwards)).toBe(JSON.stringify(backwards));
+  });
+});
+
+describe('toIsoSeconds', () => {
+  // 05 §5.2 shows second precision; emitting milliseconds would make every
+  // documented example wrong.
+  it('drops milliseconds and keeps the Z suffix', () => {
+    expect(toIsoSeconds(new Date('2026-09-21T13:50:02.987Z'))).toBe('2026-09-21T13:50:02Z');
+  });
+
+  it('formats a published timestamp in UTC', () => {
+    expect(toIsoSeconds(ts('2026-01-02T03:04:05+02:00').toDate())).toBe(
+      '2026-01-02T01:04:05Z',
+    );
+    expect(toIsoSeconds(T_PUBLISHED.toDate())).toBe('2026-09-21T13:50:02Z');
+  });
+});

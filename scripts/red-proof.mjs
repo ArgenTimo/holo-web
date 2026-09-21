@@ -1,0 +1,288 @@
+#!/usr/bin/env node
+/**
+ * Proves that every guarantee the suite claims can actually fail.
+ *
+ * The project rule is that a check is accepted only once it has been red on
+ * deliberately broken data; a test that has never failed is unverified. Doing
+ * that by hand is not repeatable, so each guarantee is paired here with a
+ * mutation that breaks it, and this script asserts that the named tests — and
+ * only tests — go red when the mutation is applied.
+ *
+ *   node scripts/red-proof.mjs            run every mutation
+ *   node scripts/red-proof.mjs <id> ...   run only the named ones
+ *   node scripts/red-proof.mjs --list     list them
+ *
+ * A mutation that leaves the suite green is itself a failure: it means the
+ * guarantee is not covered.
+ */
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+const BUILDER = 'functions/src/lib/catalog-builder.ts';
+const URL_STRATEGY = 'functions/src/lib/file-url-strategy.ts';
+const CONTRACT_TYPES = 'shared/src/catalog.ts';
+
+/**
+ * @typedef {object} Mutation
+ * @property {string} id
+ * @property {string} guarantee   what is supposed to be impossible
+ * @property {string} workspace   npm workspace whose suite is run
+ * @property {string} file
+ * @property {string} find        exact source text to replace (must be unique)
+ * @property {string} replace
+ * @property {string[]} expectFail substrings of the test names that must fail
+ */
+
+/** @type {Mutation[]} */
+const MUTATIONS = [
+  {
+    id: 'serves-drafts',
+    guarantee: 'only published entities reach the phone (05 intro)',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: "  return doc.status === 'published';",
+    replace: "  return doc.status !== 'nonexistent-status';",
+    expectFail: ['serves only published entities', 'serves only published animations'],
+  },
+  {
+    id: 'blend-in-files',
+    guarantee: 'the .blend source is never served (00 rule 1)',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: "    { format: 'usdz', ref: files.usdz },",
+    replace: "    { format: 'usdz', ref: files.usdz },\n    { format: 'blend', ref: files.blend },",
+    expectFail: ['never exposes the .blend source'],
+  },
+  {
+    id: 'unreferenced-rigs',
+    guarantee: 'only rigs referenced by published content are listed',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: '  const rigs = input.rigs.filter((rig) => referenced.has(rig.id)).map(buildRig);',
+    replace: '  const rigs = input.rigs.map(buildRig);',
+    expectFail: ['includes only rigs that published content references'],
+  },
+  {
+    id: 'drops-unlocked-by',
+    guarantee: 'unlocked_by is always emitted (01 §1.5)',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: '    unlocked_by: [],',
+    replace: '',
+    expectFail: [
+      'always emits unlocked_by',
+      'maps a model to snake_case',
+      'accepts a fully populated catalog',
+    ],
+  },
+  {
+    id: 'serves-draft-fields',
+    guarantee: 'editing a draft does not change what the phone is served (03 §3.3)',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: '    name: snapshot.name,\n    rig_id: snapshot.rigId,',
+    replace: '    name: doc.name,\n    rig_id: doc.rigId as string,',
+    expectFail: ['serves the published name and rig while the draft is being edited'],
+  },
+  {
+    id: 'raw-storage-urls',
+    guarantee: 'every URL comes from the FileUrlStrategy (00 rule 3)',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: '      url: fileUrls.urlForPublishedFile(ref.path),\n      content_hash: ref.contentHash,\n      size_bytes: ref.sizeBytes,\n    });',
+    replace: '      url: `http://localhost:9199/v0/b/demo-holo-web.appspot.com/o/${ref.path}`,\n      content_hash: ref.contentHash,\n      size_bytes: ref.sizeBytes,\n    });',
+    expectFail: ['never emits a localhost or Storage URL', 'maps a model to snake_case'],
+  },
+  {
+    id: 'thumbnail-optional',
+    guarantee: 'a published model without a thumbnail is dropped (03 §3.5)',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: "  if (!files.thumbnail) return { error: 'published model has no thumbnail' };",
+    replace: '',
+    expectFail: ['drops a published model that has no thumbnail'],
+  },
+  {
+    id: 'silent-skip',
+    guarantee: 'a dropped entry is reported, never dropped silently',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: '  return {\n    catalog: {',
+    replace: '  skipped.length = 0;\n  return {\n    catalog: {',
+    expectFail: [
+      'drops a published model missing',
+      'drops a published animation that has no GLB',
+      'keeps serving the healthy entries alongside a broken one',
+    ],
+  },
+  {
+    id: 'unstable-order',
+    guarantee: 'two builds of the same data are byte-identical',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: '  models.sort(byId);\n  animations.sort(byId);\n  rigs.sort(byId);',
+    replace: '  rigs.sort(byId);',
+    expectFail: ['orders entries by id regardless of input order'],
+  },
+  {
+    id: 'millisecond-timestamps',
+    guarantee: 'timestamps match the documented second precision (05 §5.2)',
+    workspace: '@holo/functions',
+    file: BUILDER,
+    find: '  return `${date.toISOString().slice(0, 19)}Z`;',
+    replace: '  return date.toISOString();',
+    expectFail: ['drops milliseconds and keeps the Z suffix', 'maps a model to snake_case'],
+  },
+  {
+    id: 'localhost-base-url-accepted',
+    guarantee: 'a base URL the phone cannot resolve is refused at startup (00 rule 3)',
+    workspace: '@holo/functions',
+    file: URL_STRATEGY,
+    find: "  if (UNREACHABLE_HOSTS.has(parsed.hostname)) {\n    throw new InvalidPublicBaseUrlError(baseUrl, 'the phone cannot resolve this host');\n  }",
+    replace: '',
+    expectFail: ['refuses the unreachable base URL'],
+  },
+  {
+    id: 'draft-path-gets-a-url',
+    guarantee: 'a draft file can never be given a catalog URL',
+    workspace: '@holo/functions',
+    file: URL_STRATEGY,
+    find: '    if (!location) throw new InvalidPublishedPathError(path);',
+    replace: '    if (!location) return `${this.base}/api/v1/files/${path}`;',
+    expectFail: ['refuses to build a URL for a draft path'],
+  },
+  {
+    id: 'stale-schema',
+    guarantee: 'the committed JSON Schema cannot drift from the types',
+    workspace: '@holo/shared',
+    file: CONTRACT_TYPES,
+    find: '  published_at: string;\n}\n\nexport interface CatalogClip {',
+    replace:
+      '  published_at: string;\n  /** Mutation probe. */\n  probe_field: string;\n}\n\nexport interface CatalogClip {',
+    expectFail: ['matches what the current types generate'],
+  },
+  {
+    id: 'blend-becomes-a-runtime-format',
+    guarantee: 'the contract offers no way to describe a .blend file',
+    workspace: '@holo/shared',
+    file: CONTRACT_TYPES,
+    find: "export type RuntimeFormat = 'glb' | 'usdz';",
+    replace: "export type RuntimeFormat = 'glb' | 'usdz' | 'blend';",
+    expectFail: ['offers no way to describe a .blend file', 'matches what the current types generate'],
+  },
+];
+
+function runSuite(workspace) {
+  try {
+    const stdout = execFileSync(
+      'npm',
+      ['run', '--silent', 'test', '--workspace', workspace, '--', '--reporter=json'],
+      { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 },
+    );
+    return parseReport(stdout);
+  } catch (error) {
+    if (error.stdout) return parseReport(error.stdout);
+    throw error;
+  }
+}
+
+function parseReport(stdout) {
+  const start = stdout.indexOf('{');
+  const end = stdout.lastIndexOf('}');
+  if (start === -1 || end === -1) {
+    throw new Error(`Could not find a JSON report in vitest output:\n${stdout.slice(0, 4000)}`);
+  }
+  const report = JSON.parse(stdout.slice(start, end + 1));
+  const failed = [];
+  const passed = [];
+  for (const suite of report.testResults ?? []) {
+    for (const assertion of suite.assertionResults ?? []) {
+      const name = assertion.fullName ?? assertion.title;
+      (assertion.status === 'failed' ? failed : passed).push(name);
+    }
+  }
+  return { failed, passed, total: failed.length + passed.length };
+}
+
+function withMutation(mutation, fn) {
+  const path = resolve(ROOT, mutation.file);
+  const original = readFileSync(path, 'utf8');
+  const occurrences = original.split(mutation.find).length - 1;
+  if (occurrences !== 1) {
+    throw new Error(
+      `[${mutation.id}] the target text appears ${occurrences} times in ${mutation.file}; it must appear exactly once.`,
+    );
+  }
+  writeFileSync(path, original.replace(mutation.find, mutation.replace));
+  try {
+    return fn();
+  } finally {
+    writeFileSync(path, original);
+  }
+}
+
+function main() {
+  const args = process.argv.slice(2);
+
+  if (args.includes('--list')) {
+    for (const m of MUTATIONS) console.log(`${m.id.padEnd(32)} ${m.guarantee}`);
+    return;
+  }
+
+  const selected = args.length > 0 ? MUTATIONS.filter((m) => args.includes(m.id)) : MUTATIONS;
+  if (selected.length === 0) {
+    console.error(`No mutation matched ${args.join(', ')}. Try --list.`);
+    process.exit(1);
+  }
+
+  // A mutation proves nothing if the suite was not green to begin with.
+  const workspaces = [...new Set(selected.map((m) => m.workspace))];
+  for (const workspace of workspaces) {
+    const baseline = runSuite(workspace);
+    if (baseline.failed.length > 0) {
+      console.error(`${workspace} is not green before mutating:`);
+      for (const name of baseline.failed) console.error(`  - ${name}`);
+      process.exit(1);
+    }
+    console.log(`baseline ${workspace}: ${baseline.total} tests green`);
+  }
+  console.log('');
+
+  const problems = [];
+
+  for (const mutation of selected) {
+    const result = withMutation(mutation, () => runSuite(mutation.workspace));
+
+    const unmatched = mutation.expectFail.filter(
+      (needle) => !result.failed.some((name) => name.includes(needle)),
+    );
+
+    if (result.failed.length === 0) {
+      problems.push(`${mutation.id}: the suite stayed green — this guarantee is not covered.`);
+      console.log(`  FAIL ${mutation.id.padEnd(32)} suite stayed green`);
+    } else if (unmatched.length > 0) {
+      problems.push(
+        `${mutation.id}: expected these tests to fail but they did not:\n    ${unmatched.join('\n    ')}\n  actually failed:\n    ${result.failed.join('\n    ')}`,
+      );
+      console.log(`  FAIL ${mutation.id.padEnd(32)} wrong tests went red`);
+    } else {
+      console.log(
+        `  ok   ${mutation.id.padEnd(32)} ${result.failed.length} red — ${mutation.guarantee}`,
+      );
+    }
+  }
+
+  console.log('');
+  if (problems.length > 0) {
+    console.error('Red-proof failed:\n');
+    for (const problem of problems) console.error(`  ${problem}\n`);
+    process.exit(1);
+  }
+  console.log(`All ${selected.length} guarantees were shown red on broken input.`);
+}
+
+main();

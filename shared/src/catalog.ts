@@ -1,0 +1,132 @@
+/**
+ * The wire contract with the mobile app (05-api.md).
+ *
+ * This file is the single source of truth for the catalog shape. Everything in
+ * it is `snake_case`, because that is what goes over the wire; the rest of the
+ * service is `camelCase` and the mapping happens in exactly one place, the
+ * catalog builder (05 §5.2).
+ *
+ * `shared/schema/catalog.schema.json` is generated from these types and is the
+ * artefact handed to the mobile team. Changing anything here changes the
+ * contract another team builds against.
+ */
+
+/** Bumped only on a breaking change to the manifest shape (05 §5.2). */
+export const MANIFEST_VERSION = 1;
+
+/** Runtime formats the phone may be handed. `.blend` is deliberately absent. */
+export type RuntimeFormat = 'glb' | 'usdz';
+
+/** Only value in pre-MVP; the field exists so more kinds can be added (03 §3.1). */
+export type ModelKind = 'character';
+
+export type AnimationCategory =
+  | 'idle'
+  | 'locomotion'
+  | 'pose'
+  | 'gesture'
+  | 'interaction';
+
+/**
+ * A downloadable runtime file.
+ *
+ * `url` is always absolute and built from `PUBLIC_BASE_URL` — never `localhost`
+ * and never a raw Storage URL (00 rule 3). `content_hash` is `"sha256:<hex>"`
+ * computed server-side from the stored bytes (00 rule 5); the client uses it to
+ * decide whether a cached copy is still current (05 §5.5).
+ */
+export interface CatalogFile {
+  format: RuntimeFormat;
+  url: string;
+  content_hash: string;
+  size_bytes: number;
+}
+
+/** A model's preview PNG. Same URL and hash rules as {@link CatalogFile}. */
+export interface CatalogImage {
+  url: string;
+  content_hash: string;
+  size_bytes: number;
+}
+
+/**
+ * A skeleton referenced by published content.
+ *
+ * The app never needs the bone names themselves: compatibility is decided by
+ * comparing `rig_id` (05 §5.5 rule 6). The counts are for display and support.
+ */
+export interface CatalogRig {
+  id: string;
+  name: string;
+  bone_count: number;
+  root_bone: string;
+}
+
+export interface CatalogModel {
+  id: string;
+  kind: ModelKind;
+  name: string;
+  rig_id: string;
+  /** Per-entity version; independent of `catalog_version` (05 §5.2). */
+  version: number;
+  /** Bounding-box height in metres, for placement at real-world scale. */
+  height_m: number;
+  /**
+   * What this entry supports. The app queries membership and must ignore
+   * unknown values — never switch exhaustively over it (05 §5.2).
+   */
+  capabilities: string[];
+  /** An app older than this hides the entry rather than crashing (05 §5.2). */
+  min_app_version: string;
+  /**
+   * Entitlements that unlock this entry. Empty means free, and in pre-MVP it is
+   * always empty. Present so the same backend can later serve the main app
+   * without a contract change — do not omit it (01 §1.5).
+   */
+  unlocked_by: string[];
+  /** Idle clip to play on placement, or `null` if none was chosen. */
+  default_animation_id: string | null;
+  tags: string[];
+  thumbnail: CatalogImage;
+  files: CatalogFile[];
+  /** ISO-8601 UTC, e.g. `"2026-09-21T13:50:02Z"`. */
+  published_at: string;
+}
+
+export interface CatalogClip {
+  name: string;
+  duration_s: number;
+}
+
+export interface CatalogAnimation {
+  id: string;
+  /** Display label; changes freely. The app must not key off it (05 §5.5). */
+  name: string;
+  /** Stable key the app maps to its UI, e.g. `sit`. Unique per rig (03 §3.5). */
+  command: string;
+  rig_id: string;
+  category: AnimationCategory;
+  loop: boolean;
+  version: number;
+  clips: CatalogClip[];
+  min_app_version: string;
+  files: CatalogFile[];
+  /** ISO-8601 UTC. */
+  published_at: string;
+}
+
+/**
+ * The full catalog — the response of `GET /api/v1/catalog`.
+ *
+ * `catalog_version` is the global counter behind the `ETag` (03 §3.1); it is
+ * the only way the app learns that anything changed.
+ */
+export interface Catalog {
+  manifest_version: number;
+  catalog_version: number;
+  /** ISO-8601 UTC timestamp of when this response was built. */
+  generated_at: string;
+  rigs: CatalogRig[];
+  models: CatalogModel[];
+  animations: CatalogAnimation[];
+}
