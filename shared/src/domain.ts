@@ -259,3 +259,22 @@ export interface ConversionJobDoc {
 /** Neutral pre-MVP default (01 §1.5). `DEFAULT_CAPABILITIES` lives with the
  *  registry in `capabilities.ts`. */
 export const DEFAULT_MIN_APP_VERSION = '0.0.0';
+
+/**
+ * Size limits (04 §4.2), in bytes.
+ *
+ * Enforced in `storage.rules` and re-checked server-side: the rules run in the
+ * client's request, and a limit that only exists there is a limit that exists
+ * only for well-behaved clients.
+ */
+export const FILE_SIZE_LIMITS = {
+  /** Any source format, including a `.zip` of a model with its textures. */
+  source: 200 * 1024 * 1024,
+  modelGlb: 50 * 1024 * 1024,
+  animationGlb: 10 * 1024 * 1024,
+  usdz: 50 * 1024 * 1024,
+  thumbnail: 2 * 1024 * 1024,
+} as const;
+
+/** 04 §4.2 — a thumbnail is square, between these edge lengths. */
+export const THUMBNAIL_SIZE = { min: 512, max: 1024 } as const;

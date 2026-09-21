@@ -10,10 +10,14 @@ import { onRequest } from 'firebase-functions/v2/https';
 
 import { createApi } from './api/app';
 import { FirestoreCatalogVersion } from './lib/catalog-version';
+import { onDraftObjectFinalized } from './triggers/on-draft-object-finalized';
 
 initializeApp();
 
 const db = getFirestore();
+
+/** Hashes an upload, records it on the draft, and queues its conversion. */
+export const onDraftUpload = onDraftObjectFinalized;
 
 export const api = onRequest(
   {

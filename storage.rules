@@ -13,17 +13,21 @@ service firebase.storage {
       return n * 1024 * 1024;
     }
 
-    // 04 §4.2. Draft file names are fixed by the storage layout in 03 §3.4, so
-    // the limit can be picked by name here and re-checked in the trigger.
+    // 04 §4.2. The operator uploads exactly two things: a source in one of the
+    // accepted formats (11 §11.2) and a thumbnail captured in the viewer
+    // (04 §4.8). The canonical GLB and the output formats are written by the
+    // converter through the Admin SDK, so a client writing them is refused.
+    function isSource(fileName) {
+      return fileName.matches('source[.](blend|fbx|glb|gltf|obj|usdz|zip)');
+    }
+
     function withinLimit(fileName) {
-      return (fileName == 'model.glb'     && request.resource.size <= mb(50))
-          || (fileName == 'animation.glb' && request.resource.size <= mb(10))
-          || (fileName == 'model.usdz'    && request.resource.size <= mb(50))
-          || (fileName == 'source.blend'  && request.resource.size <= mb(200))
-          || (fileName == 'thumbnail.png' && request.resource.size <= mb(2));
+      return (isSource(fileName)            && request.resource.size <= mb(200))
+          || (fileName == 'thumbnail.png'   && request.resource.size <= mb(2));
     }
 
     match /drafts/models/{modelId}/{uploadId}/{fileName} {
+      // The viewer loads the canonical GLB the converter produced (11 §11.8).
       allow read: if signedIn();
       allow write: if signedIn() && withinLimit(fileName);
     }

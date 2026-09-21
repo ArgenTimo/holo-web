@@ -80,8 +80,9 @@ the repository.
 | `GLB_PARSE_FAILED` | all GLB | error | File parses as glTF binary |
 | `NO_SKIN` | model | error | At least one skinned mesh |
 | `NO_RIG_ASSIGNED` | model, animation | error | `rigId` set (at publish time) |
-| `BONES_MISSING` | model, animation | error | Every bone the file uses exists in the rig's `boneNames` |
-| `BONES_EXTRA` | model | warn | Model has bones absent from the rig — tolerated, flagged |
+| `BONES_MISSING` | model | error | The model carries **every** bone the rig declares |
+| `BONES_MISSING` | animation | error | The animation targets **only** bones the rig declares |
+| `BONES_EXTRA` | model | warn | Model has bones beyond the rig — tolerated, flagged |
 | `NO_CLIPS` | animation | error | At least one clip |
 | `TRI_HIGH` | model | warn | Triangles > 100 000 |
 | `TEXTURE_LARGE` | model | warn | Any texture > 4096 |
@@ -96,9 +97,21 @@ the repository.
 | `OUTPUT_FORMAT_MISSING` | all | error | A file exists for every `OUTPUT_FORMATS` entry (at publish time) |
 
 `BONES_MISSING` is the rule that makes "any animation for rig X plays on any
-model with rig X" true. It is the most valuable check here: animations produced
-by different tools frequently disagree on bone names, and the mismatch is silent
-at runtime — the clip plays, nothing moves.
+model with rig X" true, and it points in opposite directions for the two entity
+types — which is what the two rows above say:
+
+- a **model** must carry every bone the rig declares, or some animation's tracks
+  will target bones it does not have;
+- an **animation** must target only bones the rig declares, or it cannot be
+  guaranteed to drive a conforming model.
+
+Extra bones on a model are harmless — nothing animates them — so they are
+`BONES_EXTRA`, a warning. An animation is never checked for extra bones: it
+targets a subset by nature.
+
+This is the most valuable check here: animations produced by different tools
+frequently disagree on bone names, and the mismatch is silent at runtime — the
+clip plays, nothing moves. See `decisions/0015`.
 
 ## 4.5 Publish requirements
 

@@ -22,3 +22,5 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0012](0012-stage-numbering-and-etag-format.md) | Stage S3.5, and the format in the catalog `ETag` | S3.5 |
 | [0013](0013-shared-dual-build.md) | `shared` is built twice, and ids use Web Crypto | S2 |
 | [0014](0014-rules-tests-own-project.md) | Rules tests run against their own project id | S2 |
+| [0015](0015-bone-rule-direction.md) | Which way the bone rules point — **please confirm** | S3 |
+| [0016](0016-esm-output-needs-extensions.md) | The ESM build rewrites its own import specifiers | S3 |

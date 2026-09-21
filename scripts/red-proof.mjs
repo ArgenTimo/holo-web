@@ -32,6 +32,11 @@ const CAPABILITIES = 'shared/src/capabilities.ts';
 const OUTPUT_FORMATS = 'shared/src/output-formats.ts';
 const SHARED_VALIDATION = 'shared/src/validation.ts';
 const FIRESTORE_RULES = 'firestore.rules';
+const INTAKE = 'functions/src/lib/upload-intake.ts';
+const INTAKE_STORE = 'functions/src/lib/intake-store.ts';
+const DRAFT_PATHS = 'functions/src/lib/draft-paths.ts';
+const VALIDATION = 'functions/src/lib/validation.ts';
+const GLTF_METADATA = 'functions/src/lib/gltf-metadata.ts';
 
 /**
  * @typedef {object} Mutation
@@ -302,6 +307,125 @@ const MUTATIONS = [
     find: '    match /audit/{entryId} {\n      allow read: if signedIn();\n      allow write: if false;\n    }',
     replace: '    match /audit/{entryId} {\n      allow read: if signedIn();\n      allow write: if signedIn();\n    }',
     expectFail: ['cannot write the audit trail'],
+  },
+  {
+    id: 'intake-ignores-staleness',
+    guarantee: 'a superseded upload cannot overwrite newer draft metadata (03 §3.4)',
+    workspace: '@holo/functions',
+    requires: 'emulator',
+    file: INTAKE_STORE,
+    find: "  return data?.['currentUploadId'] === uploadId;",
+    replace: '  return true;',
+    expectFail: [
+      'writes nothing for an upload that is no longer current',
+      'does not queue a second job for a superseded upload',
+      'applies a thumbnail only for the current upload',
+    ],
+  },
+  {
+    id: 'intake-accepts-any-format',
+    guarantee: 'an unsupported upload format is refused before a job is queued',
+    workspace: '@holo/functions',
+    file: DRAFT_PATHS,
+    find: '  return isSourceFormat(extension);',
+    replace: '  return true;',
+    expectFail: ['rejects .max', 'rejects .exe'],
+  },
+  {
+    id: 'intake-skips-size-check',
+    guarantee: 'the size limit is re-checked server-side, not only in storage.rules',
+    workspace: '@holo/functions',
+    file: INTAKE,
+    find: '  if (sizeBytes > FILE_SIZE_LIMITS.source) {',
+    replace: '  if (false) {',
+    expectFail: ['rejects a source over 200 MB'],
+  },
+  {
+    id: 'glb-skips-normalisation',
+    guarantee: 'even a GLB upload goes through the converter (11 §11.3)',
+    workspace: '@holo/functions',
+    file: INTAKE,
+    find: "  const extension = sourceExtension(location.filename);\n  if (extension === null) {",
+    replace: "  const extension = sourceExtension(location.filename);\n  if (extension === 'glb') return { action: 'ignore', reason: 'already a GLB' };\n  if (extension === null) {",
+    expectFail: ['does not shortcut a GLB past the converter', 'queues a conversion for .glb'],
+  },
+  {
+    id: 'model-bone-check-reversed',
+    guarantee: 'a model must carry every bone the rig declares (04 §4.6)',
+    workspace: '@holo/functions',
+    file: VALIDATION,
+    find: '    const absentFromModel = rig.boneNames.filter((bone) => !fileBoneSet.has(bone));',
+    replace: '    const absentFromModel = fileBones.filter((bone) => !rigBones.has(bone));',
+    // Not 'accompanies BONES_MISSING when a bone was renamed': under this
+    // mutation both codes fire on the same condition, so that test still
+    // passes. It proves the pairing, not the direction.
+    expectFail: ['fires when the model lacks a rig bone', 'fires when a bone was renamed'],
+  },
+  {
+    id: 'bones-extra-blocks',
+    guarantee: 'extra bones beyond the rig are tolerated, not refused (04 §4.4)',
+    workspace: '@holo/functions',
+    file: VALIDATION,
+    find: "          'BONES_EXTRA',\n          'warn',",
+    replace: "          'BONES_EXTRA',\n          'error',",
+    expectFail: ['warns, and does not block'],
+  },
+  {
+    id: 'no-skin-unchecked',
+    guarantee: 'a model without a skinned mesh is refused (04 §4.4)',
+    workspace: '@holo/functions',
+    file: VALIDATION,
+    find: "  if (kind === 'models' && !glb.hasSkin) {",
+    replace: '  if (false) {',
+    expectFail: ['fires on a model with no skinned mesh'],
+  },
+  {
+    id: 'textures-missing-as-parse-failure',
+    guarantee: 'an unpacked texture is named, not reported as a broken file (11 §11.6)',
+    workspace: '@holo/functions',
+    file: GLTF_METADATA,
+    find: '  const externalTextures = unembeddedImages(bytes);',
+    replace: '  const externalTextures: string[] = [];',
+    expectFail: [
+      'names the texture file a GLB points at but does not carry',
+      'fires when the GLB points at a texture file it does not carry',
+    ],
+  },
+  {
+    id: 'durations-keep-float-noise',
+    guarantee: 'a clip duration does not carry float32 noise onto the wire',
+    workspace: '@holo/functions',
+    file: GLTF_METADATA,
+    find: '  return Math.round(seconds * 1000) / 1000;',
+    replace: '  return seconds;',
+    expectFail: ['rounds a duration to milliseconds', 'reads clip names and durations'],
+  },
+  {
+    id: 'publish-ignores-validation-errors',
+    guarantee: 'publishing is refused while validation is in error (04 §4.5)',
+    workspace: '@holo/functions',
+    file: VALIDATION,
+    find: "  if (input.validation.status === 'error') {",
+    replace: '  if (false) {',
+    expectFail: ['blocks on an error'],
+  },
+  {
+    id: 'publish-blockers-first-only',
+    guarantee: 'every unmet requirement is reported at once (06 §6.3)',
+    workspace: '@holo/functions',
+    file: VALIDATION,
+    find: '  return blockers;\n}\n\nexport function canPublish',
+    replace: '  return blockers.slice(0, 1);\n}\n\nexport function canPublish',
+    expectFail: ['reports every unmet requirement together', 'names every missing format'],
+  },
+  {
+    id: 'command-uniqueness-unchecked',
+    guarantee: 'no two published animations on a rig share a command (03 §3.5)',
+    workspace: '@holo/functions',
+    file: VALIDATION,
+    find: '      if (holder !== undefined && holder !== input.entityId) {',
+    replace: '      if (false) {',
+    expectFail: ['blocks when another published animation on the rig holds the command'],
   },
   {
     id: 'stale-schema',

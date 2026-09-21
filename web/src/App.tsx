@@ -1,7 +1,11 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+
 import { Header } from './Header';
 import { useAuth } from './lib/auth';
+import { EntityDetail } from './pages/EntityDetail';
 import { Library } from './pages/Library';
 import { Login } from './pages/Login';
+import { Upload } from './pages/Upload';
 
 export function App() {
   const { user, loading } = useAuth();
@@ -13,9 +17,15 @@ export function App() {
   if (!user) return <Login />;
 
   return (
-    <>
+    <BrowserRouter>
       <Header />
-      <Library />
-    </>
+      <Routes>
+        <Route path="/" element={<Library />} />
+        <Route path="/upload" element={<Upload />} />
+        <Route path="/models/:id" element={<EntityDetail kind="models" />} />
+        <Route path="/animations/:id" element={<EntityDetail kind="animations" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
