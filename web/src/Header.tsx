@@ -28,6 +28,12 @@ export function Header() {
     <header className="header">
       <strong>holo-web</strong>
 
+      <nav className="row">
+        <a href="/">Библиотека</a>
+        <a href="/rigs">Риги</a>
+        <a href="/upload">Загрузка</a>
+      </nav>
+
       <span className="pill" title="Версия каталога — единственное, по чему телефон узнаёт об изменениях">
         каталог v{catalogVersion ?? '—'}
       </span>

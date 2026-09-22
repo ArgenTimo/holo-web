@@ -5,6 +5,7 @@ import { useAuth } from './lib/auth';
 import { EntityDetail } from './pages/EntityDetail';
 import { Library } from './pages/Library';
 import { Login } from './pages/Login';
+import { Rigs } from './pages/Rigs';
 import { Upload } from './pages/Upload';
 
 export function App() {
@@ -22,6 +23,7 @@ export function App() {
       <Routes>
         <Route path="/" element={<Library />} />
         <Route path="/upload" element={<Upload />} />
+        <Route path="/rigs" element={<Rigs />} />
         <Route path="/models/:id" element={<EntityDetail kind="models" />} />
         <Route path="/animations/:id" element={<EntityDetail kind="animations" />} />
         <Route path="*" element={<Navigate to="/" replace />} />

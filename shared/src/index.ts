@@ -8,5 +8,6 @@ export * from './glb-inspection';
 export * from './ids';
 export * from './output-formats';
 export * from './publish-plan';
+export * from './rig-edit';
 export * from './validation';
 export * from './validation-rules';

@@ -408,12 +408,16 @@ const MUTATIONS = [
   {
     id: 'durations-keep-float-noise',
     filter: 'gltf-metadata',
-    guarantee: 'a clip duration does not carry float32 noise onto the wire',
+    guarantee: 'clip durations and heights do not carry float32 noise onto the wire',
     workspace: '@holo/converter',
     file: GLTF_METADATA,
-    find: '  return Math.round(seconds * 1000) / 1000;',
-    replace: '  return seconds;',
-    expectFail: ['rounds a duration to milliseconds', 'reads clip names and durations'],
+    find: '  return Math.round(value * 1000) / 1000;',
+    replace: '  return value;',
+    expectFail: [
+      'rounds a duration to milliseconds',
+      'reads clip names and durations',
+      'rounds the height rather than exposing float noise',
+    ],
   },
   {
     id: 'publish-ignores-validation-errors',

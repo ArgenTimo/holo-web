@@ -15,6 +15,7 @@ import { catalogEtag, loadCatalog } from './lib/catalog-source';
 import { getConfig } from './lib/config';
 import { extractClips, regenerateOutputs } from './callable/conversion';
 import { publish, unpublish } from './callable/publish';
+import { saveRig } from './callable/rigs';
 import { FirestoreCatalogVersion } from './lib/catalog-version';
 import { onDraftObjectFinalized } from './triggers/on-draft-object-finalized';
 
@@ -31,6 +32,9 @@ export { extractClips, regenerateOutputs };
 
 // 07 §7.1 — publish and unpublish require authentication.
 export { publish, unpublish };
+
+// A rig edit is checked against every entity that references it (04 §4.6).
+export { saveRig };
 
 export const api = onRequest(
   {

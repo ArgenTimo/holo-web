@@ -56,6 +56,15 @@ describe('inspectGlb — a model', () => {
     expect(inspection.heightM).toBeCloseTo(heightM, 3);
   });
 
+  // Vertex positions are 32-bit floats, so 1.2 reads back as
+  // 1.2000000476837158 — and that number goes into `height_m` on the wire.
+  it('rounds the height rather than exposing float noise', async () => {
+    const inspection = await inspect(await aValidModelGlb({ heightM: 1.2 }));
+
+    expect(inspection.heightM).toBe(1.2);
+    expect(String(inspection.heightM)).toBe('1.2');
+  });
+
   it('reads the largest texture dimension', async () => {
     expect((await inspect(await aValidModelGlb({ textureSize: 512 }))).textureMaxSize).toBe(512);
     expect((await inspect(await aValidModelGlb({ textureSize: 8192 }))).textureMaxSize).toBe(8192);

@@ -63,3 +63,15 @@ export const unpublish = httpsCallable<
   { kind: EntityKind; entityId: string },
   { catalogVersion: number }
 >(functions, 'unpublish');
+
+export interface SaveRigResult {
+  rigId: string;
+  boneCount: number;
+  breaks: { kind: string; id: string; name: string; bones: string[] }[];
+  warns: { kind: string; id: string; name: string; bones: string[] }[];
+}
+
+export const saveRig = httpsCallable<
+  { rigId?: string; name: string; description?: string; boneNames: string[]; rootBone: string },
+  SaveRigResult
+>(functions, 'saveRig');

@@ -75,14 +75,16 @@ function collectBoneNames(doc: Document): { boneNames: string[]; hasSkin: boolea
 }
 
 /**
- * Keyframe times are stored as 32-bit floats, in glTF and in what Blender
- * writes, so a 2.4 s clip reads back as 2.4000000953674316. Rounding to
- * milliseconds keeps `duration_s` on the wire (05 §5.2) readable and stops a
- * re-export of identical animation data from changing the catalog. Nothing
- * needs a clip length to better than a millisecond.
+ * glTF stores keyframe times and vertex positions as 32-bit floats, so a 2.4 s
+ * clip reads back as 2.4000000953674316 and a 1.2 m model as
+ * 1.2000000476837158. Unrounded, that noise goes onto the wire in every
+ * catalog (05 §5.2) and makes a re-export of identical data look like a change.
+ *
+ * Three decimals is a millisecond and a millimetre: more than anything here
+ * needs, and short enough to read.
  */
-function roundDuration(seconds: number): number {
-  return Math.round(seconds * 1000) / 1000;
+function roundToMillis(value: number): number {
+  return Math.round(value * 1000) / 1000;
 }
 
 function collectClips(doc: Document): GlbClip[] {
@@ -98,7 +100,7 @@ function collectClips(doc: Document): GlbClip[] {
         durationS = Math.max(durationS, max);
       }
     }
-    return { name: animation.getName(), durationS: roundDuration(durationS) };
+    return { name: animation.getName(), durationS: roundToMillis(durationS) };
   });
 }
 
@@ -136,7 +138,7 @@ function sceneHeightM(doc: Document): number {
 
   const bounds = getBounds(scene);
   const height = bounds.max[1] - bounds.min[1];
-  return Number.isFinite(height) ? height : 0;
+  return Number.isFinite(height) ? roundToMillis(height) : 0;
 }
 
 const GLB_MAGIC = 0x46546c67; // "glTF", little-endian

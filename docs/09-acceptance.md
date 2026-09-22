@@ -9,7 +9,9 @@ depends_on: [all]
 
 1. `npm run dev` then `npm run seed` on a clean checkout, with prerequisites met.
 2. Log in as operator.
-3. Create a rig. Import its bone names from a GLB.
+3. Create a rig on the Rigs screen. Import its bone names from a GLB rather
+   than typing them — fifty-eight names typed by hand is how a rig ends up
+   disagreeing with the models that use it.
 4. Upload a model `.blend` that has textures. Conversion runs and finishes;
    metadata and validation appear. The source is listed as source and is offered
    nowhere else.
