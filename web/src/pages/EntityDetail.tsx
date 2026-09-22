@@ -13,7 +13,10 @@ import type {
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
 import { ExtractClips } from '../components/ExtractClips';
 import { describeCallableError, regenerateOutputs } from '../lib/callables';
-import { useConversionJobs, useEntity, useRigs } from '../lib/entities';
+import { useStorageUrl } from '../lib/storage-urls';
+import { uploadThumbnail } from '../lib/thumbnail';
+import { Viewer } from '../viewer/Viewer';
+import { useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
 import { OUTPUT_FORMATS } from '../lib/config';
 import { replaceSource } from '../lib/upload';
 
@@ -90,6 +93,21 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const [error, setError] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
 
+  // 11 §11.8 — the viewer always renders the canonical GLB, never an output
+  // and never the source.
+  const canonicalUrl = useStorageUrl(entity?.draftFiles?.canonical?.path);
+
+  // 06 §6.2 — an animation is played on a model with the SAME rig. Anything
+  // else is not a preview, it is a guess: tracks bind by node name (04 §4.6).
+  const allModels = useModels() ?? [];
+  const compatibleModels =
+    kind === 'animations' && entity?.rigId
+      ? allModels.filter((model) => model.rigId === entity.rigId && model.draftFiles.canonical)
+      : [];
+  const [hostModelId, setHostModelId] = useState<string>('');
+  const hostModel = compatibleModels.find((model) => model.id === hostModelId);
+  const hostUrl = useStorageUrl(hostModel?.draftFiles.canonical?.path);
+
   if (entity === undefined) return <main className="page muted">Загрузка…</main>;
   if (entity === null) {
     return (
@@ -134,6 +152,51 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
       <p className="muted small">
         <code>{entity.id}</code> · риг: {rig ? rig.name : <em>не выбран</em>}
       </p>
+
+      <section>
+        <h3>Просмотр</h3>
+
+        {kind === 'animations' && (
+          <div className="row wrap" style={{ marginBottom: 10 }}>
+            <label className="label" htmlFor="host" style={{ margin: 0 }}>
+              Проиграть на модели
+            </label>
+            <select id="host" value={hostModelId} onChange={(e) => setHostModelId(e.target.value)}>
+              <option value="">только скелет</option>
+              {compatibleModels.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.name}
+                </option>
+              ))}
+            </select>
+            {entity.rigId && compatibleModels.length === 0 && (
+              <span className="muted small">
+                Совместимых моделей нет — показываем сам файл анимации.
+              </span>
+            )}
+            {!entity.rigId && (
+              <span className="muted small">Риг не выбран — совместимость неизвестна.</span>
+            )}
+          </div>
+        )}
+
+        <Viewer
+          modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
+          {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
+          placeholder={
+            entity.draftFiles.source
+              ? 'Ждём конвертацию — превью строится по каноническому GLB'
+              : 'Файл не загружен'
+          }
+          {...(isModel && entity.currentUploadId
+            ? {
+                onThumbnail: async (blob: Blob) => {
+                  await uploadThumbnail(kind, entity.id, entity.currentUploadId as string, blob);
+                },
+              }
+            : {})}
+        />
+      </section>
 
       <section>
         <h3>Конвертация</h3>

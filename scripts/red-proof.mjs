@@ -38,6 +38,7 @@ const QUEUE = 'workers/converter/src/queue.ts';
 const BLENDER = 'workers/converter/src/blender.ts';
 const NORMALIZE_PY = 'workers/converter/blender/normalize.py';
 const USDZ_PY = 'workers/converter/blender/export_usdz.py';
+const CLIP_BINDING = 'web/src/viewer/clip-binding.ts';
 const INTAKE_STORE = 'functions/src/lib/intake-store.ts';
 const DRAFT_PATHS = 'functions/src/lib/draft-paths.ts';
 const VALIDATION = 'shared/src/validation-rules.ts';
@@ -577,6 +578,46 @@ const MUTATIONS = [
     find: '    export_animation=True,',
     replace: '    export_animation=False,',
     expectFail: ['produces a package whose contents survive a round trip'],
+  },
+  {
+    id: 'silent-clip-not-warned',
+    filter: 'clip-binding',
+    guarantee: 'a clip that moves nothing is called out (06 §6.2)',
+    workspace: '@holo/web',
+    file: CLIP_BINDING,
+    find: '  if (report.boundTracks === 0) {',
+    replace: '  if (false) {',
+    expectFail: ['names the bones that found nothing when the clip is inert'],
+  },
+  {
+    id: 'root-fallback-counted-as-bound',
+    filter: 'clip-binding',
+    guarantee: 'a track that resolved to nothing is not counted as bound',
+    workspace: '@holo/web',
+    file: CLIP_BINDING,
+    find: '    const matched = !!node && (node.name === nodeName || node.uuid === nodeName);',
+    replace: '    const matched = !!node;',
+    expectFail: ['does not count a track whose node name resolves to the root'],
+  },
+  {
+    id: 'unbound-bones-not-named',
+    filter: 'clip-binding',
+    guarantee: 'the warning names the bones, not just the fact',
+    workspace: '@holo/web',
+    file: CLIP_BINDING,
+    find: "      `Не найдены: ${report.unboundTargets.slice(0, 6).join(', ')}` +",
+    replace: "      'Не найдены: …' +",
+    expectFail: ['names the bones that found nothing when the clip is inert'],
+  },
+  {
+    id: 'warning-prints-every-bone',
+    filter: 'clip-binding',
+    guarantee: 'the warning stays readable on a 58-bone rig',
+    workspace: '@holo/web',
+    file: CLIP_BINDING,
+    find: "      `Не найдены: ${report.unboundTargets.slice(0, 6).join(', ')}` +",
+    replace: "      `Не найдены: ${report.unboundTargets.join(', ')}` +",
+    expectFail: ['does not print sixty bone names into the warning'],
   },
   {
     id: 'stale-schema',
