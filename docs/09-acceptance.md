@@ -67,6 +67,10 @@ optional one (`08` §8.1).
 | Output formats | Publish is refused while a format in `OUTPUT_FORMATS` is missing; narrowing the set deletes nothing |
 | Catalog `?format=` | Entries without the format are excluded; `files` carries only it; the `ETag` differs per format; an unknown value is `BAD_REQUEST` |
 | Converter (Blender) | Normalisation of each accepted input format produces a canonical GLB with the expected clips, bones and packed textures |
+| Converter workspace | The temp directory outlives the work that reads it — `return promise` in a `try/finally` does not |
+| Blender scripts | A script that fails writes a result saying so; it never leaves a previous run's result to be read as its own |
+| Publish plan | Version increments only on a content change; the catalog counter moves only when the catalog changes; no source is ever copied |
+| File endpoint | Only paths a record names are servable, across every published version; a draft path and a traversal are both 404 |
 
 **Every new check must be shown failing once** on a deliberately broken input
 before it is accepted. A test that has never been red is unverified.

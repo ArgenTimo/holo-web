@@ -210,8 +210,10 @@ const MUTATIONS = [
     guarantee: 'everything but the catalog and files is no-cache (05 §5.3)',
     workspace: '@holo/functions',
     file: API_APP,
-    find: "      res.set('Cache-Control', NO_CACHE).json(body);",
-    replace: '      res.json(body);',
+    // The same line appears on three routes now, so the match has to carry
+    // the one this mutation is about.
+    find: "      const body: HealthResponse = {\n        ok: true,\n        catalog_version: await deps.catalogVersion.currentVersion(),\n      };\n      res.set('Cache-Control', NO_CACHE).json(body);",
+    replace: "      const body: HealthResponse = {\n        ok: true,\n        catalog_version: await deps.catalogVersion.currentVersion(),\n      };\n      res.json(body);",
     expectFail: ['is JSON and not cached'],
   },
   {
