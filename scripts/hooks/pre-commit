@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+#
+# Refuses a commit taken while red-proof has a mutation applied.
+#
+# This is not hypothetical. A commit was once made while a mutation run was
+# still going, and it captured the broken file: texture detection silently
+# stopped working, every test passed, and the file was restored a second later
+# so nothing pointed at it. Git is the only place that can say no here.
+#
+# Install:  npm run install-hooks
+set -e
+
+ROOT="$(git rev-parse --show-toplevel)"
+node "$ROOT/scripts/red-proof.mjs" --check || exit 1

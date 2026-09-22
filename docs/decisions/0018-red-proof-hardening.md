@@ -16,6 +16,29 @@ Now each mutation is journalled to `.red-proof-inflight.json` before it is
 applied, and every run restores from that journal before it does anything else.
 Signals restore too. A hard kill is now recoverable, and says so.
 
+### A commit taken mid-run captured a mutated file
+
+Worse than the first, and quieter. A run was still going when a commit was
+made; `git add -A` picked up the file that was mutated *at that instant*, and
+the run restored it a second later. The result: a commit in which missing
+textures were silently never detected, a working tree that looked correct, and
+a test suite that passed — because by the time anything ran, the file was fine
+again. Nothing pointed at it. It was found only because the run's own trailing
+`git commit` produced a second commit whose entire content was undoing the
+first.
+
+Two things now prevent it:
+
+- The journal carries the writing process's **pid**. While that process is
+  alive, the journal means "the tree is not the tree".
+- `node scripts/red-proof.mjs --check` exits non-zero in that state, and
+  `scripts/hooks/pre-commit` runs it. `npm run install-hooks` points
+  `core.hooksPath` at the repository, so the guard travels with the code rather
+  than living in one person's `.git`.
+
+Git is the only place that can say no here: the mistake is invisible to tests
+by construction.
+
 ### Running everything for every mutation became unusable
 
 The converter's integration tests start Blender ten times. Multiplied by 52

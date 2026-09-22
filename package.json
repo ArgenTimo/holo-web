@@ -30,7 +30,8 @@
     "red-proof": "node scripts/red-proof.mjs",
     "build:converter": "npm run build --workspace @holo/converter",
     "converter": "npm run build:converter && npm run start --workspace @holo/converter",
-    "regenerate": "node scripts/regenerate.mjs"
+    "regenerate": "node scripts/regenerate.mjs",
+    "install-hooks": "bash scripts/install-hooks.sh"
   },
   "devDependencies": {
     "typescript": "^5.9.3"

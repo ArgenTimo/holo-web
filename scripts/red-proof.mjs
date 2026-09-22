@@ -11,6 +11,8 @@
  *   node scripts/red-proof.mjs            run every mutation
  *   node scripts/red-proof.mjs <id> ...   run only the named ones
  *   node scripts/red-proof.mjs --list     list them
+ *   node scripts/red-proof.mjs --restore  undo a mutation an interrupted run left
+ *   node scripts/red-proof.mjs --check    exit non-zero while a mutation is applied
  *
  * A mutation that leaves the suite green is itself a failure: it means the
  * guarantee is not covered.
@@ -868,23 +870,85 @@ function parseReport(stdout) {
 }
 
 /**
- * Where an in-flight mutation is recorded so a hard kill is recoverable.
+ * Where an in-flight mutation is recorded, so that the working tree is never
+ * left broken and never *read* while it is broken.
  *
- * `finally` restores the file on any normal exit, and a signal handler covers
- * Ctrl-C — but neither survives SIGKILL, and a timed-out run once left a
- * mutation in the working tree. The only symptom was the *next* run reporting
- * a baseline failure in a file nobody had touched. This file turns that into
- * a message that says what happened and fixes it.
+ * `finally` restores the file on any normal exit and a signal handler covers
+ * Ctrl-C, but neither survives SIGKILL — a timed-out run once left a mutation
+ * behind, and the only symptom was the next run failing its baseline in a file
+ * nobody had touched.
+ *
+ * Worse happened later: a run was still going when something else committed,
+ * and the commit captured a mutated file. The suite was green, the tree looked
+ * fine, and the bug rode into history — missing textures silently stopped being
+ * detected. Hence the pid: while the writing process is alive, this file means
+ * "the tree is not the tree", and `--check` says so to anything that asks.
  */
 const JOURNAL = resolve(ROOT, '.red-proof-inflight.json');
 
+function readJournal() {
+  if (!existsSync(JOURNAL)) return null;
+  try {
+    return JSON.parse(readFileSync(JOURNAL, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** True when the process that wrote the journal is still running. */
+function journalIsLive(entry) {
+  if (!entry?.pid || entry.pid === process.pid) return false;
+  try {
+    // Signal 0 tests for existence without delivering anything.
+    process.kill(entry.pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function restoreFromJournal() {
-  if (!existsSync(JOURNAL)) return false;
-  const entry = JSON.parse(readFileSync(JOURNAL, 'utf8'));
+  const entry = readJournal();
+  if (!entry) return false;
+
+  if (journalIsLive(entry)) {
+    console.error(
+      `Another red-proof run (pid ${entry.pid}) is mutating ${entry.file} right now.\n` +
+        'Two runs would restore each other\'s files. Wait for it, or kill it and run again.',
+    );
+    process.exit(1);
+  }
+
   writeFileSync(resolve(ROOT, entry.file), entry.original);
   rmSync(JOURNAL, { force: true });
   console.log(`Restored ${entry.file}, left mutated by an interrupted run (${entry.id}).\n`);
   return true;
+}
+
+/**
+ * `--check`: exit non-zero while a mutation is applied.
+ *
+ * Meant for a pre-commit hook. A commit taken mid-run captures broken code
+ * that no test will complain about afterwards, because the file is restored a
+ * second later.
+ */
+function checkNotMutating() {
+  const entry = readJournal();
+  if (!entry) return 0;
+
+  if (journalIsLive(entry)) {
+    console.error(
+      `red-proof is running (pid ${entry.pid}) and ${entry.file} is currently mutated.\n` +
+        'Committing now would capture broken code. Wait for it to finish.',
+    );
+    return 1;
+  }
+
+  console.error(
+    `A previous red-proof run left ${entry.file} mutated.\n` +
+      'Run `npm run red-proof -- --restore` first.',
+  );
+  return 1;
 }
 
 let inFlight = null;
@@ -913,7 +977,7 @@ function withMutation(mutation, fn) {
     );
   }
 
-  inFlight = { id: mutation.id, file: mutation.file, original };
+  inFlight = { id: mutation.id, file: mutation.file, original, pid: process.pid };
   writeFileSync(JOURNAL, JSON.stringify(inFlight));
   writeFileSync(path, original.replace(mutation.find, mutation.replace));
 
@@ -926,6 +990,9 @@ function withMutation(mutation, fn) {
 
 async function main() {
   const args = process.argv.slice(2);
+
+  // Answers for a hook, before anything is touched.
+  if (args.includes('--check')) process.exit(checkNotMutating());
 
   // Before anything else: a previous run may have been killed mid-mutation.
   restoreFromJournal();

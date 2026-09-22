@@ -52,6 +52,7 @@ script prints the detected LAN address.
 | `npm run reset` | Deletes `.emulator-data/` after confirmation |
 | `npm run lan-ip` | Prints the address to put into `PUBLIC_BASE_URL` |
 | `npm run red-proof` | Breaks the code on purpose and checks the right tests go red (`decisions/0008`) |
+| `npm run install-hooks` | Points git at `scripts/hooks` — refuses a commit taken while red-proof has a mutation applied (`decisions/0018`) |
 | `npm run converter` | Runs the converter worker alone, against already-running emulators |
 | `npm run regenerate` | Queues a regeneration of the output formats for every record (`11` §11.4) |
 | `npm run emulators` | Emulators only, without the web dev server |
