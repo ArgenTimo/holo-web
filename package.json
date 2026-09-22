@@ -31,7 +31,8 @@
     "build:converter": "npm run build --workspace @holo/converter",
     "converter": "npm run build:converter && npm run start --workspace @holo/converter",
     "regenerate": "node scripts/regenerate.mjs",
-    "install-hooks": "bash scripts/install-hooks.sh"
+    "install-hooks": "bash scripts/install-hooks.sh",
+    "doctor": "node scripts/doctor.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.3"

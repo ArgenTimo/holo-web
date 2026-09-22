@@ -53,6 +53,7 @@ script prints the detected LAN address.
 | `npm run lan-ip` | Prints the address to put into `PUBLIC_BASE_URL` |
 | `npm run red-proof` | Breaks the code on purpose and checks the right tests go red (`decisions/0008`) |
 | `npm run install-hooks` | Points git at `scripts/hooks` — refuses a commit taken while red-proof has a mutation applied (`decisions/0018`) |
+| `npm run doctor` | Checks the whole chain — tools, config, service, and what the phone would actually receive |
 | `npm run converter` | Runs the converter worker alone, against already-running emulators |
 | `npm run regenerate` | Queues a regeneration of the output formats for every record (`11` §11.4) |
 | `npm run emulators` | Emulators only, without the web dev server |
@@ -80,6 +81,9 @@ All bound to `0.0.0.0` in `firebase.json`.
 4. If it does not open: check the laptop firewall (on Ubuntu `ufw` may block
    port 5000), and check the router does not isolate wireless clients.
 5. iOS app debug build needs the two `Info.plist` keys from `05` §5.6.
+
+`npm run doctor` asks all of these in order and prints the fix rather than the
+symptom. To reach the service from outside this network at all, see `12`.
 
 ## 8.6 Persistence
 

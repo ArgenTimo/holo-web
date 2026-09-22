@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
 
 import { describeAuthError, useAuth } from '../lib/auth';
+import { useEmulatorReachability } from '../lib/reachability';
 
 export function Login() {
   const { signIn } = useAuth();
+  const reachability = useEmulatorReachability();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -49,13 +51,31 @@ export function Login() {
           required
         />
 
+        {reachability.state === 'unreachable' && (
+          <div className="warning" role="alert">
+            <strong>Отсюда вход не получится.</strong>
+            <div className="small">
+              Браузер не достучался до эмулятора Auth на{' '}
+              <code>
+                {reachability.host}:{reachability.port}
+              </code>
+              . Панель оператора работает только с той машины, где запущен
+              сервис, либо через частную сеть — см. <code>docs/12</code>.
+              Через туннель, отдающий один порт, доступен только API.
+            </div>
+          </div>
+        )}
+
         {error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
 
-        <button type="submit" disabled={busy || email === '' || password === ''}>
+        <button
+          type="submit"
+          disabled={busy || email === '' || password === '' || reachability.state === 'unreachable'}
+        >
           {busy ? 'Вход…' : 'Войти'}
         </button>
 

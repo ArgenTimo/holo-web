@@ -7,6 +7,7 @@ set -euo pipefail
 
 check_prerequisites
 load_env
+check_ports
 sync_functions_env
 
 info "Building shared, functions and the converter..."
@@ -34,7 +35,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-info "Starting the Vite dev server on 0.0.0.0:5173..."
+info "Starting the Vite dev server on 0.0.0.0:$WEB_PORT..."
 npm run --prefix "$ROOT" dev --workspace @holo/web &
 VITE_PID=$!
 
@@ -46,7 +47,7 @@ CONVERTER_PID=$!
 
 echo ""
 green "PUBLIC_BASE_URL = $PUBLIC_BASE_URL"
-green "Operator UI (hot reload): http://localhost:5173"
+green "Operator UI (hot reload): http://localhost:$WEB_PORT"
 green "Same origin as the phone:  $PUBLIC_BASE_URL"
 green "Phone health check:        $PUBLIC_BASE_URL/api/v1/health"
 green "Emulator UI:               http://localhost:4000"

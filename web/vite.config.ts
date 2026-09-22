@@ -26,7 +26,11 @@ export default defineConfig(({ mode }) => {
       // and the same `/api` path, so no code branches on which server it is
       // talking to (decisions/0002).
       host: '0.0.0.0',
-      port: 5173,
+      port: Number(env['WEB_PORT'] ?? 5173),
+      // Fail loudly rather than drifting to the next free port: a dev server
+      // silently on 5174 is one the operator will not find and the notes will
+      // not match.
+      strictPort: true,
       proxy: {
         '/api': { target: 'http://127.0.0.1:5000', changeOrigin: true },
       },

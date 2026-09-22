@@ -40,6 +40,11 @@ load_env() {
 
   [ -n "${PUBLIC_BASE_URL:-}" ] || die "PUBLIC_BASE_URL is not set in .env."
 
+  # The operator's dev server. Configurable because 5173 is a popular port and
+  # a second project on this laptop may already have it.
+  WEB_PORT="${WEB_PORT:-5173}"
+  export WEB_PORT
+
   case "$PUBLIC_BASE_URL" in
     *localhost*|*127.0.0.1*|*0.0.0.0*)
       red "PUBLIC_BASE_URL is $PUBLIC_BASE_URL"
@@ -48,6 +53,31 @@ load_env() {
       exit 1
       ;;
   esac
+}
+
+# Says which port is taken, and by what, before anything starts.
+#
+# Vite fails on a busy port by design (`strictPort`), but by then the emulators
+# have already booted and the error scrolls past a screen of success. The
+# emulator ports are worse: Firebase picks the next free one silently, and then
+# nothing matches the documentation.
+check_ports() {
+  local blocked=0 port name
+  for entry in "$WEB_PORT:веб-интерфейс" "5000:hosting и API" "5001:functions" \
+               "8080:firestore" "9099:auth" "9199:storage" "4000:панель эмуляторов"; do
+    port="${entry%%:*}"
+    name="${entry#*:}"
+    if ss -ltn 2>/dev/null | grep -q ":$port "; then
+      red "Порт $port занят ($name)."
+      ss -ltnp 2>/dev/null | grep ":$port " | head -1 || true
+      blocked=1
+    fi
+  done
+
+  if [ "$blocked" -eq 1 ]; then
+    info "Освободите порт, или задайте WEB_PORT в .env, если дело в нём."
+    exit 1
+  fi
 }
 
 # The Functions emulator reads functions/.env. Keep it derived from the root
