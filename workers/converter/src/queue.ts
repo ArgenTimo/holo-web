@@ -121,10 +121,16 @@ export interface JobLog {
   stderr: string;
 }
 
+export type DroppedObject = { name: string; type: string; reason: string };
+
 export async function completeJob(
   db: Firestore,
   jobId: string,
-  details: { blenderVersion: string | null; log: JobLog | null },
+  details: {
+    blenderVersion: string | null;
+    log: JobLog | null;
+    droppedObjects?: DroppedObject[] | null;
+  },
 ): Promise<void> {
   await db.collection(CONVERSION_JOBS).doc(jobId).update({
     status: 'done',
@@ -134,6 +140,7 @@ export async function completeJob(
     error: null,
     blenderVersion: details.blenderVersion,
     log: details.log,
+    droppedObjects: details.droppedObjects ?? null,
   });
 }
 
@@ -142,6 +149,7 @@ export interface FailureDetails {
   message: string;
   blenderVersion: string | null;
   log: JobLog | null;
+  droppedObjects?: DroppedObject[] | null;
   /**
    * Whether trying again could produce a different answer.
    *
@@ -168,6 +176,7 @@ export async function failJob(
     finishedAt: shouldRetry ? null : Timestamp.now(),
     blenderVersion: details.blenderVersion,
     log: details.log,
+    droppedObjects: details.droppedObjects ?? null,
     error: { code: details.code, message: details.message },
   });
 
@@ -190,6 +199,7 @@ export function queuedJob(
     leaseExpiresAt: null,
     blenderVersion: null,
     log: null,
+    droppedObjects: null,
     error: null,
     queuedAt: now,
     startedAt: null,

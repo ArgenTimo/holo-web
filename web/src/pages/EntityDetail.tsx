@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import type {
   AnimationDoc,
@@ -7,19 +7,27 @@ import type {
   EntityKind,
   FileRef,
   ModelDoc,
+  ModelMetadata,
   RigDoc,
 } from '@holo/shared';
 
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
+import { EntityProperties } from '../components/EntityProperties';
 import { ExtractClips } from '../components/ExtractClips';
+import { NextStepBanner } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
-import { describeCallableError, regenerateOutputs } from '../lib/callables';
-import { useStorageUrl } from '../lib/storage-urls';
-import { uploadThumbnail } from '../lib/thumbnail';
-import { Viewer } from '../viewer/Viewer';
-import { useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
 import { OUTPUT_FORMATS } from '../lib/config';
+import {
+  deleteEntity,
+  describeCallableError,
+  regenerateOutputs,
+} from '../lib/callables';
+import { useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
+import { useStorageUrl } from '../lib/storage-urls';
+import { nextStepFor } from '../lib/next-step';
+import { uploadThumbnail } from '../lib/thumbnail';
 import { replaceSource } from '../lib/upload';
+import { Viewer } from '../viewer/Viewer';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`;
@@ -27,79 +35,169 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
 }
 
-function FileRow({ label, file, note }: { label: string; file: FileRef | undefined; note?: string }) {
-  if (!file) {
-    return (
-      <tr>
-        <td>{label}</td>
-        <td className="muted" colSpan={3}>
-          — {note ?? ''}
-        </td>
-      </tr>
-    );
-  }
+function FileRow({
+  label,
+  file,
+  note,
+  muted,
+}: {
+  label: string;
+  file: FileRef | undefined;
+  note?: string;
+  muted?: boolean;
+}) {
   return (
-    <tr>
+    <tr className={muted ? 'row-muted' : undefined}>
       <td>{label}</td>
-      <td>{formatBytes(file.sizeBytes)}</td>
-      <td>
-        <code className="hash" title={file.contentHash}>
-          {file.contentHash.replace('sha256:', '').slice(0, 12)}…
-        </code>
-      </td>
+      {file ? (
+        <>
+          <td>{formatBytes(file.sizeBytes)}</td>
+          <td>
+            <code className="hash" title={file.contentHash}>
+              {file.contentHash.replace('sha256:', '').slice(0, 10)}…
+            </code>
+          </td>
+        </>
+      ) : (
+        <td className="muted" colSpan={2}>
+          —
+        </td>
+      )}
       <td className="muted small">{note ?? ''}</td>
     </tr>
   );
 }
 
-function ConversionPanel({ job }: { job: ConversionJobDoc | undefined }) {
-  if (!job) return <p className="muted">Конвертация не запускалась.</p>;
+function ConversionSection({ job }: { job: ConversionJobDoc | undefined }) {
+  if (!job) {
+    return (
+      <section id="conversion">
+        <h3>Конвертация</h3>
+        <p className="muted">Ещё не запускалась.</p>
+      </section>
+    );
+  }
+
+  const dropped = job.droppedObjects ?? [];
 
   return (
-    <div className={`panel panel-${job.status}`}>
-      <div className="row wrap">
-        <ConversionBadge job={job} />
-        {job.status === 'done' && <span className="badge badge-ok">сконвертировано</span>}
-        {job.blenderVersion && <span className="muted small">Blender {job.blenderVersion}</span>}
-        <span className="muted small">попытка {job.attempt}</span>
+    <section id="conversion">
+      <h3>Конвертация</h3>
+
+      <div className={job.status === 'failed' ? 'panel panel-failed' : 'panel'}>
+        <div className="row wrap">
+          <ConversionBadge job={job} />
+          {job.status === 'done' && <span className="badge badge-ok">готово</span>}
+          {job.blenderVersion && <span className="muted small">Blender {job.blenderVersion}</span>}
+          {job.attempt > 1 && <span className="muted small">попытка {job.attempt}</span>}
+        </div>
+
+        {job.error && (
+          <p className="error">
+            <strong>{job.error.code}</strong> — {job.error.message}
+          </p>
+        )}
+
+        {dropped.length > 0 && (
+          <div className="note">
+            <strong>Из сцены исключено объектов: {dropped.length}</strong>
+            <div className="muted small">
+              Скрытое в файле не попадает в рантайм — иначе хай-поли исходник и виджеты рига
+              приехали бы второй моделью внутри первой.
+            </div>
+            <ul className="dropped">
+              {dropped.slice(0, 12).map((object) => (
+                <li key={object.name}>
+                  <code>{object.name}</code>{' '}
+                  <span className="muted small">
+                    {object.type.toLowerCase()} · {object.reason}
+                  </span>
+                </li>
+              ))}
+              {dropped.length > 12 && (
+                <li className="muted small">и ещё {dropped.length - 12}</li>
+              )}
+            </ul>
+          </div>
+        )}
+
+        {job.log?.stderr && (
+          <details>
+            <summary>Лог Blender</summary>
+            <pre className="log">{job.log.stderr.slice(-4000)}</pre>
+          </details>
+        )}
       </div>
-
-      {job.error && (
-        <p className="error">
-          <strong>{job.error.code}</strong> — {job.error.message}
-        </p>
-      )}
-
-      {job.log?.stderr && (
-        <details>
-          <summary>Лог Blender</summary>
-          <pre className="log">{job.log.stderr.slice(-4000)}</pre>
-        </details>
-      )}
-    </div>
+    </section>
   );
 }
 
-/**
- * 06 §6.1 — source and output files, conversion status, metadata, validation.
- * The 3D viewer arrives in S4; it renders the canonical GLB (11 §11.8).
- */
+function MetadataSection({
+  metadata,
+  kind,
+}: {
+  metadata: ModelDoc['metadata'] | AnimationDoc['metadata'];
+  kind: EntityKind;
+}) {
+  if (metadata === null) {
+    return (
+      <section>
+        <h3>Что в файле</h3>
+        <p className="muted">Появится после конвертации.</p>
+      </section>
+    );
+  }
+
+  const model = metadata as ModelMetadata;
+  const animation = metadata as AnimationDoc['metadata'];
+
+  return (
+    <section>
+      <h3>Что в файле</h3>
+      <dl className="facts">
+        {kind === 'models' && (
+          <>
+            <dt>Треугольников</dt>
+            <dd>{model.triangleCount.toLocaleString('ru-RU')}</dd>
+            <dt>Высота</dt>
+            <dd>{model.heightM.toFixed(2)} м</dd>
+            <dt>Текстуры</dt>
+            <dd>{model.textureMaxSize ? `до ${model.textureMaxSize}px` : 'нет'}</dd>
+          </>
+        )}
+        <dt>Костей</dt>
+        <dd title={(metadata as ModelMetadata).boneNames.join(', ')}>
+          {(metadata as ModelMetadata).boneNames.length}
+        </dd>
+        <dt>Клипов</dt>
+        <dd>
+          {kind === 'models'
+            ? model.clipNames.length > 0
+              ? model.clipNames.join(', ')
+              : 'нет'
+            : (animation?.clips ?? [])
+                .map((clip) => `${clip.name} (${clip.durationS.toFixed(2)} с)`)
+                .join(', ') || 'нет'}
+        </dd>
+      </dl>
+    </section>
+  );
+}
+
+/** 06 §6.1 — the model and animation detail screens. */
 export function EntityDetail({ kind }: { kind: EntityKind }) {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const entity = useEntity<ModelDoc | AnimationDoc>(kind, id);
   const jobs = useConversionJobs(id);
   const rigs: RigDoc[] = useRigs() ?? [];
   const inputRef = useRef<HTMLInputElement>(null);
   const [replacing, setReplacing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [regenerating, setRegenerating] = useState(false);
+  const [working, setWorking] = useState<string | null>(null);
 
-  // 11 §11.8 — the viewer always renders the canonical GLB, never an output
-  // and never the source.
   const canonicalUrl = useStorageUrl(entity?.draftFiles?.canonical?.path);
 
-  // 06 §6.2 — an animation is played on a model with the SAME rig. Anything
-  // else is not a preview, it is a guess: tracks bind by node name (04 §4.6).
   const allModels = useModels() ?? [];
   const compatibleModels =
     kind === 'animations' && entity?.rigId
@@ -119,9 +217,10 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
     );
   }
 
-  const rig = rigs.find((r) => r.id === entity.rigId) ?? null;
   const latestJob = jobs[0];
   const isModel = kind === 'models';
+  const step = nextStepFor(kind, entity, latestJob, OUTPUT_FORMATS);
+  const canDelete = entity.status === 'draft' && entity.version === 0;
 
   async function onReplace(file: File | null) {
     if (!file || !id) return;
@@ -136,48 +235,58 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
     }
   }
 
+  async function runAction(label: string, action: () => Promise<unknown>) {
+    setWorking(label);
+    setError(null);
+    try {
+      await action();
+    } catch (caught) {
+      setError(describeCallableError(caught));
+    } finally {
+      setWorking(null);
+    }
+  }
+
   return (
     <main className="page">
-      <div className="row wrap">
-        <Link to="/">← В библиотеку</Link>
-        <span className="spacer" />
-      </div>
+      <nav className="crumbs">
+        <Link to="/">Библиотека</Link>
+        <span>/</span>
+        <span>{isModel ? 'Модели' : 'Анимации'}</span>
+      </nav>
 
-      <div className="row wrap">
+      <div className="row wrap title-row">
         <h2>{entity.name}</h2>
         <StatusBadge status={entity.status} />
         <ValidationBadge validation={entity.validation} />
-        <span className="muted small">версия {entity.version}</span>
+        {entity.version > 0 && <span className="muted small">версия {entity.version}</span>}
+        <span className="spacer" />
+        <code className="muted small">{entity.id}</code>
       </div>
 
-      <p className="muted small">
-        <code>{entity.id}</code> · риг: {rig ? rig.name : <em>не выбран</em>}
-      </p>
+      <NextStepBanner step={step} />
 
       <section>
         <h3>Просмотр</h3>
 
         {kind === 'animations' && (
-          <div className="row wrap" style={{ marginBottom: 10 }}>
-            <label className="label" htmlFor="host" style={{ margin: 0 }}>
-              Проиграть на модели
-            </label>
+          <div className="row wrap viewer-host">
+            <label htmlFor="host">Проиграть на модели</label>
             <select id="host" value={hostModelId} onChange={(e) => setHostModelId(e.target.value)}>
-              <option value="">только скелет</option>
+              <option value="">только файл анимации</option>
               {compatibleModels.map((model) => (
                 <option key={model.id} value={model.id}>
                   {model.name}
                 </option>
               ))}
             </select>
-            {entity.rigId && compatibleModels.length === 0 && (
-              <span className="muted small">
-                Совместимых моделей нет — показываем сам файл анимации.
-              </span>
-            )}
-            {!entity.rigId && (
-              <span className="muted small">Риг не выбран — совместимость неизвестна.</span>
-            )}
+            <span className="muted small">
+              {!entity.rigId
+                ? 'Риг не выбран — совместимость неизвестна.'
+                : compatibleModels.length === 0
+                  ? 'Моделей на этом риге пока нет.'
+                  : 'Только модели с тем же ригом.'}
+            </span>
           </div>
         )}
 
@@ -199,12 +308,38 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
         />
       </section>
 
-      <section>
-        <h3>Конвертация</h3>
-        <ConversionPanel job={latestJob} />
+      <EntityProperties kind={kind} entity={entity} rigs={rigs} />
+
+      <section id="validation">
+        <h3>Проверка</h3>
+        {entity.validation.issues.length === 0 ? (
+          <p className="muted">
+            {entity.validation.status === 'pending'
+              ? 'Ещё не проверялось — ждём конвертации.'
+              : 'Замечаний нет.'}
+          </p>
+        ) : (
+          <ul className="issues">
+            {entity.validation.issues.map((issue, index) => (
+              <li key={`${issue.code}-${index}`} className={`issue issue-${issue.severity}`}>
+                <div className="issue-head">
+                  <code>{issue.code}</code>
+                  <span className={`badge badge-${issue.severity}`}>
+                    {issue.severity === 'error' ? 'блокирует публикацию' : 'предупреждение'}
+                  </span>
+                </div>
+                {issue.message}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
-      <section>
+      <ConversionSection job={latestJob} />
+
+      <MetadataSection metadata={entity.metadata} kind={kind} />
+
+      <section id="files">
         <h3>Файлы</h3>
         <table className="files">
           <thead>
@@ -220,6 +355,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
               label="исходник"
               file={entity.draftFiles.source}
               note="хранится, в API не отдаётся"
+              muted
             />
             <FileRow
               label="канонический GLB"
@@ -235,12 +371,18 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
                   entity.draftFiles.outputs[format]
                     ? format === 'usdz'
                       ? 'не проверено на устройстве'
-                      : ''
+                      : 'уходит на телефон'
                     : 'не хватает для публикации'
                 }
               />
             ))}
-            {isModel && <FileRow label="превью" file={entity.draftFiles.thumbnail} />}
+            {isModel && (
+              <FileRow
+                label="превью"
+                file={entity.draftFiles.thumbnail}
+                note={entity.draftFiles.thumbnail ? '' : 'снимите во вьюере выше'}
+              />
+            )}
           </tbody>
         </table>
 
@@ -254,51 +396,36 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             hidden
             onChange={(e) => void onReplace(e.target.files?.[0] ?? null)}
           />
-          {/* 11 §11.4 — widening OUTPUT_FORMATS needs no re-upload. */}
+
           <button
             type="button"
             className="secondary"
-            disabled={regenerating || !entity.draftFiles.canonical}
-            title={
-              entity.draftFiles.canonical
-                ? 'Пересобрать выходные форматы из канонического GLB'
-                : 'Нужен канонический GLB'
+            disabled={working !== null || !entity.draftFiles.source}
+            title="Прогнать исходник через Blender заново — например, после изменения конвертера"
+            onClick={() =>
+              void runAction('reconvert', () =>
+                regenerateOutputs({ kind, entityId: entity.id, reconvert: true }),
+              )
             }
-            onClick={() => {
-              setRegenerating(true);
-              setError(null);
-              regenerateOutputs({ kind, entityId: entity.id })
-                .catch((caught) => setError(describeCallableError(caught)))
-                .finally(() => setRegenerating(false));
-            }}
           >
-            {regenerating ? 'Постановка в очередь…' : 'Перегенерировать выходные форматы'}
+            {working === 'reconvert' ? 'Ставлю в очередь…' : 'Переконвертировать из исходника'}
+          </button>
+
+          <button
+            type="button"
+            className="secondary"
+            disabled={working !== null || !entity.draftFiles.canonical}
+            title="Пересобрать выходные форматы из канонического GLB"
+            onClick={() =>
+              void runAction('regen', () => regenerateOutputs({ kind, entityId: entity.id }))
+            }
+          >
+            {working === 'regen' ? 'Ставлю в очередь…' : 'Пересобрать форматы'}
           </button>
         </div>
         {error && <p className="error">{error}</p>}
       </section>
 
-      <section>
-        <h3>Проверка</h3>
-        {entity.validation.issues.length === 0 ? (
-          <p className="muted">
-            {entity.validation.status === 'pending'
-              ? 'Ещё не проверялось — ждём конвертации.'
-              : 'Замечаний нет.'}
-          </p>
-        ) : (
-          <ul className="issues">
-            {entity.validation.issues.map((issue, index) => (
-              <li key={`${issue.code}-${index}`} className={`issue issue-${issue.severity}`}>
-                <code>{issue.code}</code> {issue.message}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {/* Only a model's canonical GLB carries a clip library; an animation's
-          holds the one clip it is (11 §11.7, §11.8). */}
       {isModel && (
         <ExtractClips
           modelId={entity.id}
@@ -308,14 +435,28 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
 
       <PublishPanel kind={kind} entity={entity} />
 
-      <section>
-        <h3>Метаданные</h3>
-        {entity.metadata === null ? (
-          <p className="muted">Появятся после конвертации.</p>
-        ) : (
-          <pre className="log">{JSON.stringify(entity.metadata, null, 2)}</pre>
-        )}
-      </section>
+      {canDelete && (
+        <section className="danger-zone">
+          <h3>Удалить</h3>
+          <p className="muted small">
+            Удалять можно только то, что никогда не публиковалось. Опубликованные файлы не
+            удаляются никогда — телефон, который их скачал, не должен сломаться.
+          </p>
+          <button
+            type="button"
+            className="secondary danger-button"
+            disabled={working !== null}
+            onClick={() =>
+              void runAction('delete', async () => {
+                await deleteEntity({ kind, entityId: entity.id });
+                navigate('/');
+              })
+            }
+          >
+            {working === 'delete' ? 'Удаляю…' : `Удалить «${entity.name}»`}
+          </button>
+        </section>
+      )}
     </main>
   );
 }

@@ -104,6 +104,7 @@ async function recordSource(
       leaseExpiresAt: null,
       blenderVersion: null,
       log: null,
+      droppedObjects: null,
       error: null,
       queuedAt: now,
       startedAt: null,

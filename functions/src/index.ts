@@ -15,6 +15,7 @@ import { catalogEtag, loadCatalog } from './lib/catalog-source';
 import { getConfig } from './lib/config';
 import { extractClips, regenerateOutputs } from './callable/conversion';
 import { publish, unpublish } from './callable/publish';
+import { deleteEntity, saveEntity } from './callable/entities';
 import { saveRig } from './callable/rigs';
 import { FirestoreCatalogVersion } from './lib/catalog-version';
 import { onDraftObjectFinalized } from './triggers/on-draft-object-finalized';
@@ -35,6 +36,10 @@ export { publish, unpublish };
 
 // A rig edit is checked against every entity that references it (04 §4.6).
 export { saveRig };
+
+// Capabilities are a closed registry checked on write (03 §3.6), and deletion
+// is allowed only for something never published (03 §3.3).
+export { deleteEntity, saveEntity };
 
 export const api = onRequest(
   {

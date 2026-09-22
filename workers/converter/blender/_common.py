@@ -39,6 +39,72 @@ def reset_scene():
     return scene
 
 
+def _objects_in_hidden_collections():
+    """Names of objects living on a collection the artist has switched off.
+
+    Rigify puts its eighty control widgets on a collection that is excluded
+    from the view layer; a sculpt source usually sits on one that is simply
+    hidden. Neither is runtime content, and neither is reachable from the
+    object's own flags — it is the collection that is hidden, not the object.
+    """
+    hidden = set()
+
+    def walk(layer_collection):
+        if layer_collection.exclude or layer_collection.hide_viewport:
+            for obj in layer_collection.collection.all_objects:
+                hidden.add(obj.name)
+        for child in layer_collection.children:
+            walk(child)
+
+    try:
+        walk(bpy.context.view_layer.layer_collection)
+    except AttributeError:
+        # No view layer (some import paths); nothing is hidden by a collection.
+        pass
+
+    return hidden
+
+
+def drop_non_runtime_objects():
+    """Removes what the artist is not looking at, before export.
+
+    A working `.blend` is not a runtime scene. It carries the high-poly the
+    game mesh was baked from, rig control widgets, reference planes, lights —
+    all hidden, all irrelevant, and all exported by default, because the glTF
+    exporter takes the whole file unless told otherwise.
+
+    Left in, they arrive as a second model inside the first: one skinned and
+    animated, one static and enormous. That is what this function exists to
+    prevent, and it reports what it removed so the operator is never surprised
+    by geometry that went missing.
+    """
+    hidden_by_collection = _objects_in_hidden_collections()
+    dropped = []
+
+    for obj in list(bpy.data.objects):
+        reason = None
+
+        if obj.name in hidden_by_collection:
+            reason = "коллекция скрыта или исключена"
+        elif obj.hide_render:
+            reason = "скрыт в рендере"
+        else:
+            try:
+                if not obj.visible_get():
+                    reason = "скрыт во вьюпорте"
+            except RuntimeError:
+                # Not in this view layer at all, which is itself a hiding.
+                reason = "не входит в слой вида"
+
+        if reason is None:
+            continue
+
+        dropped.append({"name": obj.name, "type": obj.type, "reason": reason})
+        bpy.data.objects.remove(obj, do_unlink=True)
+
+    return dropped
+
+
 def pack_images():
     """Packs every image that can be packed, and names the ones that cannot.
 

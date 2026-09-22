@@ -270,6 +270,16 @@ export interface ConversionJobDoc {
   blenderVersion: string | null;
   /** Last 16 KB of each stream — enough to read an error, bounded in size. */
   log: { stdout: string; stderr: string } | null;
+  /**
+   * Objects left out of the canonical GLB because the artist had them hidden
+   * (11 §11.3).
+   *
+   * A working `.blend` carries the high-poly the game mesh was baked from, rig
+   * control widgets and reference geometry — all hidden, all exported by
+   * default. Dropping them is right; dropping them silently is not, so the
+   * list is kept and shown on the record.
+   */
+  droppedObjects: { name: string; type: string; reason: string }[] | null;
   error: { code: ValidationCode; message: string } | null;
   queuedAt: TimestampLike;
   startedAt: TimestampLike | null;

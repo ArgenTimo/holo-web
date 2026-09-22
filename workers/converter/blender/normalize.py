@@ -20,6 +20,7 @@ from _common import (  # noqa: E402
     action_names,
     armatures,
     delete_objects,
+    drop_non_runtime_objects,
     import_source,
     meshes,
     pack_images,
@@ -61,6 +62,12 @@ def main():
     try:
         reset_scene()
         import_source(params["input_path"], params["input_extension"])
+
+        # A working .blend is not a runtime scene: the high-poly source, the rig
+        # widgets and the reference geometry are all in there, all hidden, and
+        # all exported by default. Left in, they arrive as a second model inside
+        # the first (11 §11.3).
+        result["dropped_objects"] = drop_non_runtime_objects()
 
         # 11 §11.3 step 3. A texture that cannot be packed does not abort the
         # job — it is reported, and the model is produced anyway, so the

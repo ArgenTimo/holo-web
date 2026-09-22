@@ -48,8 +48,16 @@ function run(script: string, params: Record<string, unknown>) {
   });
 }
 
-/** Writes a `.blend` with a rig, a skinned mesh, an external texture and two actions. */
-async function buildBlend(outPath: string, options: { pack: boolean }): Promise<void> {
+/**
+ * Writes a `.blend` with a rig, a skinned mesh, an external texture and two
+ * actions — and, with `withHiddenExtras`, the things a real working file
+ * carries alongside: a hidden high-poly source and a collection of rig widgets
+ * excluded from the view layer.
+ */
+async function buildBlend(
+  outPath: string,
+  options: { pack: boolean; withHiddenExtras?: boolean },
+): Promise<void> {
   const script = join(dir, 'mkblend.py');
   await writeFile(
     script,
@@ -90,6 +98,25 @@ for action_name, bone, angle in (("Sit_Down","Spine",-1.0), ("Wave Hand","Head",
     pb.rotation_euler=(0,0,0); pb.keyframe_insert("rotation_euler", frame=1)
     pb.rotation_euler=(angle,0,0); pb.keyframe_insert("rotation_euler", frame=49)
 bpy.ops.object.mode_set(mode='OBJECT')
+${
+  options.withHiddenExtras
+    ? `
+# What a working .blend actually carries: the sculpt the game mesh was baked
+# from, hidden; and the rig widgets on a collection excluded from the view layer.
+bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=0.9, location=(0,0,0.85))
+high = bpy.context.active_object; high.name = "Body_HighPoly"
+high.hide_set(True)
+wgt = bpy.data.collections.new("WGT-rig")
+bpy.context.scene.collection.children.link(wgt)
+for i in range(3):
+    bpy.ops.mesh.primitive_circle_add(radius=0.2, location=(i, 0, 0))
+    w = bpy.context.active_object; w.name = f"WGT-rig_bone_{i}"
+    for c in list(w.users_collection): c.objects.unlink(w)
+    wgt.objects.link(w)
+bpy.context.view_layer.layer_collection.children["WGT-rig"].exclude = True
+`
+    : ''
+}
 ${options.pack ? 'bpy.ops.file.pack_all()' : ''}
 bpy.ops.wm.save_as_mainfile(filepath=out)
 `,
@@ -212,6 +239,63 @@ describe.skipIf(!available)('normalize.py and textures (11 §11.6)', () => {
     expect(result.result?.['missing_images']).toEqual(['//skin_diffuse.png']);
     const inspection = await inspectGlb(new Uint8Array(await readFile(output)));
     expect(inspection.ok).toBe(true);
+  });
+});
+
+describe.skipIf(!available)('normalize.py and a real working .blend (11 §11.3)', () => {
+  /**
+   * The bug this exists to prevent: a .blend carries the high-poly the game
+   * mesh was baked from and eighty rig widgets, all hidden, and the glTF
+   * exporter takes the whole file unless told otherwise. Left in, they arrive
+   * as a second model inside the first — one skinned and animated, one static
+   * and enormous.
+   */
+  it('leaves the hidden high-poly and the rig widgets out', async () => {
+    const blendDir = join(dir, 'with-extras');
+    await mkdir(blendDir, { recursive: true });
+    const blend = join(blendDir, 'character.blend');
+    await buildBlend(blend, { pack: true, withHiddenExtras: true });
+
+    const output = join(dir, 'no-extras.glb');
+    const result = await run('normalize.py', {
+      input_path: blend,
+      input_extension: 'blend',
+      output_path: output,
+      mode: 'model',
+    });
+
+    expect(result.ok).toBe(true);
+    // One mesh, not two.
+    expect(result.result?.['mesh_count']).toBe(1);
+
+    const dropped = result.result?.['dropped_objects'] as { name: string }[];
+    const names = dropped.map((object) => object.name);
+    expect(names).toContain('Body_HighPoly');
+    expect(names.filter((name) => name.startsWith('WGT-'))).toHaveLength(3);
+
+    const inspection = await inspectGlb(new Uint8Array(await readFile(output)));
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) return;
+    // The sphere is 960 triangles; the cube is 12. Only the cube survived.
+    expect(inspection.inspection.triangleCount).toBe(12);
+    expect(inspection.inspection.hasSkin).toBe(true);
+  });
+
+  // Dropping geometry silently would be its own trap.
+  it('reports nothing dropped for a file with nothing hidden', async () => {
+    const blendDir = join(dir, 'no-extras-src');
+    await mkdir(blendDir, { recursive: true });
+    const blend = join(blendDir, 'character.blend');
+    await buildBlend(blend, { pack: true });
+
+    const result = await run('normalize.py', {
+      input_path: blend,
+      input_extension: 'blend',
+      output_path: join(dir, 'plain.glb'),
+      mode: 'model',
+    });
+
+    expect(result.result?.['dropped_objects']).toEqual([]);
   });
 });
 

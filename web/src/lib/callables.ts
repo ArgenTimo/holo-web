@@ -37,7 +37,7 @@ export interface RegenerateResult {
 }
 
 export const regenerateOutputs = httpsCallable<
-  { kind?: EntityKind; entityId?: string },
+  { kind?: EntityKind; entityId?: string; reconvert?: boolean },
   RegenerateResult
 >(functions, 'regenerateOutputs');
 
@@ -75,3 +75,25 @@ export const saveRig = httpsCallable<
   { rigId?: string; name: string; description?: string; boneNames: string[]; rootBone: string },
   SaveRigResult
 >(functions, 'saveRig');
+
+export const saveEntity = httpsCallable<
+  {
+    kind: EntityKind;
+    entityId: string;
+    name?: string;
+    rigId?: string | null;
+    minAppVersion?: string;
+    capabilities?: string[];
+    defaultAnimationId?: string | null;
+    tags?: string[];
+    command?: string;
+    category?: string;
+    loop?: boolean;
+  },
+  { saved: string[] }
+>(functions, 'saveEntity');
+
+export const deleteEntity = httpsCallable<
+  { kind: EntityKind; entityId: string },
+  { deleted: string }
+>(functions, 'deleteEntity');

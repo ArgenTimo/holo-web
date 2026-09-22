@@ -18,6 +18,7 @@ import {
   type EntityKind,
   type ModelDoc,
   type RuntimeFormat,
+  type SourceFormat,
 } from '@holo/shared';
 
 import { collectionFor } from '../lib/collections';
@@ -48,6 +49,7 @@ function queuedJob(
     leaseExpiresAt: null,
     blenderVersion: null,
     log: null,
+    droppedObjects: null,
     error: null,
     queuedAt: now,
     startedAt: null,
@@ -59,6 +61,14 @@ interface RegenerateRequest {
   /** One entity, or every entity when absent (11 §11.4). */
   kind?: EntityKind;
   entityId?: string;
+  /**
+   * Re-run the whole normalisation from the stored source, rather than only
+   * re-deriving the outputs from the canonical GLB.
+   *
+   * Needed when the converter itself changes: a record converted by an older
+   * version carries a canonical GLB that the current one would not produce.
+   */
+  reconvert?: boolean;
 }
 
 /**
@@ -107,15 +117,26 @@ export const regenerateOutputs = onCall<RegenerateRequest>(
     const queued: string[] = [];
     const skipped: { id: string; reason: string }[] = [];
 
-    for (const target of targets) {
-      const canonical = target.doc.draftFiles?.canonical;
-      const uploadId = target.doc.currentUploadId;
+    const reconvert = request.data?.reconvert === true;
 
-      if (!canonical || !uploadId) {
-        // Nothing to re-derive from; the record has never been converted.
-        skipped.push({ id: target.id, reason: 'нет канонического GLB' });
+    for (const target of targets) {
+      const uploadId = target.doc.currentUploadId;
+      const canonical = target.doc.draftFiles?.canonical;
+      const source = target.doc.draftFiles?.source;
+
+      const input = reconvert ? source : canonical;
+
+      if (!input || !uploadId) {
+        skipped.push({
+          id: target.id,
+          reason: reconvert ? 'нет исходника' : 'нет канонического GLB',
+        });
         continue;
       }
+
+      const sourceFormat = reconvert
+        ? ((input.path.split('.').pop() ?? 'glb') as SourceFormat)
+        : ('glb' as SourceFormat);
 
       const jobId = newId('jobs');
       batch.set(
@@ -125,10 +146,11 @@ export const regenerateOutputs = onCall<RegenerateRequest>(
             entityType: target.kind,
             entityId: target.id,
             uploadId,
-            mode: 'regenerate_outputs',
-            // The canonical GLB is the input; nothing is re-normalised.
-            sourcePath: canonical.path,
-            sourceFormat: 'glb',
+            // `normalize` re-runs Blender on the source; `regenerate_outputs`
+            // only re-derives from the canonical GLB (11 §11.4).
+            mode: reconvert ? 'normalize' : 'regenerate_outputs',
+            sourcePath: input.path,
+            sourceFormat,
             targetFormats: formats,
             clipName: null,
           },
@@ -140,7 +162,7 @@ export const regenerateOutputs = onCall<RegenerateRequest>(
 
     await batch.commit();
 
-    return { queued: queued.length, skipped, formats };
+    return { queued: queued.length, skipped, formats, reconvert };
   },
 );
 

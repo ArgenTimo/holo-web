@@ -741,6 +741,16 @@ const MUTATIONS = [
     expectFail: ['does not remove the directory while the work is still running'],
   },
   {
+    id: 'hidden-objects-exported',
+    filter: 'blender-integration',
+    guarantee: 'nothing hidden in the .blend reaches the canonical GLB (11 §11.3)',
+    workspace: '@holo/converter',
+    file: NORMALIZE_PY,
+    find: '        result["dropped_objects"] = drop_non_runtime_objects()',
+    replace: '        result["dropped_objects"] = []',
+    expectFail: ['leaves the hidden high-poly and the rig widgets out'],
+  },
+  {
     id: 'stale-schema',
     guarantee: 'the committed JSON Schema cannot drift from the types',
     workspace: '@holo/shared',

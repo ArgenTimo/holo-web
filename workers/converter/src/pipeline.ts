@@ -36,6 +36,8 @@ export interface JobFailure {
 export interface JobSuccess {
   blenderVersion: string | null;
   log: { stdout: string; stderr: string } | null;
+  /** Hidden objects left out of the canonical GLB (11 §11.3). */
+  droppedObjects?: { name: string; type: string; reason: string }[] | null;
 }
 
 export type JobResult = { ok: true; details: JobSuccess } | { ok: false; failure: JobFailure; details: JobSuccess };
@@ -183,6 +185,9 @@ async function finishWithCanonical(
   const now = Timestamp.now();
   const blenderVersion =
     (normalizeRun?.result?.['blender_version'] as string | undefined) ?? null;
+  const droppedObjects = Array.isArray(normalizeRun?.result?.['dropped_objects'])
+    ? (normalizeRun.result['dropped_objects'] as JobSuccess['droppedObjects'])
+    : null;
 
   const canonicalUploaded = await uploadFile(
     canonicalLocal,
@@ -235,7 +240,7 @@ async function finishWithCanonical(
     console.log(`[converter] ${job.id}: upload ${job.uploadId} superseded; wrote nothing`);
   }
 
-  return { ok: true, details: { blenderVersion, log } };
+  return { ok: true, details: { blenderVersion, log, droppedObjects } };
 }
 
 /** `.blend`, `.fbx`, … -> canonical GLB -> outputs (11 §11.3). */
