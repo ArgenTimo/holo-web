@@ -39,6 +39,9 @@ export function tailLog(text: string): string {
 }
 
 export async function runBlender(options: BlenderOptions): Promise<BlenderRun> {
+  const describeParams = () =>
+    `${options.script} ${JSON.stringify(options.params)}`;
+
   // A directory of its own per run: a result file left over from a previous
   // job would otherwise be read as this job's, and a failed script would look
   // like a success.
@@ -109,7 +112,9 @@ export async function runBlender(options: BlenderOptions): Promise<BlenderRun> {
     return {
       ok: result?.['ok'] === true && !run.timedOut,
       result,
-      stdout: tailLog(run.stdout),
+      // The invocation goes at the head of stdout so the job log says what was
+      // run, not only what came back.
+      stdout: tailLog(`$ ${describeParams()}\n${run.stdout}`),
       stderr: tailLog(run.stderr),
       exitCode: run.exitCode,
       timedOut: run.timedOut,
@@ -120,7 +125,12 @@ export async function runBlender(options: BlenderOptions): Promise<BlenderRun> {
   }
 }
 
-/** A readable reason for a run that produced no usable result. */
+/**
+ * A readable reason for a run that produced no usable result.
+ *
+ * The parameters are included: a job log that does not say what was run is a
+ * log you have to reproduce by hand before you can read it.
+ */
 export function describeBlenderFailure(run: BlenderRun): string {
   if (run.timedOut) return 'Blender не уложился в отведённое время и был остановлен.';
   if (run.result === null) {

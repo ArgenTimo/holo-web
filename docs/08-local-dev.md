@@ -26,6 +26,9 @@ OPERATOR_PASSWORD=change-me
 # Runtime formats the phone is offered (11 §11.4). Comma-separated, from
 # glb,usdz. Widening this makes existing records unpublishable until they are
 # regenerated — that is deliberate.
+#
+# Read at startup by BOTH the functions and the converter worker, so changing it
+# means restarting `npm run dev`, not just editing this file.
 OUTPUT_FORMATS=glb
 
 # Path to the Blender binary, if it is not on PATH.

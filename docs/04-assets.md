@@ -109,6 +109,10 @@ Extra bones on a model are harmless — nothing animates them — so they are
 `BONES_EXTRA`, a warning. An animation is never checked for extra bones: it
 targets a subset by nature.
 
+This is not hypothetical: an FBX round trip adds a leaf bone per chain, so a
+model exported through FBX arrives with `Head_end` and friends and raises
+`BONES_EXTRA` every time. It stays publishable, which is the point.
+
 This is the most valuable check here: animations produced by different tools
 frequently disagree on bone names, and the mismatch is silent at runtime — the
 clip plays, nothing moves. See `decisions/0015`.

@@ -6,6 +6,7 @@
  * draft record — but only if this upload is still the current one (03 §3.4).
  */
 
+import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
@@ -24,7 +25,7 @@ import { describeBlenderFailure, runBlender, type BlenderRun } from './blender';
 import type { ConverterConfig } from './config';
 import { inspectGlb, toAnimationMetadata, toModelMetadata } from './gltf-metadata';
 import { CONTENT_TYPES, downloadToFile, readStoredBytes, uploadFile } from './storage';
-import { ZipContentError, createWorkspace, extractArchive } from './workspace';
+import { ZipContentError, extractArchive, withWorkspace } from './workspace';
 
 export interface JobFailure {
   code: ValidationCode;
@@ -60,7 +61,14 @@ function toFileRef(uploaded: { path: string; sizeBytes: number; contentHash: str
 }
 
 function logOf(run: BlenderRun): { stdout: string; stderr: string } {
-  return { stdout: run.stdout, stderr: run.stderr };
+  // The Python traceback says which call failed. Without it the job log has
+  // Blender's one-line message and nothing to locate it by.
+  const traceback = run.result?.['traceback'];
+  const stderr =
+    typeof traceback === 'string' && traceback !== ''
+      ? `${run.stderr}\n--- python traceback ---\n${traceback}`
+      : run.stderr;
+  return { stdout: run.stdout, stderr };
 }
 
 async function loadRig(db: Firestore, rigId: string | null | undefined): Promise<RigDoc | null> {
@@ -95,6 +103,19 @@ async function produceOutputs(
     if (format === 'glb') {
       outputs['glb'] = canonicalRef;
       continue;
+    }
+
+    // Every output is derived from the canonical GLB, so its absence here is a
+    // bug in this file, not bad input. Say so with the directory listing
+    // rather than letting Blender report "Please select a file".
+    try {
+      await stat(canonicalLocal);
+    } catch {
+      const listing = await readdir(workDir).catch(() => ['<unreadable>']);
+      throw new Error(
+        `canonical GLB missing before producing ${format}: ${canonicalLocal}; ` +
+          `${workDir} contains [${listing.join(', ')}]`,
+      );
     }
 
     const localPath = join(workDir, outputFilename(job.entityType, format));
@@ -222,17 +243,15 @@ export async function runNormalizeJob(
   deps: PipelineDeps,
   job: ConversionJobDoc,
 ): Promise<JobResult> {
-  const workspace = await createWorkspace();
-
-  try {
-    const sourceLocal = join(workspace.dir, `source.${job.sourceFormat}`);
+  return withWorkspace(async (dir) => {
+    const sourceLocal = join(dir, `source.${job.sourceFormat}`);
     await downloadToFile(job.sourcePath, sourceLocal);
 
     let modelPath = sourceLocal;
     let modelExtension: string = job.sourceFormat;
 
     if (job.sourceFormat === 'zip') {
-      const unpackDir = join(workspace.dir, 'unpacked');
+      const unpackDir = join(dir, 'unpacked');
       try {
         const archive = await extractArchive(await readStoredBytes(job.sourcePath), unpackDir);
         modelPath = archive.modelPath;
@@ -250,7 +269,7 @@ export async function runNormalizeJob(
       }
     }
 
-    const canonicalLocal = join(workspace.dir, canonicalFilename(job.entityType));
+    const canonicalLocal = join(dir, canonicalFilename(job.entityType));
     const run = await runBlender({
       blenderBin: deps.config.blenderBin,
       scriptsDir: deps.config.blenderScriptsDir,
@@ -285,10 +304,8 @@ export async function runNormalizeJob(
       ? (run.result['missing_images'] as string[])
       : [];
 
-    return finishWithCanonical(deps, job, canonicalLocal, workspace.dir, missingTextures, run);
-  } finally {
-    await workspace.dispose();
-  }
+    return finishWithCanonical(deps, job, canonicalLocal, dir, missingTextures, run);
+  });
 }
 
 /** Re-derives the output formats from the stored canonical GLB (11 §11.4). */
@@ -296,16 +313,12 @@ export async function runRegenerateJob(
   deps: PipelineDeps,
   job: ConversionJobDoc,
 ): Promise<JobResult> {
-  const workspace = await createWorkspace();
-
-  try {
-    const canonicalLocal = join(workspace.dir, canonicalFilename(job.entityType));
+  return withWorkspace(async (dir) => {
+    const canonicalLocal = join(dir, canonicalFilename(job.entityType));
     await downloadToFile(job.sourcePath, canonicalLocal);
 
-    return finishWithCanonical(deps, job, canonicalLocal, workspace.dir, [], null);
-  } finally {
-    await workspace.dispose();
-  }
+    return finishWithCanonical(deps, job, canonicalLocal, dir, [], null);
+  });
 }
 
 /** One clip of a model's canonical GLB becomes an animation's own GLB (11 §11.7). */
@@ -313,13 +326,11 @@ export async function runExtractClipJob(
   deps: PipelineDeps,
   job: ConversionJobDoc,
 ): Promise<JobResult> {
-  const workspace = await createWorkspace();
-
-  try {
-    const sourceLocal = join(workspace.dir, 'source.glb');
+  return withWorkspace(async (dir) => {
+    const sourceLocal = join(dir, 'source.glb');
     await downloadToFile(job.sourcePath, sourceLocal);
 
-    const canonicalLocal = join(workspace.dir, canonicalFilename(job.entityType));
+    const canonicalLocal = join(dir, canonicalFilename(job.entityType));
     const run = await runBlender({
       blenderBin: deps.config.blenderBin,
       scriptsDir: deps.config.blenderScriptsDir,
@@ -351,10 +362,8 @@ export async function runExtractClipJob(
       };
     }
 
-    return finishWithCanonical(deps, job, canonicalLocal, workspace.dir, [], run);
-  } finally {
-    await workspace.dispose();
-  }
+    return finishWithCanonical(deps, job, canonicalLocal, dir, [], run);
+  });
 }
 
 export async function runJob(deps: PipelineDeps, job: ConversionJobDoc): Promise<JobResult> {

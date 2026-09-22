@@ -729,6 +729,16 @@ const MUTATIONS = [
     expectFail: ['answers NOT_FOUND for an id that is not published'],
   },
   {
+    id: 'workspace-disposed-too-early',
+    filter: 'workspace',
+    guarantee: 'the job workspace outlives the work that reads it',
+    workspace: '@holo/converter',
+    file: WORKSPACE,
+    find: '    return await work(workspace.dir);',
+    replace: '    return work(workspace.dir);',
+    expectFail: ['does not remove the directory while the work is still running'],
+  },
+  {
     id: 'stale-schema',
     guarantee: 'the committed JSON Schema cannot drift from the types',
     workspace: '@holo/shared',

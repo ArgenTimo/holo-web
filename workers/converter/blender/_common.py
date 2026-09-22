@@ -8,6 +8,7 @@ own noise.
 """
 
 import json
+import os
 import sys
 
 import bpy
@@ -79,8 +80,26 @@ def delete_objects(objects):
         bpy.data.objects.remove(obj, do_unlink=True)
 
 
+def require_file(path):
+    """Fails with something readable when the input is not where it should be.
+
+    Blender's own message for a missing or empty input is "Please select a
+    file", which says nothing about which file or why — and costs an hour to
+    trace back from a job log.
+    """
+    if not os.path.isabs(path):
+        raise RuntimeError(f"input path is not absolute: {path!r}")
+    if not os.path.exists(path):
+        raise RuntimeError(f"input file does not exist: {path!r}")
+    size = os.path.getsize(path)
+    if size == 0:
+        raise RuntimeError(f"input file is empty: {path!r}")
+    return size
+
+
 def import_source(path, extension):
     """Open or import a source file into the current scene (11 §11.2)."""
+    require_file(path)
     if extension == "blend":
         # No --enable-autoexec anywhere, so a .blend cannot run its embedded
         # scripts (07 §7.1).

@@ -1,11 +1,11 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { zipSync, strToU8 } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ZipContentError, extractArchive, isSafeArchivePath } from '../src/workspace';
+import { ZipContentError, extractArchive, isSafeArchivePath, withWorkspace } from '../src/workspace';
 
 let dir: string;
 
@@ -124,5 +124,64 @@ describe('zip-slip', () => {
     );
 
     await expect(stat(outside)).rejects.toThrow();
+  });
+});
+
+
+describe('withWorkspace', () => {
+  it('gives the work a directory that exists', async () => {
+    const seen = await withWorkspace(async (workDir) => {
+      await writeFile(join(workDir, 'probe'), 'x');
+      return workDir;
+    });
+
+    expect(seen).toContain('holo-job-');
+  });
+
+  it('removes the directory afterwards', async () => {
+    const seen = await withWorkspace(async (workDir) => workDir);
+
+    await expect(stat(seen)).rejects.toThrow();
+  });
+
+  /**
+   * The bug this helper exists to make impossible.
+   *
+   * Written as `return work(dir)` inside try/finally, the finally runs as soon
+   * as the expression is evaluated — so the directory goes while the work is
+   * still using it. With one output format nothing read the directory after
+   * that point and the race stayed invisible; adding USDZ made it fail every
+   * time, as "Please select a file" from Blender.
+   */
+  it('does not remove the directory while the work is still running', async () => {
+    let existedDuringSecondPhase = false;
+
+    await withWorkspace(async (workDir) => {
+      await writeFile(join(workDir, 'canonical.glb'), 'bytes');
+      // Yield, the way an upload or a spawned process does.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      existedDuringSecondPhase = await stat(join(workDir, 'canonical.glb'))
+        .then(() => true)
+        .catch(() => false);
+    });
+
+    expect(existedDuringSecondPhase).toBe(true);
+  });
+
+  it('removes the directory even when the work throws', async () => {
+    let captured = '';
+
+    await expect(
+      withWorkspace(async (workDir) => {
+        captured = workDir;
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+
+    await expect(stat(captured)).rejects.toThrow();
+  });
+
+  it('propagates the work’s result', async () => {
+    expect(await withWorkspace(async () => 42)).toBe(42);
   });
 });

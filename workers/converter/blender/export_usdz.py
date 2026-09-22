@@ -15,7 +15,7 @@ import bpy
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _common import armatures, read_params, reset_scene, write_result  # noqa: E402
+from _common import armatures, read_params, require_file, reset_scene, write_result  # noqa: E402
 
 # 11 §11.10 — verified against Blender 5.2.2 LTS. The defaults that are wrong
 # here are export_animation (False), convert_orientation (False) and
@@ -57,6 +57,7 @@ def main():
 
     try:
         reset_scene()
+        result["input_bytes"] = require_file(params["input_path"])
         bpy.ops.import_scene.gltf(filepath=params["input_path"])
 
         requested = params.get("active_action")

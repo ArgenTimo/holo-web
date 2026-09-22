@@ -98,6 +98,9 @@ to every source, which is both simpler and strictly safer.
 OUTPUT_FORMATS=glb,usdz
 ```
 
+- The value is read at startup by the functions (which decide what publishing
+  requires) and by the worker (which decides what to produce), so a change
+  takes effect on the next `npm run dev`, not on the next save.
 - Each output is produced from the canonical GLB by a Blender export.
 - **Publishing requires every format in `OUTPUT_FORMATS` to be present.** A
   record that predates a widened set fails publish with `OUTPUT_FORMAT_MISSING`

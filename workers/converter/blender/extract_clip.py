@@ -20,6 +20,7 @@ from _common import (  # noqa: E402
     delete_objects,
     meshes,
     read_params,
+    require_file,
     reset_scene,
     write_result,
 )
@@ -47,6 +48,7 @@ def main():
 
     try:
         reset_scene()
+        require_file(params["input_path"])
         bpy.ops.import_scene.gltf(filepath=params["input_path"])
 
         available = action_names()

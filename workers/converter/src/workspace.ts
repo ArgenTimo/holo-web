@@ -23,6 +23,30 @@ export async function createWorkspace(): Promise<JobWorkspace> {
   };
 }
 
+/**
+ * Runs `work` in a fresh temp directory and removes it afterwards.
+ *
+ * The `await` before `work(...)` is the whole point. Written as
+ * `return work(dir)` inside a `try/finally`, the finally runs as soon as the
+ * expression is *evaluated*, not when its promise settles — so the directory
+ * is deleted while the work that reads it is still running. That was a real
+ * bug here: with one output format nothing read the directory afterwards and
+ * the race stayed invisible; adding USDZ made it fail every time, as
+ * "Please select a file" from Blender.
+ *
+ * Callers use this instead of pairing createWorkspace with their own
+ * try/finally, so the mistake has one place to be made and it is made
+ * correctly.
+ */
+export async function withWorkspace<T>(work: (dir: string) => Promise<T>): Promise<T> {
+  const workspace = await createWorkspace();
+  try {
+    return await work(workspace.dir);
+  } finally {
+    await workspace.dispose();
+  }
+}
+
 export class ZipContentError extends Error {
   constructor(message: string) {
     super(message);
