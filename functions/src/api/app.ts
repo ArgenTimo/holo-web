@@ -8,13 +8,25 @@
 
 import express, { type Express, type Router } from 'express';
 
-import type { HealthResponse } from '@holo/shared';
+import {
+  isRuntimeFormat,
+  type AnimationsResponse,
+  type HealthResponse,
+  type RigsResponse,
+  type RuntimeFormat,
+} from '@holo/shared';
 
 import type { CatalogVersionSource } from '../lib/catalog-version';
-import { asyncHandler, errorHandler, notFoundHandler } from './errors';
+import type { CatalogBuildResult } from '../lib/catalog-builder';
+import { asyncHandler, badRequest, errorHandler, notFound, notFoundHandler } from './errors';
 
 export interface ApiDependencies {
   catalogVersion: CatalogVersionSource;
+  /** Builds the catalog for a version, optionally narrowed to one format. */
+  loadCatalog?(catalogVersion: number, format?: RuntimeFormat): Promise<CatalogBuildResult>;
+  /** Streams a published file. Absent in tests that do not need it. */
+  serveFile?: express.RequestHandler;
+  catalogEtag?(catalogVersion: number, format?: RuntimeFormat): string;
 }
 
 /** `05` §5.3 — everything that is not the catalog or a file. */
@@ -33,6 +45,109 @@ function buildV1Router(deps: ApiDependencies): Router {
       res.set('Cache-Control', NO_CACHE).json(body);
     }),
   );
+
+  /**
+   * `?format=` (05 §5.2). An unknown value is BAD_REQUEST rather than ignored:
+   * an app asking for a format the service does not have would otherwise get
+   * files it cannot open, and no signal that it asked for something wrong.
+   */
+  function readFormat(raw: unknown): RuntimeFormat | undefined {
+    if (raw === undefined) return undefined;
+    if (typeof raw !== 'string' || !isRuntimeFormat(raw)) {
+      throw badRequest(`Unknown format: ${String(raw)}. Expected glb or usdz.`);
+    }
+    return raw;
+  }
+
+  if (deps.loadCatalog) {
+    const load = deps.loadCatalog;
+    const etagOf = deps.catalogEtag ?? ((version: number) => `"c${version}"`);
+
+    router.get(
+      '/catalog',
+      asyncHandler(async (req, res) => {
+        const format = readFormat(req.query['format']);
+        const version = await deps.catalogVersion.currentVersion();
+        const etag = etagOf(version, format);
+
+        res.set('ETag', etag);
+        res.set('Cache-Control', NO_CACHE);
+
+        // 05 §5.3 — the whole point of the counter: nothing changed, so the
+        // phone stops here.
+        //
+        // Express would answer 304 by itself at send time, having compared the
+        // ETag it was given. That happens *after* the catalog has been queried
+        // and built. Returning here is what makes a 304 cost nothing, which is
+        // the case the phone hits on every foreground (05 §5.5).
+        if (req.headers['if-none-match'] === etag) {
+          res.status(304).end();
+          return;
+        }
+
+        const { catalog, skipped } = await load(version, format);
+
+        // Dropping an entry that claims to be published is an invariant
+        // violation (03 §3.5), not a client error. It is left out so the rest
+        // keeps working, and logged so it does not stay hidden.
+        for (const entry of skipped) {
+          console.error(`[catalog] skipped ${entry.kind}/${entry.id}: ${entry.reason}`);
+        }
+
+        res.json(catalog);
+      }),
+    );
+
+    router.get(
+      '/models/:id',
+      asyncHandler(async (req, res) => {
+        const version = await deps.catalogVersion.currentVersion();
+        const { catalog } = await load(version, readFormat(req.query['format']));
+        const model = catalog.models.find((entry) => entry.id === req.params['id']);
+
+        // A draft or unpublished entity is reported exactly like one that does
+        // not exist (05 §5.4).
+        if (!model) throw notFound('Model not found or not published');
+
+        res.set('Cache-Control', NO_CACHE).json(model);
+      }),
+    );
+
+    router.get(
+      '/animations',
+      asyncHandler(async (req, res) => {
+        const rigId = req.query['rig_id'];
+        if (rigId !== undefined && typeof rigId !== 'string') {
+          throw badRequest('rig_id must be a single value.');
+        }
+
+        const version = await deps.catalogVersion.currentVersion();
+        const { catalog } = await load(version, readFormat(req.query['format']));
+
+        const animations = rigId
+          ? catalog.animations.filter((entry) => entry.rig_id === rigId)
+          : catalog.animations;
+
+        const body: AnimationsResponse = { animations };
+        res.set('Cache-Control', NO_CACHE).json(body);
+      }),
+    );
+
+    router.get(
+      '/rigs',
+      asyncHandler(async (req, res) => {
+        const version = await deps.catalogVersion.currentVersion();
+        const { catalog } = await load(version, readFormat(req.query['format']));
+
+        const body: RigsResponse = { rigs: catalog.rigs };
+        res.set('Cache-Control', NO_CACHE).json(body);
+      }),
+    );
+  }
+
+  if (deps.serveFile) {
+    router.get('/files/:kind/:id/v:version/:filename', deps.serveFile);
+  }
 
   return router;
 }

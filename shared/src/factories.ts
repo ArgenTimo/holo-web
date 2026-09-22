@@ -59,6 +59,7 @@ export function newModelDoc(input: NewModelInput, now: TimestampLike): Stored<Mo
     draftFiles: { outputs: {} },
     publishedFiles: null,
     publishedSnapshot: null,
+    publishedVersions: {},
     metadata: null,
     // Nothing has been uploaded yet, so nothing has been checked yet.
     validation: { status: 'pending', issues: [], checkedAt: now },
@@ -98,6 +99,7 @@ export function newAnimationDoc(
     draftFiles: { outputs: {} },
     publishedFiles: null,
     publishedSnapshot: null,
+    publishedVersions: {},
     metadata: null,
     validation: { status: 'pending', issues: [], checkedAt: now },
     minAppVersion: DEFAULT_MIN_APP_VERSION,

@@ -92,6 +92,7 @@ export function aPublishedModel(overrides: Partial<ModelDoc> = {}): ModelDoc {
           'sha256:2222222222222222222222222222222222222222222222222222222222222222',
       }),
     },
+    publishedVersions: {},
     publishedSnapshot: {
       name: 'Ирис',
       kind: 'character',
@@ -170,6 +171,7 @@ export function aPublishedAnimation(overrides: Partial<AnimationDoc> = {}): Anim
       canonical: animationGlb(id),
       outputs: { glb: animationGlb(id) },
     },
+    publishedVersions: {},
     publishedSnapshot: {
       name: 'Сядь',
       command: 'sit',

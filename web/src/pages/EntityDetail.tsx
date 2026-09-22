@@ -12,6 +12,7 @@ import type {
 
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
 import { ExtractClips } from '../components/ExtractClips';
+import { PublishPanel } from '../components/PublishPanel';
 import { describeCallableError, regenerateOutputs } from '../lib/callables';
 import { useStorageUrl } from '../lib/storage-urls';
 import { uploadThumbnail } from '../lib/thumbnail';
@@ -304,6 +305,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
           clipNames={(entity as ModelDoc).metadata?.clipNames ?? []}
         />
       )}
+
+      <PublishPanel kind={kind} entity={entity} />
 
       <section>
         <h3>Метаданные</h3>

@@ -9,7 +9,12 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 
 import { createApi } from './api/app';
+import { createFileHandler } from './api/files';
+import { asyncHandler } from './api/errors';
+import { catalogEtag, loadCatalog } from './lib/catalog-source';
+import { getConfig } from './lib/config';
 import { extractClips, regenerateOutputs } from './callable/conversion';
+import { publish, unpublish } from './callable/publish';
 import { FirestoreCatalogVersion } from './lib/catalog-version';
 import { onDraftObjectFinalized } from './triggers/on-draft-object-finalized';
 
@@ -24,6 +29,9 @@ export const onDraftUpload = onDraftObjectFinalized;
 // the worker will run Blender on.
 export { extractClips, regenerateOutputs };
 
+// 07 §7.1 — publish and unpublish require authentication.
+export { publish, unpublish };
+
 export const api = onRequest(
   {
     // The phone is on the LAN, not the internet; this is a read-only surface.
@@ -34,5 +42,11 @@ export const api = onRequest(
     timeoutSeconds: 120,
     memory: '512MiB',
   },
-  createApi({ catalogVersion: new FirestoreCatalogVersion(db) }),
+  createApi({
+    catalogVersion: new FirestoreCatalogVersion(db),
+    loadCatalog: (version, format) =>
+      loadCatalog(db, getConfig().fileUrls, version, format ? { format } : {}),
+    catalogEtag,
+    serveFile: asyncHandler(createFileHandler({ db })),
+  }),
 );

@@ -161,6 +161,16 @@ export interface ModelDoc {
   publishedFiles: FileSet | null;
   /** Frozen at publish time; `null` until first published (see above). */
   publishedSnapshot: ModelPublishedSnapshot | null;
+  /**
+   * Every version ever published, by version number.
+   *
+   * 00 rule 2: a published URL, once issued, keeps working. `publishedFiles`
+   * holds only the latest set, so after a republish the previous version's
+   * files would have no record naming them — and the API serves a file only
+   * when a record names it. This is that record. Nothing is ever removed from
+   * it; published paths are never deleted (03 §3.5 invariant 1).
+   */
+  publishedVersions: Record<string, FileSet>;
   metadata: ModelMetadata | null;
   validation: Validation;
   capabilities: string[];
@@ -191,6 +201,16 @@ export interface AnimationDoc {
   publishedFiles: FileSet | null;
   /** Frozen at publish time; `null` until first published. */
   publishedSnapshot: AnimationPublishedSnapshot | null;
+  /**
+   * Every version ever published, by version number.
+   *
+   * 00 rule 2: a published URL, once issued, keeps working. `publishedFiles`
+   * holds only the latest set, so after a republish the previous version's
+   * files would have no record naming them — and the API serves a file only
+   * when a record names it. This is that record. Nothing is ever removed from
+   * it; published paths are never deleted (03 §3.5 invariant 1).
+   */
+  publishedVersions: Record<string, FileSet>;
   metadata: AnimationMetadata | null;
   validation: Validation;
   minAppVersion: string;

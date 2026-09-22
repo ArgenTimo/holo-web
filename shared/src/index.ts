@@ -7,5 +7,6 @@ export * from './factories';
 export * from './glb-inspection';
 export * from './ids';
 export * from './output-formats';
+export * from './publish-plan';
 export * from './validation';
 export * from './validation-rules';

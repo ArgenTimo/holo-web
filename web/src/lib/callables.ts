@@ -46,3 +46,20 @@ export function describeCallableError(error: unknown): string {
   const message = (error as { message?: string }).message;
   return message && message !== 'INTERNAL' ? message : 'Не удалось выполнить операцию.';
 }
+
+export interface PublishResult {
+  version: number;
+  contentChanged: boolean;
+  catalogVersion: number;
+  files: number;
+}
+
+export const publish = httpsCallable<{ kind: EntityKind; entityId: string }, PublishResult>(
+  functions,
+  'publish',
+);
+
+export const unpublish = httpsCallable<
+  { kind: EntityKind; entityId: string },
+  { catalogVersion: number }
+>(functions, 'unpublish');

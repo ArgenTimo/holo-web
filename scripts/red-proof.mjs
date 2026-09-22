@@ -39,6 +39,9 @@ const BLENDER = 'workers/converter/src/blender.ts';
 const NORMALIZE_PY = 'workers/converter/blender/normalize.py';
 const USDZ_PY = 'workers/converter/blender/export_usdz.py';
 const CLIP_BINDING = 'web/src/viewer/clip-binding.ts';
+const PUBLISH_PLAN = 'shared/src/publish-plan.ts';
+const API_FILES = 'functions/src/api/files.ts';
+const CATALOG_SOURCE = 'functions/src/lib/catalog-source.ts';
 const INTAKE_STORE = 'functions/src/lib/intake-store.ts';
 const DRAFT_PATHS = 'functions/src/lib/draft-paths.ts';
 const VALIDATION = 'shared/src/validation-rules.ts';
@@ -618,6 +621,108 @@ const MUTATIONS = [
     find: "      `Не найдены: ${report.unboundTargets.slice(0, 6).join(', ')}` +",
     replace: "      `Не найдены: ${report.unboundTargets.join(', ')}` +",
     expectFail: ['does not print sixty bone names into the warning'],
+  },
+  {
+    id: 'version-always-increments',
+    filter: 'publish-plan',
+    guarantee: 'the version increments only on a content change (03 §3.3)',
+    workspace: '@holo/shared',
+    file: PUBLISH_PLAN,
+    find: '  const version = contentChanged ? input.version + 1 : Math.max(input.version, 1);',
+    replace: '  const version = input.version + 1;',
+    expectFail: ['keeps the version when nothing changed'],
+  },
+  {
+    id: 'catalog-counter-always-moves',
+    filter: 'publish-plan',
+    guarantee: 'the catalog counter moves only when the catalog changes (03 §3.5)',
+    workspace: '@holo/shared',
+    file: PUBLISH_PLAN,
+    find: '  const catalogChanged =\n    input.status !== \'published\' ||',
+    replace: '  const catalogChanged =\n    true ||',
+    expectFail: ['does not touch the catalog when nothing changed'],
+  },
+  {
+    id: 'rename-does-not-reach-the-phone',
+    filter: 'publish-plan',
+    guarantee: 'a rename reaches the phone even without a new version',
+    workspace: '@holo/shared',
+    file: PUBLISH_PLAN,
+    find: '    snapshotsDiffer(input.nextSnapshot, input.publishedSnapshot);',
+    replace: '    false;',
+    expectFail: ['changes the catalog without a new version when only the name changed'],
+  },
+  {
+    id: 'source-copied-to-published',
+    filter: 'publish-plan',
+    guarantee: 'no source file is ever copied to published/ (00 rule 1)',
+    workspace: '@holo/shared',
+    file: PUBLISH_PLAN,
+    find: "  add(input.draftFiles.canonical, 'canonical');",
+    replace: "  add(input.draftFiles.source, 'canonical');\n  add(input.draftFiles.canonical, 'canonical');",
+    expectFail: ['never copies the source'],
+  },
+  {
+    id: 'old-versions-stop-downloading',
+    filter: 'api-files',
+    guarantee: 'a published URL keeps working after a republish (00 rule 2)',
+    workspace: '@holo/functions',
+    file: API_FILES,
+    find: '  for (const files of Object.values(doc.publishedVersions ?? {})) {',
+    replace: '  for (const files of []) {',
+    expectFail: ['finds a file of a PREVIOUS published version', 'keeps serving an unpublished'],
+  },
+  {
+    id: 'file-path-taken-from-the-url',
+    filter: 'api-files',
+    guarantee: 'a request can only reach bytes the record names',
+    workspace: '@holo/functions',
+    file: API_FILES,
+    find: '    if (candidate && candidate.path === path) return candidate;',
+    replace: '    if (candidate) return { ...candidate, path };',
+    expectFail: ['refuses'],
+  },
+  {
+    id: 'catalog-etag-ignores-format',
+    filter: 'api-catalog',
+    guarantee: 'the catalog ETag distinguishes formats (decisions/0012)',
+    workspace: '@holo/functions',
+    file: CATALOG_SOURCE,
+    find: '  return format ? `"c${catalogVersion}.${format}"` : `"c${catalogVersion}"`;',
+    replace: '  return `"c${catalogVersion}"`;',
+    expectFail: ['puts the format in the ETag', 'does not answer 304 to the unfiltered ETag'],
+  },
+  {
+    id: 'catalog-ignores-if-none-match',
+    filter: 'api-catalog',
+    guarantee: 'a 304 costs no query and no catalog build (05 §5.3, §5.5)',
+    workspace: '@holo/functions',
+    file: API_APP,
+    find: "        if (req.headers['if-none-match'] === etag) {\n          res.status(304).end();\n          return;\n        }",
+    replace: '',
+    // Express answers 304 by itself at send time, so only the cost is
+    // observable — which is the reason the early return exists.
+    expectFail: ['does not build the catalog at all for a 304'],
+  },
+  {
+    id: 'unknown-format-ignored',
+    filter: 'api-catalog',
+    guarantee: 'an unknown ?format= is BAD_REQUEST, not ignored (05 §5.4)',
+    workspace: '@holo/functions',
+    file: API_APP,
+    find: '    if (typeof raw !== \'string\' || !isRuntimeFormat(raw)) {',
+    replace: '    if (false) {',
+    expectFail: ['rejects format='],
+  },
+  {
+    id: 'draft-revealed-by-id',
+    filter: 'api-catalog',
+    guarantee: 'the API does not reveal that a draft exists (05 §5.4)',
+    workspace: '@holo/functions',
+    file: API_APP,
+    find: "        if (!model) throw notFound('Model not found or not published');",
+    replace: '        if (!model) { res.status(200).json({ id: req.params[\'id\'], status: \'draft\' }); return; }',
+    expectFail: ['answers NOT_FOUND for an id that is not published'],
   },
   {
     id: 'stale-schema',

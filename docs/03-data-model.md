@@ -32,6 +32,7 @@ A rig is never deleted once any published entity references it.
 | `draftFiles` | FileSet | Current working files |
 | `publishedFiles` | FileSet \| null | Snapshot of the last published version |
 | `publishedSnapshot` | ModelPublishedSnapshot \| null | The rest of what the phone is served, frozen at publish time. See §3.2 and `decisions/0004` |
+| `publishedVersions` | map v{n} → FileSet | Every version ever published. `00` rule 2: a URL once issued keeps working, and the API serves a file only when a record names it. Nothing is removed |
 | `metadata` | ModelMetadata | Extracted server-side from the draft GLB |
 | `validation` | Validation | See `04` |
 | `capabilities` | string[] | Default `["pose.library"]` |
@@ -49,7 +50,7 @@ A rig is never deleted once any published entity references it.
 | `rigId` | string | Required before publish |
 | `category` | `idle` \| `locomotion` \| `pose` \| `gesture` \| `interaction` | |
 | `loop` | bool | |
-| `status`, `version`, `draftFiles`, `publishedFiles`, `publishedSnapshot`, `validation`, `minAppVersion`, timestamps | as in models | `publishedSnapshot` is an `AnimationPublishedSnapshot` |
+| `status`, `version`, `draftFiles`, `publishedFiles`, `publishedSnapshot`, `publishedVersions`, `validation`, `minAppVersion`, timestamps | as in models | `publishedSnapshot` is an `AnimationPublishedSnapshot` |
 | `metadata` | AnimationMetadata | Clip names, durations, bone names |
 
 ### `conversionJobs/{jobId}`
@@ -161,7 +162,8 @@ type AnimationPublishedSnapshot = {
 - **Publish** is allowed only when validation is not `error` and all required
   files are present (see `04` §4.5).
 - **Publish copies** draft files into `published/.../v{n}/`, sets
-  `publishedFiles` and `publishedSnapshot`, increments `version` if any content hash differs from the
+  `publishedFiles`, `publishedSnapshot` and the `publishedVersions` entry for
+  the new version, increments `version` if any content hash differs from the
   previous published set, sets `status = published`, bumps `meta/catalog.version`,
   writes an audit record — all in one logical operation. Storage copy happens
   first; the Firestore transaction commits only after the copies succeed.
