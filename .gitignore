@@ -247,3 +247,4 @@ dataconnect-debug.log*
 # dist/ at any depth. Our TypeScript sources live in src/lib — keep them.
 !**/src/lib/
 !**/src/lib/**
+.red-proof-inflight.json

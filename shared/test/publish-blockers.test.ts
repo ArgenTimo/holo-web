@@ -4,9 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { FileSet, Validation } from '@holo/shared';
+import type { FileSet, Validation } from '../src/domain';
 
-import { canPublish, publishBlockers, type PublishCheckInput } from '../src/lib/validation';
+import { canPublish, publishBlockers, type PublishCheckInput } from '../src/validation-rules';
 import { T_CREATED, aFileRef } from './support/fixtures';
 
 const OK: Validation = { status: 'ok', issues: [], checkedAt: T_CREATED };

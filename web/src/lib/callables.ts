@@ -1,0 +1,48 @@
+/**
+ * The operator's callable endpoints (07 §7.1).
+ *
+ * Clients cannot write `conversionJobs` — a job names the file the worker will
+ * run Blender on — so queueing work goes through these.
+ */
+
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+import { EMULATOR_PORTS, type EntityKind } from '@holo/shared';
+import { connectFunctionsEmulator } from 'firebase/functions';
+
+import { app } from './firebase';
+
+const functions = getFunctions(app);
+connectFunctionsEmulator(functions, window.location.hostname, EMULATOR_PORTS.functions);
+
+export interface ExtractClipRequest {
+  clipName: string;
+  command: string;
+  name?: string;
+}
+
+export interface ExtractClipsResult {
+  created: { animationId: string; clipName: string; command: string }[];
+}
+
+export const extractClips = httpsCallable<
+  { modelId: string; clips: ExtractClipRequest[] },
+  ExtractClipsResult
+>(functions, 'extractClips');
+
+export interface RegenerateResult {
+  queued: number;
+  skipped: { id: string; reason: string }[];
+  formats: string[];
+}
+
+export const regenerateOutputs = httpsCallable<
+  { kind?: EntityKind; entityId?: string },
+  RegenerateResult
+>(functions, 'regenerateOutputs');
+
+/** Callable errors arrive with a code and a message the server chose. */
+export function describeCallableError(error: unknown): string {
+  const message = (error as { message?: string }).message;
+  return message && message !== 'INTERNAL' ? message : 'Не удалось выполнить операцию.';
+}

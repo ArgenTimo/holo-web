@@ -3,12 +3,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import {
-  inspectGlb,
-  toAnimationMetadata,
-  toModelMetadata,
-  type GlbInspection,
-} from '../src/lib/gltf-metadata';
+import type { GlbInspection } from '@holo/shared';
+
+import { inspectGlb, toAnimationMetadata, toModelMetadata } from '../src/gltf-metadata';
 import {
   DEFAULT_BONES,
   aValidAnimationGlb,

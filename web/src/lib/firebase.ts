@@ -13,7 +13,7 @@ import { connectStorageEmulator, getStorage } from 'firebase/storage';
 
 import { EMULATOR_PORTS, PROJECT_ID, STORAGE_BUCKET } from '@holo/shared';
 
-const app = initializeApp({
+export const app = initializeApp({
   projectId: PROJECT_ID,
   apiKey: 'demo-emulator-key',
   authDomain: `${PROJECT_ID}.firebaseapp.com`,

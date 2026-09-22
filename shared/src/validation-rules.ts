@@ -7,21 +7,16 @@
  * Messages are Russian: they are read by the operator in the web UI (06).
  */
 
+import type { EntityKind, FileSet, RigDoc, TimestampLike } from './domain';
+import type { GlbInspectionResult } from './glb-inspection';
+import { missingOutputFormats } from './output-formats';
+import type { RuntimeFormat } from './catalog';
 import {
   VALIDATION_THRESHOLDS,
-  missingOutputFormats,
-  type EntityKind,
-  type FileSet,
   type IssueSeverity,
-  type RigDoc,
-  type RuntimeFormat,
-  type TimestampLike,
-  type Validation,
   type ValidationCode,
-  type ValidationIssue,
-} from '@holo/shared';
-
-import type { GlbInspectionResult } from './gltf-metadata';
+} from './validation';
+import type { Validation, ValidationIssue } from './domain';
 
 function issue(
   code: ValidationCode,
@@ -42,6 +37,13 @@ export interface ContentValidationInput {
   /** `null` when no rig is assigned yet; the bone rules then cannot run. */
   rig: RigDoc | null;
   inspection: GlbInspectionResult;
+  /**
+   * Images Blender could not resolve while converting (11 §11.6).
+   *
+   * They cannot be seen in the exported GLB — an unpacked texture simply is
+   * not there — so the converter has to carry them across.
+   */
+  missingTextures?: string[];
 }
 
 /**
@@ -125,6 +127,18 @@ export function validateContent(
 ): Validation {
   const { kind, rig, inspection } = input;
   const issues: ValidationIssue[] = [];
+
+  const unresolved = input.missingTextures ?? [];
+  if (unresolved.length > 0) {
+    issues.push(
+      issue(
+        'TEXTURES_MISSING',
+        'error',
+        `Не найдены файлы текстур: ${listNames(unresolved)}. ` +
+          'Обычно значит, что при экспорте текстуры не были упакованы в файл.',
+      ),
+    );
+  }
 
   if (!inspection.ok) {
     if (inspection.reason === 'textures-missing') {

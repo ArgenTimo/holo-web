@@ -274,3 +274,7 @@ pre.log {
 }
 
 details summary { cursor: pointer; color: var(--accent); font-size: 0.9em; }
+
+input.invalid { border-color: var(--danger); }
+table.files input[type="checkbox"] { width: auto; }
+table.files input { width: 100%; }

@@ -16,7 +16,7 @@
  * guarantee is not covered.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,10 +33,15 @@ const OUTPUT_FORMATS = 'shared/src/output-formats.ts';
 const SHARED_VALIDATION = 'shared/src/validation.ts';
 const FIRESTORE_RULES = 'firestore.rules';
 const INTAKE = 'functions/src/lib/upload-intake.ts';
+const WORKSPACE = 'workers/converter/src/workspace.ts';
+const QUEUE = 'workers/converter/src/queue.ts';
+const BLENDER = 'workers/converter/src/blender.ts';
+const NORMALIZE_PY = 'workers/converter/blender/normalize.py';
+const USDZ_PY = 'workers/converter/blender/export_usdz.py';
 const INTAKE_STORE = 'functions/src/lib/intake-store.ts';
 const DRAFT_PATHS = 'functions/src/lib/draft-paths.ts';
-const VALIDATION = 'functions/src/lib/validation.ts';
-const GLTF_METADATA = 'functions/src/lib/gltf-metadata.ts';
+const VALIDATION = 'shared/src/validation-rules.ts';
+const GLTF_METADATA = 'workers/converter/src/gltf-metadata.ts';
 
 /**
  * @typedef {object} Mutation
@@ -48,6 +53,8 @@ const GLTF_METADATA = 'functions/src/lib/gltf-metadata.ts';
  * @property {string} replace
  * @property {string[]} expectFail substrings of the test names that must fail
  * @property {'emulator'} [requires] skipped, loudly, when the emulators are down
+ * @property {string} [filter] vitest file filter, so a mutation runs only the
+ *                             suites it can break
  */
 
 /** The rules tests skip without a Firestore emulator, so their mutations would
@@ -352,7 +359,7 @@ const MUTATIONS = [
   {
     id: 'model-bone-check-reversed',
     guarantee: 'a model must carry every bone the rig declares (04 §4.6)',
-    workspace: '@holo/functions',
+    workspace: '@holo/shared',
     file: VALIDATION,
     find: '    const absentFromModel = rig.boneNames.filter((bone) => !fileBoneSet.has(bone));',
     replace: '    const absentFromModel = fileBones.filter((bone) => !rigBones.has(bone));',
@@ -364,7 +371,7 @@ const MUTATIONS = [
   {
     id: 'bones-extra-blocks',
     guarantee: 'extra bones beyond the rig are tolerated, not refused (04 §4.4)',
-    workspace: '@holo/functions',
+    workspace: '@holo/shared',
     file: VALIDATION,
     find: "          'BONES_EXTRA',\n          'warn',",
     replace: "          'BONES_EXTRA',\n          'error',",
@@ -373,7 +380,7 @@ const MUTATIONS = [
   {
     id: 'no-skin-unchecked',
     guarantee: 'a model without a skinned mesh is refused (04 §4.4)',
-    workspace: '@holo/functions',
+    workspace: '@holo/shared',
     file: VALIDATION,
     find: "  if (kind === 'models' && !glb.hasSkin) {",
     replace: '  if (false) {',
@@ -381,20 +388,24 @@ const MUTATIONS = [
   },
   {
     id: 'textures-missing-as-parse-failure',
+    filter: 'gltf-metadata',
     guarantee: 'an unpacked texture is named, not reported as a broken file (11 §11.6)',
-    workspace: '@holo/functions',
+    workspace: '@holo/converter',
     file: GLTF_METADATA,
     find: '  const externalTextures = unembeddedImages(bytes);',
     replace: '  const externalTextures: string[] = [];',
+    // The validation-rule test moved to @holo/shared and no longer goes
+    // through the parser, so only the inspection tests can see this.
     expectFail: [
       'names the texture file a GLB points at but does not carry',
-      'fires when the GLB points at a texture file it does not carry',
+      'reports an image with neither a URI nor a buffer view',
     ],
   },
   {
     id: 'durations-keep-float-noise',
+    filter: 'gltf-metadata',
     guarantee: 'a clip duration does not carry float32 noise onto the wire',
-    workspace: '@holo/functions',
+    workspace: '@holo/converter',
     file: GLTF_METADATA,
     find: '  return Math.round(seconds * 1000) / 1000;',
     replace: '  return seconds;',
@@ -403,7 +414,7 @@ const MUTATIONS = [
   {
     id: 'publish-ignores-validation-errors',
     guarantee: 'publishing is refused while validation is in error (04 §4.5)',
-    workspace: '@holo/functions',
+    workspace: '@holo/shared',
     file: VALIDATION,
     find: "  if (input.validation.status === 'error') {",
     replace: '  if (false) {',
@@ -412,7 +423,7 @@ const MUTATIONS = [
   {
     id: 'publish-blockers-first-only',
     guarantee: 'every unmet requirement is reported at once (06 §6.3)',
-    workspace: '@holo/functions',
+    workspace: '@holo/shared',
     file: VALIDATION,
     find: '  return blockers;\n}\n\nexport function canPublish',
     replace: '  return blockers.slice(0, 1);\n}\n\nexport function canPublish',
@@ -421,11 +432,151 @@ const MUTATIONS = [
   {
     id: 'command-uniqueness-unchecked',
     guarantee: 'no two published animations on a rig share a command (03 §3.5)',
-    workspace: '@holo/functions',
+    workspace: '@holo/shared',
     file: VALIDATION,
     find: '      if (holder !== undefined && holder !== input.entityId) {',
     replace: '      if (false) {',
     expectFail: ['blocks when another published animation on the rig holds the command'],
+  },
+  {
+    id: 'zip-slip-allowed',
+    filter: 'workspace',
+    guarantee: 'an archive entry cannot escape the extraction directory',
+    workspace: '@holo/converter',
+    file: WORKSPACE,
+    find: '  return !normalised.startsWith(\'..\') && !normalised.split(sep).includes(\'..\');',
+    replace: '  return true;',
+    expectFail: ['refuses the entry', 'does not write outside the extraction directory'],
+  },
+  {
+    id: 'zip-many-models-accepted',
+    filter: 'workspace',
+    guarantee: 'a .zip must contain exactly one model (11 §11.2)',
+    workspace: '@holo/converter',
+    file: WORKSPACE,
+    find: '  if (candidates.length > 1) {',
+    replace: '  if (false) {',
+    expectFail: ['refuses an archive with more than one model'],
+  },
+  {
+    id: 'macosx-junk-counted',
+    filter: 'workspace',
+    guarantee: 'archiver droppings are not mistaken for models',
+    workspace: '@holo/converter',
+    file: WORKSPACE,
+    find: "    if (name.split('/').some((part) => part === '__MACOSX' || part.startsWith('._'))) continue;",
+    replace: '',
+    expectFail: ['ignores __MACOSX and dot-underscore droppings'],
+  },
+  {
+    id: 'leases-never-expire',
+    filter: 'queue',
+    guarantee: 'a job held by a dead worker returns to the queue (11 §11.5)',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: '      if (job.leaseExpiresAt && job.leaseExpiresAt.toMillis() >= now.toMillis()) return;',
+    replace: '      return;',
+    expectFail: [
+      'returns the job to the queue so another worker can take it',
+      'fails a job whose attempts are spent',
+    ],
+  },
+  {
+    id: 'claim-outside-transaction',
+    filter: 'queue',
+    guarantee: 'one job is never handed to two workers (11 §11.5)',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: "      if (!job || job.status !== 'queued') return null;",
+    replace: '      if (!job) return null;',
+    // Not 'does not claim a job that is already running': the outer query
+    // filters on status, so a running job is never even a candidate. Only the
+    // concurrent race reaches this guard.
+    expectFail: ['does not hand one job to two workers'],
+  },
+  {
+    id: 'retries-forever',
+    filter: 'queue',
+    guarantee: 'a job is retried at most once (11 §11.5)',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: '  const shouldRetry = details.retryable && job.attempt < maxAttempts;',
+    replace: '  const shouldRetry = details.retryable;',
+    expectFail: ['requeues a retryable failure once, then fails it'],
+  },
+  {
+    id: 'retries-the-unretryable',
+    filter: 'queue',
+    guarantee: 'a deterministic failure is not retried',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: '  const shouldRetry = details.retryable && job.attempt < maxAttempts;',
+    replace: '  const shouldRetry = job.attempt < maxAttempts;',
+    expectFail: ['does not retry a failure that cannot come out differently'],
+  },
+  {
+    id: 'missing-blender-result-is-success',
+    filter: 'blender-integration',
+    guarantee: 'a Blender run that left no result is a failure, not a success',
+    workspace: '@holo/converter',
+    file: BLENDER,
+    find: "      ok: result?.['ok'] === true && !run.timedOut,",
+    replace: '      ok: !run.timedOut,',
+    expectFail: ['reports a clip that is not in the file'],
+  },
+  {
+    id: 'unresolved-textures-not-detected',
+    filter: 'blender-integration',
+    guarantee: 'a texture Blender could not resolve is named (11 §11.6)',
+    workspace: '@holo/converter',
+    file: NORMALIZE_PY,
+    find: '        result["missing_images"] = sorted(set(pack_images()))',
+    replace: '        result["missing_images"] = []',
+    expectFail: ['names a texture it could not resolve'],
+  },
+  {
+    id: 'archive-drops-the-textures',
+    filter: 'workspace',
+    guarantee: "a .zip's textures land beside the model, so its relative paths resolve",
+    workspace: '@holo/converter',
+    file: WORKSPACE,
+    find: '    await writeFile(target, bytes);',
+    replace: "    if (isSourceFormat(extensionOf(name))) await writeFile(target, bytes);",
+    expectFail: ['writes every file, so relative texture paths resolve'],
+  },
+  {
+    id: 'actions-not-exported-as-clips',
+    filter: 'blender-integration',
+    guarantee: 'every Blender action becomes its own named clip (11 §11.7)',
+    workspace: '@holo/converter',
+    file: NORMALIZE_PY,
+    find: '    export_animation_mode="ACTIONS",',
+    replace: '    export_animation_mode="ACTIVE_ACTIONS",',
+    expectFail: ['turns a GLB into a canonical GLB, keeping bones and clips'],
+  },
+  {
+    id: 'animation-mode-keeps-meshes',
+    filter: 'blender-integration',
+    guarantee: 'an animation GLB carries no meshes (04 §4.7)',
+    workspace: '@holo/converter',
+    file: NORMALIZE_PY,
+    find: '            delete_objects(meshes())',
+    replace: '            pass',
+    expectFail: ['drops the meshes in animation mode'],
+  },
+  {
+    id: 'usdz-without-animation',
+    filter: 'blender-integration',
+    guarantee: 'the USDZ export carries its animation (11 §11.10)',
+    workspace: '@holo/converter',
+    file: USDZ_PY,
+    find: '    export_animation=True,',
+    replace: '    export_animation=False,',
+    expectFail: ['produces a package whose contents survive a round trip'],
   },
   {
     id: 'stale-schema',
@@ -448,11 +599,20 @@ const MUTATIONS = [
   },
 ];
 
-function runSuite(workspace) {
+function runSuite(workspace, filter) {
   try {
     const stdout = execFileSync(
       'npm',
-      ['run', '--silent', 'test', '--workspace', workspace, '--', '--reporter=json'],
+      [
+        'run',
+        '--silent',
+        'test',
+        '--workspace',
+        workspace,
+        '--',
+        '--reporter=json',
+        ...(filter ? [filter] : []),
+      ],
       { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 },
     );
     return parseReport(stdout);
@@ -460,6 +620,19 @@ function runSuite(workspace) {
     if (error.stdout) return parseReport(error.stdout);
     throw error;
   }
+}
+
+/**
+ * The suites a mutation can go red in.
+ *
+ * Running everything for every mutation is honest and, once Blender is in the
+ * loop, unusably slow: the converter's integration tests start Blender nine
+ * times. Naming the file keeps a mutation's run proportional to what it can
+ * possibly break — and the baseline is checked with the same filter, so a
+ * mutation cannot pass by being run against a suite that was already red.
+ */
+function filterFor(mutation) {
+  return mutation.filter ?? null;
 }
 
 function parseReport(stdout) {
@@ -480,6 +653,42 @@ function parseReport(stdout) {
   return { failed, passed, total: failed.length + passed.length };
 }
 
+/**
+ * Where an in-flight mutation is recorded so a hard kill is recoverable.
+ *
+ * `finally` restores the file on any normal exit, and a signal handler covers
+ * Ctrl-C — but neither survives SIGKILL, and a timed-out run once left a
+ * mutation in the working tree. The only symptom was the *next* run reporting
+ * a baseline failure in a file nobody had touched. This file turns that into
+ * a message that says what happened and fixes it.
+ */
+const JOURNAL = resolve(ROOT, '.red-proof-inflight.json');
+
+function restoreFromJournal() {
+  if (!existsSync(JOURNAL)) return false;
+  const entry = JSON.parse(readFileSync(JOURNAL, 'utf8'));
+  writeFileSync(resolve(ROOT, entry.file), entry.original);
+  rmSync(JOURNAL, { force: true });
+  console.log(`Restored ${entry.file}, left mutated by an interrupted run (${entry.id}).\n`);
+  return true;
+}
+
+let inFlight = null;
+
+function restoreInFlight() {
+  if (!inFlight) return;
+  writeFileSync(resolve(ROOT, inFlight.file), inFlight.original);
+  rmSync(JOURNAL, { force: true });
+  inFlight = null;
+}
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    restoreInFlight();
+    process.exit(130);
+  });
+}
+
 function withMutation(mutation, fn) {
   const path = resolve(ROOT, mutation.file);
   const original = readFileSync(path, 'utf8');
@@ -489,16 +698,25 @@ function withMutation(mutation, fn) {
       `[${mutation.id}] the target text appears ${occurrences} times in ${mutation.file}; it must appear exactly once.`,
     );
   }
+
+  inFlight = { id: mutation.id, file: mutation.file, original };
+  writeFileSync(JOURNAL, JSON.stringify(inFlight));
   writeFileSync(path, original.replace(mutation.find, mutation.replace));
+
   try {
     return fn();
   } finally {
-    writeFileSync(path, original);
+    restoreInFlight();
   }
 }
 
 async function main() {
   const args = process.argv.slice(2);
+
+  // Before anything else: a previous run may have been killed mid-mutation.
+  restoreFromJournal();
+
+  if (args.includes('--restore')) return;
 
   if (args.includes('--list')) {
     for (const m of MUTATIONS) console.log(`${m.id.padEnd(32)} ${m.guarantee}`);
@@ -520,22 +738,25 @@ async function main() {
   }
 
   // A mutation proves nothing if the suite was not green to begin with.
-  const workspaces = [...new Set(selected.map((m) => m.workspace))];
-  for (const workspace of workspaces) {
-    const baseline = runSuite(workspace);
+  const baselines = new Map();
+  for (const mutation of selected) {
+    const key = `${mutation.workspace}::${filterFor(mutation) ?? ''}`;
+    if (baselines.has(key)) continue;
+    const baseline = runSuite(mutation.workspace, filterFor(mutation));
     if (baseline.failed.length > 0) {
-      console.error(`${workspace} is not green before mutating:`);
+      console.error(`${key} is not green before mutating:`);
       for (const name of baseline.failed) console.error(`  - ${name}`);
       process.exit(1);
     }
-    console.log(`baseline ${workspace}: ${baseline.total} tests green`);
+    baselines.set(key, baseline);
+    console.log(`baseline ${key}: ${baseline.total} tests green`);
   }
   console.log('');
 
   const problems = [];
 
   for (const mutation of selected) {
-    const result = withMutation(mutation, () => runSuite(mutation.workspace));
+    const result = withMutation(mutation, () => runSuite(mutation.workspace, filterFor(mutation)));
 
     const unmatched = mutation.expectFail.filter(
       (needle) => !result.failed.some((name) => name.includes(needle)),

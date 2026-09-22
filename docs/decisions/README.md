@@ -24,3 +24,5 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0014](0014-rules-tests-own-project.md) | Rules tests run against their own project id | S2 |
 | [0015](0015-bone-rule-direction.md) | Which way the bone rules point — **please confirm** | S3 |
 | [0016](0016-esm-output-needs-extensions.md) | The ESM build rewrites its own import specifiers | S3 |
+| [0017](0017-converter-code-split.md) | Where the pipeline's code lives | S3.5 |
+| [0018](0018-red-proof-hardening.md) | red-proof survives being killed, and runs only what it must | S3.5 |

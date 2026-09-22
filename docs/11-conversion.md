@@ -76,8 +76,8 @@ Normalisation, in order:
 
 1. Open or import the source into an empty scene.
 2. Set the scene to metres, scale length 1.0.
-3. `bpy.ops.file.pack_all()` — every referenced image becomes packed data. This
-   is what makes §11.6 work.
+3. Pack every image that can be packed, collecting the ones that cannot — that
+   collection is how a missing texture gets named (§11.6).
 4. Export GLB with `export_yup=True` and `export_animation_mode='ACTIONS'`, so
    that every Blender action becomes a separate named clip.
 
@@ -152,19 +152,36 @@ always does. When the file is opened somewhere else, those references break
 silently: the export succeeds, the model arrives white, and nothing in the
 pipeline has complained.
 
-Three things prevent that:
+Three things prevent that. Measured, and not in the order one would guess:
 
-1. **`bpy.ops.file.pack_all()` before every export.** Verified: a generated
-   64×64 image survives into the canonical GLB as a 424-byte embedded PNG.
-2. **A `.zip` is unpacked to a temp directory and the model is opened from
-   inside it**, so relative texture paths resolve the way they did on the
-   artist's machine.
-3. **Two validation rules**, added to `04` §4.4:
+1. **The archive is what makes the path resolve.** A `.zip` is unpacked to a
+   temp directory and the model is opened from inside it, so its relative
+   texture paths point at files that are actually there — the way they did on
+   the artist's machine. A bare `.blend` uploaded on its own cannot work: the
+   texture it names was never sent.
+
+2. **A resolvable texture is embedded by the glTF exporter itself**, by reading
+   the file. Packing before export is *not* what saves it — that was measured
+   by removing the packing step and watching the texture survive anyway.
+
+3. **Packing is how the unresolvable ones get named.** Images are packed one at
+   a time and the failures collected: `bpy.ops.file.pack_all()` raises on the
+   first bad path and would abort the whole conversion over one texture, where
+   packing individually still produces the canonical GLB. The operator gets a
+   model that is white where a texture is missing, plus the name of the file to
+   supply — which beats "conversion failed" by a distance.
+
+   This is the single source of truth for which textures are missing. An
+   earlier version also checked the paths for existence before packing; the two
+   agreed so exactly that neither could be shown to matter on its own, which is
+   a sign that one of them was not doing anything.
+
+And **two validation rules**, added to `04` §4.4:
 
 | Code | Severity | Check |
 |---|---|---|
 | `TEXTURES_MISSING` | error | An image reference could not be resolved. The message names the missing file |
-| `TEXTURES_NONE` | warn | No material references any image at all — often means packing did not work |
+| `TEXTURES_NONE` | warn | No material references any image at all — often means the textures never arrived |
 
 `TEXTURES_NONE` is a warning rather than an error because an untextured model is
 legitimate; it is flagged because in practice it usually is not intentional.
@@ -261,8 +278,9 @@ Measured against **Blender 5.2.2 LTS**, `hash d13f752e3b9c`, on 2026-09-21, by
 running each export and reading the result back. This table is authoritative for
 both the worker and `tools/blend2glb`; re-run the check when Blender changes.
 
-Before any export: `bpy.ops.file.pack_all()`. Without it, external textures are
-dropped silently and the model arrives white (§11.6).
+Before any export, images are packed one at a time and the failures collected.
+That is how a missing texture gets named; embedding a *resolvable* one is the
+exporter's own doing (§11.6).
 
 ### Canonical GLB — `bpy.ops.export_scene.gltf`
 

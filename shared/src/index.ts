@@ -4,6 +4,8 @@ export * from './capabilities';
 export * from './domain';
 export * from './emulators';
 export * from './factories';
+export * from './glb-inspection';
 export * from './ids';
 export * from './output-formats';
 export * from './validation';
+export * from './validation-rules';

@@ -11,6 +11,8 @@ import type {
 } from '@holo/shared';
 
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
+import { ExtractClips } from '../components/ExtractClips';
+import { describeCallableError, regenerateOutputs } from '../lib/callables';
 import { useConversionJobs, useEntity, useRigs } from '../lib/entities';
 import { OUTPUT_FORMATS } from '../lib/config';
 import { replaceSource } from '../lib/upload';
@@ -86,6 +88,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [replacing, setReplacing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [regenerating, setRegenerating] = useState(false);
 
   if (entity === undefined) return <main className="page muted">Загрузка…</main>;
   if (entity === null) {
@@ -177,7 +180,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
           </tbody>
         </table>
 
-        <div className="row">
+        <div className="row wrap">
           <button type="button" className="secondary" onClick={() => inputRef.current?.click()}>
             {replacing === null ? 'Заменить файл' : `Загрузка ${Math.round(replacing * 100)}%`}
           </button>
@@ -187,6 +190,26 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             hidden
             onChange={(e) => void onReplace(e.target.files?.[0] ?? null)}
           />
+          {/* 11 §11.4 — widening OUTPUT_FORMATS needs no re-upload. */}
+          <button
+            type="button"
+            className="secondary"
+            disabled={regenerating || !entity.draftFiles.canonical}
+            title={
+              entity.draftFiles.canonical
+                ? 'Пересобрать выходные форматы из канонического GLB'
+                : 'Нужен канонический GLB'
+            }
+            onClick={() => {
+              setRegenerating(true);
+              setError(null);
+              regenerateOutputs({ kind, entityId: entity.id })
+                .catch((caught) => setError(describeCallableError(caught)))
+                .finally(() => setRegenerating(false));
+            }}
+          >
+            {regenerating ? 'Постановка в очередь…' : 'Перегенерировать выходные форматы'}
+          </button>
         </div>
         {error && <p className="error">{error}</p>}
       </section>
@@ -209,6 +232,15 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
           </ul>
         )}
       </section>
+
+      {/* Only a model's canonical GLB carries a clip library; an animation's
+          holds the one clip it is (11 §11.7, §11.8). */}
+      {isModel && (
+        <ExtractClips
+          modelId={entity.id}
+          clipNames={(entity as ModelDoc).metadata?.clipNames ?? []}
+        />
+      )}
 
       <section>
         <h3>Метаданные</h3>

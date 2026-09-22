@@ -9,9 +9,10 @@ check_prerequisites
 load_env
 sync_functions_env
 
-info "Building shared and functions..."
+info "Building shared, functions and the converter..."
 npm run --prefix "$ROOT" build:shared
 npm run --prefix "$ROOT" build:functions
+npm run --prefix "$ROOT" build:converter
 
 if [ ! -f "$ROOT/web/dist/index.html" ]; then
   info "web/dist is empty — building the web UI once so Hosting has something to serve."
@@ -19,14 +20,17 @@ if [ ! -f "$ROOT/web/dist/index.html" ]; then
 fi
 
 VITE_PID=""
+CONVERTER_PID=""
 
-# The emulators export their state when they receive SIGINT. Kill Vite first so
-# it cannot hold the terminal open past that export (08 §8.6).
+# The emulators export their state when they receive SIGINT. Kill the children
+# first so neither can hold the terminal open past that export (08 §8.6).
 cleanup() {
-  if [ -n "$VITE_PID" ] && kill -0 "$VITE_PID" 2>/dev/null; then
-    kill "$VITE_PID" 2>/dev/null || true
-    wait "$VITE_PID" 2>/dev/null || true
-  fi
+  for pid in "$VITE_PID" "$CONVERTER_PID"; do
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
 }
 trap cleanup EXIT INT TERM
 
@@ -34,12 +38,19 @@ info "Starting the Vite dev server on 0.0.0.0:5173..."
 npm run --prefix "$ROOT" dev --workspace @holo/web &
 VITE_PID=$!
 
+# The converter waits for Firestore, so it can start alongside the emulators
+# rather than after them: an unreachable queue is a retry, not a crash (11).
+info "Starting the converter worker..."
+npm run --prefix "$ROOT" start --workspace @holo/converter &
+CONVERTER_PID=$!
+
 echo ""
 green "PUBLIC_BASE_URL = $PUBLIC_BASE_URL"
 green "Operator UI (hot reload): http://localhost:5173"
 green "Same origin as the phone:  $PUBLIC_BASE_URL"
 green "Phone health check:        $PUBLIC_BASE_URL/api/v1/health"
 green "Emulator UI:               http://localhost:4000"
+green "Output formats:            ${OUTPUT_FORMATS:-glb}"
 echo ""
 
 # shellcheck disable=SC2046

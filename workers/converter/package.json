@@ -1,0 +1,27 @@
+{
+  "name": "@holo/converter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Normalises any uploaded format to a canonical GLB and produces the output formats (11).",
+  "main": "lib/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node lib/index.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "^4.5.0",
+    "@holo/shared": "*",
+    "fflate": "^0.8.2",
+    "firebase-admin": "^13.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.9",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11"
+  }
+}

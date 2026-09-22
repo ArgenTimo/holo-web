@@ -19,40 +19,15 @@ import {
   type Document,
 } from '@gltf-transform/core';
 
-import type { AnimationMetadata, ModelMetadata } from '@holo/shared';
+import type {
+  AnimationMetadata,
+  GlbClip,
+  GlbInspection,
+  GlbInspectionResult,
+  ModelMetadata,
+} from '@holo/shared';
 
-export interface GlbClip {
-  name: string;
-  durationS: number;
-}
-
-export interface GlbInspection {
-  triangleCount: number;
-  /** Skin joints if there is a skin; otherwise the nodes the clips target. */
-  boneNames: string[];
-  clips: GlbClip[];
-  /** Bounding-box height of the whole scene, in metres. */
-  heightM: number;
-  /** Largest edge of any texture, or `null` when there are none. */
-  textureMaxSize: number | null;
-  hasSkin: boolean;
-  textureCount: number;
-  /**
-   * Textures that point at a file instead of carrying bytes.
-   *
-   * In a canonical GLB this list must be empty: the converter packs every
-   * image before exporting (11 §11.6). A non-empty list is `TEXTURES_MISSING`
-   * and the reason a model arrives white.
-   */
-  missingTextures: string[];
-}
-
-export type GlbInspectionResult =
-  | { ok: true; inspection: GlbInspection }
-  /** The file points at texture files that are not in it (04 §4.4 `TEXTURES_MISSING`). */
-  | { ok: false; reason: 'textures-missing'; missingTextures: string[]; error: string }
-  /** The file is not a readable glTF binary (04 §4.4 `GLB_PARSE_FAILED`). */
-  | { ok: false; reason: 'parse-failed'; error: string };
+export type { GlbClip, GlbInspection, GlbInspectionResult };
 
 function countTriangles(doc: Document): number {
   let triangles = 0;

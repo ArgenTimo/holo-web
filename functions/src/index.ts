@@ -9,6 +9,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 
 import { createApi } from './api/app';
+import { extractClips, regenerateOutputs } from './callable/conversion';
 import { FirestoreCatalogVersion } from './lib/catalog-version';
 import { onDraftObjectFinalized } from './triggers/on-draft-object-finalized';
 
@@ -18,6 +19,10 @@ const db = getFirestore();
 
 /** Hashes an upload, records it on the draft, and queues its conversion. */
 export const onDraftUpload = onDraftObjectFinalized;
+
+// Clients never write conversionJobs directly (07 §7.1): a job names the file
+// the worker will run Blender on.
+export { extractClips, regenerateOutputs };
 
 export const api = onRequest(
   {

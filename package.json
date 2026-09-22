@@ -11,13 +11,14 @@
     "shared",
     "functions",
     "web",
+    "workers/converter",
     "tools/seed"
   ],
   "scripts": {
     "build:shared": "npm run build --workspace @holo/shared",
     "build:functions": "npm run build --workspace @holo/functions",
     "build:web": "npm run build --workspace @holo/web",
-    "build": "npm run build:shared && npm run build:functions && npm run build:web",
+    "build": "npm run build:shared && npm run build:functions && npm run build:converter && npm run build:web",
     "dev": "bash scripts/dev.sh",
     "emulators": "bash scripts/emulators.sh",
     "seed": "npm run seed --workspace @holo/seed",
@@ -25,8 +26,10 @@
     "lan-ip": "node scripts/lan-ip.mjs",
     "reset": "bash scripts/reset.sh",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run build:shared && npm run build:functions && npm run test --workspaces --if-present",
-    "red-proof": "node scripts/red-proof.mjs"
+    "test": "npm run build:shared && npm run build:functions && npm run build:converter && npm run test --workspaces --if-present",
+    "red-proof": "node scripts/red-proof.mjs",
+    "build:converter": "npm run build --workspace @holo/converter",
+    "converter": "npm run build:converter && npm run start --workspace @holo/converter"
   },
   "devDependencies": {
     "typescript": "^5.9.3"
