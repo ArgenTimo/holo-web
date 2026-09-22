@@ -1,22 +1,43 @@
 import { useState } from 'react';
 
 import {
+  describePublishChange,
   publishBlockers,
+  shortHash,
   type AnimationDoc,
   type EntityKind,
+  type FileChange,
   type ModelDoc,
   type RuntimeFormat,
 } from '@holo/shared';
 
-import { describeCallableError, publish, unpublish } from '../lib/callables';
+import { ConfirmDialog } from './ConfirmDialog';
+import { publish, unpublish } from '../lib/callables';
+import { describeCallableError } from '../lib/errors';
 import { OUTPUT_FORMATS } from '../lib/config';
+import { useToast } from '../lib/toast';
+
+const CHANGE_LABEL: Record<FileChange, string> = {
+  added: 'добавится',
+  replaced: 'заменится',
+  removed: 'уберётся',
+  unchanged: 'без изменений',
+};
+
+const ROLE_LABEL: Record<string, string> = {
+  canonical: 'канонический GLB',
+  thumbnail: 'превью',
+  glb: 'выход · glb',
+  usdz: 'выход · usdz',
+};
 
 /**
  * 06 §6.3 — the publish flow.
  *
- * The button is disabled with every unmet requirement listed, not just the
- * first: the same list the server computes, from the same function, so the
- * operator is never told one thing and refused for another.
+ * The button is disabled with every unmet requirement listed, and the
+ * confirmation shows what will actually change: the version, and which files
+ * move, by hash. The hashes are the one thing an operator cannot check by
+ * looking at the model.
  */
 export function PublishPanel({
   kind,
@@ -25,10 +46,9 @@ export function PublishPanel({
   kind: EntityKind;
   entity: ModelDoc | AnimationDoc;
 }) {
+  const toast = useToast();
   const [confirming, setConfirming] = useState<'publish' | 'unpublish' | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<string | null>(null);
 
   const blockers = publishBlockers({
     kind,
@@ -42,111 +62,128 @@ export function PublishPanel({
     entityId: entity.id,
   });
 
-  const nextVersion = entity.version === 0 ? 1 : entity.version;
+  const diff = describePublishChange(entity.version, entity.draftFiles, entity.publishedFiles);
+  const moving = diff.entries.filter((entry) => entry.change !== 'unchanged');
 
   async function run(action: 'publish' | 'unpublish') {
     setBusy(true);
-    setError(null);
-    setResult(null);
     try {
       if (action === 'publish') {
         const response = await publish({ kind, entityId: entity.id });
-        setResult(
-          `Опубликовано: версия ${response.data.version}, версия каталога ${response.data.catalogVersion}. ` +
-            'На телефоне появится после следующей синхронизации.',
+        toast.success(
+          response.data.contentChanged
+            ? `Опубликовано: версия ${response.data.version}, каталог v${response.data.catalogVersion}. На телефоне — после следующей синхронизации.`
+            : `Опубликовано без новой версии — содержимое не изменилось. Каталог v${response.data.catalogVersion}.`,
         );
       } else {
         const response = await unpublish({ kind, entityId: entity.id });
-        setResult(
-          `Снято с публикации. Версия каталога ${response.data.catalogVersion}. ` +
-            'Телефоны спрячут запись при следующей синхронизации; уже скачанные файлы продолжат работать.',
+        toast.success(
+          `Снято с публикации, каталог v${response.data.catalogVersion}. Уже скачанные файлы продолжат работать.`,
         );
       }
       setConfirming(null);
     } catch (caught) {
-      setError(describeCallableError(caught));
+      toast.error(describeCallableError(caught));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section>
+    <section id="publish">
       <h3>Публикация</h3>
 
-      {blockers.length > 0 && (
-        <ul className="issues">
-          {blockers.map((blocker, index) => (
-            <li key={index} className="issue issue-error">
-              {blocker.code && <code>{blocker.code}</code>} {blocker.message}
-            </li>
-          ))}
-        </ul>
+      {blockers.length > 0 ? (
+        <>
+          <p className="muted small">Чтобы опубликовать, нужно закрыть {blockers.length}:</p>
+          <ul className="issues">
+            {blockers.map((blocker, index) => (
+              <li key={index} className="issue issue-error">
+                {blocker.code && <code>{blocker.code}</code>} {blocker.message}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="muted small">
+          {entity.status === 'published'
+            ? moving.length === 0
+              ? 'Опубликовано, черновик совпадает с опубликованным.'
+              : `В черновике изменилось файлов: ${moving.length}.`
+            : 'Все требования выполнены.'}
+        </p>
       )}
 
-      {confirming === 'publish' && (
-        <div className="panel">
-          <p>
-            Версия {entity.version} → {nextVersion} · файлов:{' '}
-            {Object.keys(entity.draftFiles.outputs).length + (entity.draftFiles.thumbnail ? 1 : 0)}
-          </p>
-          <p className="muted small">
-            Новая версия увеличится только если изменилось содержимое файлов. На телефоне появится
-            после следующей синхронизации.
-          </p>
-          <div className="row">
-            <button type="button" onClick={() => void run('publish')} disabled={busy}>
-              {busy ? 'Публикую…' : 'Подтвердить публикацию'}
-            </button>
-            <button type="button" className="secondary" onClick={() => setConfirming(null)}>
-              Отмена
-            </button>
-          </div>
-        </div>
-      )}
+      <div className="row wrap">
+        <button
+          type="button"
+          onClick={() => setConfirming('publish')}
+          disabled={blockers.length > 0}
+          title={blockers.length > 0 ? blockers.map((b) => b.message).join('\n') : undefined}
+        >
+          {entity.status === 'published' ? 'Опубликовать снова' : 'Опубликовать'}
+        </button>
 
-      {confirming === 'unpublish' && (
-        <div className="panel">
-          <p>Телефоны спрячут запись при следующей синхронизации.</p>
-          <p className="muted small">
-            Опубликованные файлы не удаляются — телефон, который качает прямо сейчас, не сломается.
-          </p>
-          <div className="row">
-            <button type="button" onClick={() => void run('unpublish')} disabled={busy}>
-              {busy ? 'Снимаю…' : 'Подтвердить снятие'}
-            </button>
-            <button type="button" className="secondary" onClick={() => setConfirming(null)}>
-              Отмена
-            </button>
-          </div>
-        </div>
-      )}
-
-      {confirming === null && (
-        <div className="row wrap">
-          <button
-            type="button"
-            onClick={() => setConfirming('publish')}
-            disabled={blockers.length > 0}
-            title={
-              blockers.length > 0
-                ? blockers.map((b) => b.message).join('\n')
-                : 'Опубликовать текущий черновик'
-            }
-          >
-            {entity.status === 'published' ? 'Опубликовать снова' : 'Опубликовать'}
+        {entity.status === 'published' && (
+          <button type="button" className="secondary" onClick={() => setConfirming('unpublish')}>
+            Снять с публикации
           </button>
+        )}
+      </div>
 
-          {entity.status === 'published' && (
-            <button type="button" className="secondary" onClick={() => setConfirming('unpublish')}>
-              Снять с публикации
-            </button>
+      <ConfirmDialog
+        open={confirming === 'publish'}
+        title="Опубликовать"
+        confirmLabel="Опубликовать"
+        busy={busy}
+        onConfirm={() => void run('publish')}
+        onCancel={() => setConfirming(null)}
+      >
+        <p className="version-move">
+          версия <b>{diff.fromVersion || '—'}</b> → <b>{diff.toVersion}</b>
+          {!diff.contentChanged && (
+            <span className="muted small"> · содержимое не изменилось, версия та же</span>
           )}
-        </div>
-      )}
+        </p>
 
-      {error && <p className="error">{error}</p>}
-      {result && <p className="muted">{result}</p>}
+        <table className="files diff">
+          <tbody>
+            {diff.entries.map((entry) => (
+              <tr key={entry.role} className={entry.change === 'unchanged' ? 'row-muted' : undefined}>
+                <td>{ROLE_LABEL[entry.role] ?? entry.role}</td>
+                <td className={`change change-${entry.change}`}>{CHANGE_LABEL[entry.change]}</td>
+                <td>
+                  {entry.change === 'replaced' ? (
+                    <code className="hash">
+                      {shortHash(entry.fromHash)} → {shortHash(entry.toHash)}
+                    </code>
+                  ) : (
+                    <code className="hash">{shortHash(entry.toHash ?? entry.fromHash)}</code>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <p className="muted small">На телефоне появится после следующей синхронизации.</p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={confirming === 'unpublish'}
+        title="Снять с публикации"
+        confirmLabel="Снять"
+        tone="danger"
+        busy={busy}
+        onConfirm={() => void run('unpublish')}
+        onCancel={() => setConfirming(null)}
+      >
+        <p>Телефоны спрячут запись при следующей синхронизации.</p>
+        <p className="muted small">
+          Опубликованные файлы не удаляются — телефон, который качает прямо сейчас, не сломается,
+          и уже скачанное продолжит работать.
+        </p>
+      </ConfirmDialog>
     </section>
   );
 }

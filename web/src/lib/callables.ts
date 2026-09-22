@@ -41,11 +41,6 @@ export const regenerateOutputs = httpsCallable<
   RegenerateResult
 >(functions, 'regenerateOutputs');
 
-/** Callable errors arrive with a code and a message the server chose. */
-export function describeCallableError(error: unknown): string {
-  const message = (error as { message?: string }).message;
-  return message && message !== 'INTERNAL' ? message : 'Не удалось выполнить операцию.';
-}
 
 export interface PublishResult {
   version: number;

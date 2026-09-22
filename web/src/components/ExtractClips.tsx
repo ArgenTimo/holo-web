@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom';
 
 import { commandFromClipName, isValidCommand } from '@holo/shared';
 
-import { describeCallableError, extractClips } from '../lib/callables';
+import { extractClips } from '../lib/callables';
+import { describeCallableError } from '../lib/errors';
+import { useToast } from '../lib/toast';
 
 /**
  * «Извлечь клипы как анимации» (06 §6.3a, 11 §11.7).
@@ -13,6 +15,7 @@ import { describeCallableError, extractClips } from '../lib/callables';
  */
 export function ExtractClips({ modelId, clipNames }: { modelId: string; clipNames: string[] }) {
   const navigate = useNavigate();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [commands, setCommands] = useState<Record<string, string>>(() =>
@@ -44,8 +47,12 @@ export function ExtractClips({ modelId, clipNames }: { modelId: string; clipName
       });
       setDone(result.data.created.length);
       setSelected(new Set());
+      toast.success(
+        `Создано анимаций: ${result.data.created.length}. Конвертация клипов идёт в фоне.`,
+      );
     } catch (caught) {
       setError(describeCallableError(caught));
+      toast.error(describeCallableError(caught));
     } finally {
       setBusy(false);
     }

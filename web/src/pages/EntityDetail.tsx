@@ -12,20 +12,20 @@ import type {
 } from '@holo/shared';
 
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { EntityProperties } from '../components/EntityProperties';
 import { ExtractClips } from '../components/ExtractClips';
 import { NextStepBanner } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
 import { OUTPUT_FORMATS } from '../lib/config';
-import {
-  deleteEntity,
-  describeCallableError,
-  regenerateOutputs,
-} from '../lib/callables';
+import { deleteEntity, regenerateOutputs,  } from '../lib/callables';
+import { describeCallableError } from '../lib/errors';
 import { useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
 import { useStorageUrl } from '../lib/storage-urls';
 import { nextStepFor } from '../lib/next-step';
 import { uploadThumbnail } from '../lib/thumbnail';
+import { useToast } from '../lib/toast';
 import { replaceSource } from '../lib/upload';
 import { Viewer } from '../viewer/Viewer';
 
@@ -171,13 +171,30 @@ function MetadataSection({
         </dd>
         <dt>Клипов</dt>
         <dd>
-          {kind === 'models'
-            ? model.clipNames.length > 0
-              ? model.clipNames.join(', ')
-              : 'нет'
-            : (animation?.clips ?? [])
-                .map((clip) => `${clip.name} (${clip.durationS.toFixed(2)} с)`)
-                .join(', ') || 'нет'}
+          {kind === 'models' ? (
+            model.clipNames.length > 0 ? (
+              <ul className="clip-list">
+                {model.clipNames.map((name) => (
+                  <li key={name}>
+                    <code>{name}</code>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              'нет'
+            )
+          ) : (animation?.clips ?? []).length > 0 ? (
+            <ul className="clip-list">
+              {(animation?.clips ?? []).map((clip) => (
+                <li key={clip.name}>
+                  <code>{clip.name}</code>{' '}
+                  <span className="muted small mono">{clip.durationS.toFixed(2)} с</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            'нет'
+          )}
         </dd>
       </dl>
     </section>
@@ -188,13 +205,14 @@ function MetadataSection({
 export function EntityDetail({ kind }: { kind: EntityKind }) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const toast = useToast();
   const entity = useEntity<ModelDoc | AnimationDoc>(kind, id);
   const jobs = useConversionJobs(id);
   const rigs: RigDoc[] = useRigs() ?? [];
   const inputRef = useRef<HTMLInputElement>(null);
   const [replacing, setReplacing] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const canonicalUrl = useStorageUrl(entity?.draftFiles?.canonical?.path);
 
@@ -224,24 +242,24 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
 
   async function onReplace(file: File | null) {
     if (!file || !id) return;
-    setError(null);
     setReplacing(0);
     try {
       await replaceSource(kind, id, file, setReplacing);
+      toast.success('Файл заменён — конвертация запущена.');
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      toast.error(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setReplacing(null);
     }
   }
 
-  async function runAction(label: string, action: () => Promise<unknown>) {
+  async function runAction(label: string, action: () => Promise<unknown>, done?: string) {
     setWorking(label);
-    setError(null);
     try {
       await action();
+      if (done) toast.success(done);
     } catch (caught) {
-      setError(describeCallableError(caught));
+      toast.error(describeCallableError(caught));
     } finally {
       setWorking(null);
     }
@@ -290,22 +308,25 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
           </div>
         )}
 
-        <Viewer
-          modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
-          {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
-          placeholder={
-            entity.draftFiles.source
-              ? 'Ждём конвертацию — превью строится по каноническому GLB'
-              : 'Файл не загружен'
-          }
-          {...(isModel && entity.currentUploadId
-            ? {
-                onThumbnail: async (blob: Blob) => {
-                  await uploadThumbnail(kind, entity.id, entity.currentUploadId as string, blob);
-                },
-              }
-            : {})}
-        />
+        <ErrorBoundary label="Просмотр">
+          <Viewer
+            modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
+            {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
+            placeholder={
+              entity.draftFiles.source
+                ? 'Ждём конвертацию — превью строится по каноническому GLB'
+                : 'Файл не загружен'
+            }
+            {...(isModel && entity.currentUploadId
+              ? {
+                  onThumbnail: async (blob: Blob) => {
+                    await uploadThumbnail(kind, entity.id, entity.currentUploadId as string, blob);
+                    toast.success('Превью снято.');
+                  },
+                }
+              : {})}
+          />
+        </ErrorBoundary>
       </section>
 
       <EntityProperties kind={kind} entity={entity} rigs={rigs} />
@@ -403,8 +424,10 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             disabled={working !== null || !entity.draftFiles.source}
             title="Прогнать исходник через Blender заново — например, после изменения конвертера"
             onClick={() =>
-              void runAction('reconvert', () =>
-                regenerateOutputs({ kind, entityId: entity.id, reconvert: true }),
+              void runAction(
+                'reconvert',
+                () => regenerateOutputs({ kind, entityId: entity.id, reconvert: true }),
+                'Переконвертация поставлена в очередь.',
               )
             }
           >
@@ -417,13 +440,16 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             disabled={working !== null || !entity.draftFiles.canonical}
             title="Пересобрать выходные форматы из канонического GLB"
             onClick={() =>
-              void runAction('regen', () => regenerateOutputs({ kind, entityId: entity.id }))
+              void runAction(
+                'regen',
+                () => regenerateOutputs({ kind, entityId: entity.id }),
+                'Пересборка форматов поставлена в очередь.',
+              )
             }
           >
             {working === 'regen' ? 'Ставлю в очередь…' : 'Пересобрать форматы'}
           </button>
         </div>
-        {error && <p className="error">{error}</p>}
       </section>
 
       {isModel && (
@@ -446,15 +472,32 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             type="button"
             className="secondary danger-button"
             disabled={working !== null}
-            onClick={() =>
+            onClick={() => setConfirmingDelete(true)}
+          >
+            Удалить «{entity.name}»
+          </button>
+
+          <ConfirmDialog
+            open={confirmingDelete}
+            title={`Удалить «${entity.name}»`}
+            confirmLabel="Удалить"
+            tone="danger"
+            busy={working === 'delete'}
+            onConfirm={() =>
               void runAction('delete', async () => {
                 await deleteEntity({ kind, entityId: entity.id });
+                setConfirmingDelete(false);
                 navigate('/');
-              })
+              }, 'Запись удалена.')
             }
+            onCancel={() => setConfirmingDelete(false)}
           >
-            {working === 'delete' ? 'Удаляю…' : `Удалить «${entity.name}»`}
-          </button>
+            <p>Запись будет удалена без возможности вернуть.</p>
+            <p className="muted small">
+              Загруженный файл останется в хранилище эмулятора — удаление записи по ошибке не
+              должно стоить исходника.
+            </p>
+          </ConfirmDialog>
         </section>
       )}
     </main>

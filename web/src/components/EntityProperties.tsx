@@ -10,7 +10,9 @@ import {
   type RigDoc,
 } from '@holo/shared';
 
-import { describeCallableError, saveEntity } from '../lib/callables';
+import { saveEntity } from '../lib/callables';
+import { describeCallableError } from '../lib/errors';
+import { useToast } from '../lib/toast';
 import { useAnimations } from '../lib/entities';
 
 const CATEGORY_LABELS: Record<AnimationCategory, string> = {
@@ -41,6 +43,7 @@ export function EntityProperties({
   const model = entity as ModelDoc;
   const animation = entity as AnimationDoc;
   const animations = useAnimations() ?? [];
+  const toast = useToast();
 
   const [name, setName] = useState(entity.name);
   const [rigId, setRigId] = useState(entity.rigId ?? '');
@@ -107,6 +110,7 @@ export function EntityProperties({
       setTimeout(() => setSaved(false), 2000);
     } catch (caught) {
       setError(describeCallableError(caught));
+      toast.error(describeCallableError(caught));
     } finally {
       setBusy(false);
     }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
+import { useShortcuts, type Shortcut } from '../lib/shortcuts';
 import { describeBinding, reportClipBinding } from './clip-binding';
 import { REFERENCE_HEIGHT_M, createViewerScene, disposeSubtree, type ViewerScene } from './scene';
 
@@ -11,19 +12,19 @@ export interface ViewerProps {
   /** An animation GLB whose clips are applied to the model, if any. */
   animationUrl?: string | null;
   onThumbnail?(blob: Blob): void | Promise<void>;
-  /** Shown instead of the canvas when there is nothing to render yet. */
   placeholder?: string;
 }
 
 interface LoadedClip {
   clip: THREE.AnimationClip;
-  /** Where it came from: the model's own GLB, or the animation's. */
   source: 'model' | 'animation';
 }
 
 const THUMBNAIL_PX = 1024;
+const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
 
 export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: ViewerProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<ViewerScene | null>(null);
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
@@ -40,7 +41,9 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showReference, setShowReference] = useState(true);
-  const [loading, setLoading] = useState(false);
+  const [wireframe, setWireframe] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [capturing, setCapturing] = useState(false);
 
   // --- scene lifetime -----------------------------------------------------
   useEffect(() => {
@@ -50,8 +53,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
 
     const parent = canvasRef.current.parentElement;
     const resize = () => {
-      if (!parent) return;
-      viewer.resize(parent.clientWidth, parent.clientHeight);
+      if (parent) viewer.resize(parent.clientWidth, parent.clientHeight);
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -61,8 +63,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
     let frame = 0;
     const tick = () => {
       frame = requestAnimationFrame(tick);
-      const delta = clock.getDelta();
-      mixerRef.current?.update(delta);
+      mixerRef.current?.update(clock.getDelta());
       if (actionRef.current) setTime(actionRef.current.time);
       viewer.controls.update();
       viewer.renderer.render(viewer.scene, viewer.camera);
@@ -82,18 +83,39 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
     if (sceneRef.current) sceneRef.current.reference.visible = showReference;
   }, [showReference]);
 
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      const material = mesh.material as THREE.MeshStandardMaterial | undefined;
+      if (!material) return;
+      for (const one of Array.isArray(material) ? material : [material]) {
+        (one as THREE.MeshStandardMaterial).wireframe = wireframe;
+      }
+    });
+  }, [wireframe, clips]);
+
   // --- loading ------------------------------------------------------------
   useEffect(() => {
     const viewer = sceneRef.current;
-    if (!viewer || !modelUrl) return;
+    if (!viewer || !modelUrl) {
+      setClips([]);
+      setSelected(null);
+      return;
+    }
 
     let cancelled = false;
-    setLoading(true);
+    setProgress(0);
     setError(null);
 
     const loader = new GLTFLoader();
+    const onProgress = (event: ProgressEvent) => {
+      if (!cancelled && event.lengthComputable) setProgress(event.loaded / event.total);
+    };
+
     loader
-      .loadAsync(modelUrl)
+      .loadAsync(modelUrl, onProgress)
       .then(async (gltf) => {
         if (cancelled) return;
 
@@ -109,22 +131,21 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
         if (animationUrl) {
           const animationGltf = await loader.loadAsync(animationUrl);
           if (cancelled) return;
-          for (const clip of animationGltf.animations) {
-            loaded.push({ clip, source: 'animation' });
-          }
+          for (const clip of animationGltf.animations) loaded.push({ clip, source: 'animation' });
         }
 
         mixerRef.current = new THREE.AnimationMixer(gltf.scene);
         setClips(loaded);
-        setSelected(loaded[0]?.clip.name ?? null);
-        setLoading(false);
+        // An animation being previewed is what the operator came to see.
+        setSelected(
+          (loaded.find((c) => c.source === 'animation') ?? loaded[0])?.clip.name ?? null,
+        );
+        setProgress(null);
       })
       .catch((caught) => {
         if (cancelled) return;
-        setLoading(false);
-        setError(
-          `Не удалось открыть GLB: ${caught instanceof Error ? caught.message : String(caught)}`,
-        );
+        setProgress(null);
+        setError(caught instanceof Error ? caught.message : String(caught));
       });
 
     return () => {
@@ -160,6 +181,9 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
 
     actionRef.current = action;
     setDuration(entry.clip.duration);
+    // `playing` and `speed` are applied by their own effects; re-running this
+    // on every pause would restart the clip.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clips, selected, loop]);
 
   useEffect(() => {
@@ -177,11 +201,27 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
     setTime(next);
   }, []);
 
+  const resetCamera = useCallback(() => {
+    const viewer = sceneRef.current;
+    if (!viewer) return;
+    viewer.camera.position.set(2.2, 1.5, 2.8);
+    viewer.controls.target.set(0, 0.85, 0);
+    viewer.controls.update();
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void container.requestFullscreen().catch(() => undefined);
+  }, []);
+
   // --- thumbnail (04 §4.8) ------------------------------------------------
   const capture = useCallback(async () => {
     const viewer = sceneRef.current;
     if (!viewer || !onThumbnail) return;
 
+    setCapturing(true);
     const previousBackground = viewer.scene.background;
     const referenceWasVisible = viewer.reference.visible;
     const size = new THREE.Vector2();
@@ -189,8 +229,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
 
     try {
       // Fixed framing and a transparent background, so thumbnails are
-      // comparable between models rather than however the operator left the
-      // camera.
+      // comparable between models rather than however the camera was left.
       viewer.scene.background = null;
       viewer.reference.visible = false;
       viewer.renderer.setSize(THUMBNAIL_PX, THUMBNAIL_PX, false);
@@ -208,27 +247,87 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
       viewer.scene.background = previousBackground;
       viewer.reference.visible = referenceWasVisible;
       viewer.renderer.setSize(size.x, size.y, false);
+      setCapturing(false);
     }
   }, [onThumbnail]);
+
+  const hasClips = clips.length > 0;
+
+  const shortcuts = useMemo<Shortcut[]>(
+    () => [
+      { key: ' ', description: 'играть / пауза', run: () => setPlaying((p) => !p) },
+      { key: 'r', description: 'вернуть камеру', run: resetCamera },
+      { key: 'f', description: 'во весь экран', run: toggleFullscreen },
+      { key: 'w', description: 'каркас', run: () => setWireframe((w) => !w) },
+      { key: 'g', description: 'силуэт 1.7 м', run: () => setShowReference((s) => !s) },
+    ],
+    [resetCamera, toggleFullscreen],
+  );
+
+  useShortcuts(shortcuts, modelUrl !== null);
 
   const clipOptions = useMemo(
     () =>
       clips.map((c) => ({
         name: c.clip.name,
-        label: `${c.clip.name}${c.source === 'animation' ? ' (анимация)' : ''} · ${c.clip.duration.toFixed(2)} с`,
+        label: `${c.clip.name}${c.source === 'animation' ? ' · анимация' : ''} · ${c.clip.duration.toFixed(2)} с`,
       })),
     [clips],
   );
 
   return (
     <div className="viewer">
-      <div className="viewer-canvas">
+      <div className="viewer-canvas" ref={containerRef}>
         <canvas ref={canvasRef} />
-        {!modelUrl && <div className="viewer-placeholder">{placeholder ?? 'Нет файла для просмотра'}</div>}
-        {loading && <div className="viewer-placeholder">Загрузка модели…</div>}
+
+        {!modelUrl && (
+          <div className="viewer-placeholder">{placeholder ?? 'Нет файла для просмотра'}</div>
+        )}
+
+        {progress !== null && (
+          <div className="viewer-placeholder">
+            <div className="viewer-loading">
+              <div className="progress" style={{ width: 180 }}>
+                <div className="progress-bar" style={{ width: `${Math.round(progress * 100)}%` }} />
+              </div>
+              <span className="muted small">Загрузка модели…</span>
+            </div>
+          </div>
+        )}
+
+        {modelUrl && progress === null && !error && (
+          <div className="viewer-overlay">
+            <button type="button" className="ghost" onClick={resetCamera} title="Вернуть камеру (R)">
+              камера
+            </button>
+            <button
+              type="button"
+              className={wireframe ? 'ghost on' : 'ghost'}
+              onClick={() => setWireframe(!wireframe)}
+              title="Каркас (W)"
+            >
+              каркас
+            </button>
+            <button
+              type="button"
+              className={showReference ? 'ghost on' : 'ghost'}
+              onClick={() => setShowReference(!showReference)}
+              title={`Силуэт ${REFERENCE_HEIGHT_M} м (G)`}
+            >
+              {REFERENCE_HEIGHT_M} м
+            </button>
+            <button type="button" className="ghost" onClick={toggleFullscreen} title="Во весь экран (F)">
+              ⛶
+            </button>
+          </div>
+        )}
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          Не удалось открыть GLB: {error}
+        </p>
+      )}
 
       {warning && (
         <p className="warning" role="alert">
@@ -236,19 +335,23 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
         </p>
       )}
 
-      <div className="row wrap viewer-controls">
-        <label className="choice">
-          <input
-            type="checkbox"
-            checked={showReference}
-            onChange={(e) => setShowReference(e.target.checked)}
-          />
-          Рост {REFERENCE_HEIGHT_M} м
-        </label>
+      {hasClips && (
+        <>
+          <div className="row wrap viewer-controls">
+            <button
+              type="button"
+              className="secondary play"
+              onClick={() => setPlaying(!playing)}
+              title="Пробел"
+            >
+              {playing ? '⏸' : '▶'}
+            </button>
 
-        {clipOptions.length > 0 && (
-          <>
-            <select value={selected ?? ''} onChange={(e) => setSelected(e.target.value)}>
+            <select
+              value={selected ?? ''}
+              onChange={(e) => setSelected(e.target.value)}
+              aria-label="Клип"
+            >
               {clipOptions.map((option) => (
                 <option key={option.name} value={option.name}>
                   {option.label}
@@ -256,45 +359,56 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
               ))}
             </select>
 
-            <button type="button" className="secondary" onClick={() => setPlaying(!playing)}>
-              {playing ? 'Пауза' : 'Играть'}
-            </button>
-
             <label className="choice">
               <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
-              Зациклить
+              по кругу
             </label>
 
-            <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
-              {[0.25, 0.5, 1, 1.5, 2].map((value) => (
-                <option key={value} value={value}>
+            <div className="speeds" role="group" aria-label="Скорость">
+              {SPEEDS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={speed === value ? 'ghost on' : 'ghost'}
+                  onClick={() => setSpeed(value)}
+                >
                   {value}×
-                </option>
+                </button>
               ))}
-            </select>
-          </>
-        )}
+            </div>
+          </div>
 
-        {onThumbnail && (
-          <button type="button" className="secondary" onClick={() => void capture()} disabled={!modelUrl}>
-            Снять превью
-          </button>
-        )}
-      </div>
+          {duration > 0 && (
+            <div className="row scrubber">
+              <input
+                type="range"
+                min={0}
+                max={duration}
+                step={Math.max(duration / 200, 0.001)}
+                value={Math.min(time, duration)}
+                onChange={(e) => scrub(Number(e.target.value))}
+                aria-label="Позиция в клипе"
+              />
+              <span className="muted small mono">
+                {time.toFixed(2)} / {duration.toFixed(2)} с
+              </span>
+            </div>
+          )}
+        </>
+      )}
 
-      {duration > 0 && (
+      {onThumbnail && (
         <div className="row">
-          <input
-            type="range"
-            min={0}
-            max={duration}
-            step={Math.max(duration / 200, 0.001)}
-            value={Math.min(time, duration)}
-            onChange={(e) => scrub(Number(e.target.value))}
-            aria-label="Позиция в клипе"
-          />
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => void capture()}
+            disabled={!modelUrl || capturing || progress !== null}
+          >
+            {capturing ? 'Снимаю…' : 'Снять превью'}
+          </button>
           <span className="muted small">
-            {time.toFixed(2)} / {duration.toFixed(2)} с
+            Фиксированный ракурс, прозрачный фон, 1024×1024 — чтобы превью были сравнимы между собой.
           </span>
         </div>
       )}

@@ -40,6 +40,8 @@ const NORMALIZE_PY = 'workers/converter/blender/normalize.py';
 const USDZ_PY = 'workers/converter/blender/export_usdz.py';
 const CLIP_BINDING = 'web/src/viewer/clip-binding.ts';
 const PUBLISH_PLAN = 'shared/src/publish-plan.ts';
+const PUBLISH_DIFF = 'shared/src/publish-diff.ts';
+const WEB_ERRORS = 'web/src/lib/errors.ts';
 const API_FILES = 'functions/src/api/files.ts';
 const CATALOG_SOURCE = 'functions/src/lib/catalog-source.ts';
 const INTAKE_STORE = 'functions/src/lib/intake-store.ts';
@@ -749,6 +751,46 @@ const MUTATIONS = [
     find: '        result["dropped_objects"] = drop_non_runtime_objects()',
     replace: '        result["dropped_objects"] = []',
     expectFail: ['leaves the hidden high-poly and the rig widgets out'],
+  },
+  {
+    id: 'publish-diff-hides-changes',
+    filter: 'publish-diff',
+    guarantee: 'the publish confirmation names the files that change (06 §6.3)',
+    workspace: '@holo/shared',
+    file: PUBLISH_DIFF,
+    find: '    else if (from && to && from.hash !== to.hash) change = \'replaced\';',
+    replace: "    else if (false) change = 'replaced';",
+    expectFail: ['names the file whose hash moved', 'reports a thumbnail recaptured on its own'],
+  },
+  {
+    id: 'publish-diff-mentions-source',
+    filter: 'publish-diff',
+    guarantee: 'the source is never part of what a publish changes (11 §11.3)',
+    workspace: '@holo/shared',
+    file: PUBLISH_DIFF,
+    find: "  if (files.canonical) {",
+    replace: "  if (files.source) roles.set('source', { hash: files.source.contentHash, size: files.source.sizeBytes });\n  if (files.canonical) {",
+    expectFail: ['is never mentioned, however it changed'],
+  },
+  {
+    id: 'error-handler-throws',
+    filter: 'error-messages',
+    guarantee: 'the error handler never throws instead of reporting',
+    workspace: '@holo/web',
+    file: WEB_ERRORS,
+    find: "  const { code, message } =\n    typeof error === 'object' && error !== null\n      ? (error as { code?: string; message?: string })\n      : {};",
+    replace: '  const { code, message } = error as { code?: string; message?: string };',
+    expectFail: ['survives something that is not an error at all'],
+  },
+  {
+    id: 'error-codes-shown-to-operator',
+    filter: 'error-messages',
+    guarantee: 'a bare error code is never shown as the message',
+    workspace: '@holo/web',
+    file: WEB_ERRORS,
+    find: '  if (!looksLikeACode) return bare;',
+    replace: '  return bare;',
+    expectFail: ['turns functions/unauthenticated into something actionable', 'falls back rather than showing a code'],
   },
   {
     id: 'stale-schema',
