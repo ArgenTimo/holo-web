@@ -12,8 +12,8 @@ The first `todo`/`in_progress` task is the next one to take.
 | T4 Format matrix as a test | done | fixture per format, live service, textures/rig/clips/tris |
 | T5 Local stand safety | done | UI on 127.0.0.1; periodic export; OUTPUT_FORMATS mismatch → fail |
 | T6 UI simplification | done | four actions; human-language errors |
-| T7 CI | in_progress | `ci/github-workflow.yml` (never `.github/`) |
-| T8 Docs + MORNING-REPORT | todo | then `.night/DONE` |
+| T7 CI | done | `ci/github-workflow.yml` (never `.github/`) |
+| T8 Docs + MORNING-REPORT | in_progress | then `.night/DONE` |
 
 ## Pre-decided (from the run brief)
 - Models and animations are separate entities; the phone applies one to the other.

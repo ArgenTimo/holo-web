@@ -123,3 +123,9 @@ T0 → done.
 - `npm run build:web` rebuilt `web/dist`, so the stand's Hosting (:5000) now
   serves the new UI.
 - 3 mutations red.
+
+## Iteration 1 (cont.) — T7 CI → done
+
+- `ci/github-workflow.yml`, jobs `gate` and `full`. Gate steps run locally:
+  pass. `full` never executed anywhere [предположение]: Blender system
+  libraries list and emulators:exec timing are untested on a runner.
