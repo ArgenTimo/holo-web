@@ -72,3 +72,20 @@ T0 → done.
   from .blend/.glb/.fbx/.usdz.
 - Cost recorded in 0021: an unparented static accessory is dropped (and listed).
 - Converter suite: 99 passed, 2 skipped. 2 mutations, both red.
+
+## Iteration 1 (cont.) — T4 format matrix → done (`15b9833`)
+
+- **Correction to T0:** the stand's converter *was* running (pid 603530,
+  `node lib/index.js`, started 19:48). My T0 `pgrep -af converter` did not
+  match its command line. It had loaded pre-T1 code; the Python scripts it
+  runs are read from disk per job, the TypeScript is not.
+- First matrix run: the stale worker took the zip(fbx) job and ran it without
+  `search_root` → texture lost. Found by the matrix, not assumed.
+- **22:40 — stopped that worker with SIGTERM** (graceful: it finishes the
+  current job; it was idle). Not restarted. Emulators untouched. Owner must
+  restart `npm run dev` (or `npm run converter`) to get tonight's code.
+- Added `lastWorkerId` on jobs; the matrix fails if another worker did its work.
+- USDZ fixture needed `export_animation=True` (default False) — with it the
+  input keeps one clip (Sit_Down), as §11.8 says.
+- Matrix: 53 checks green, ~45 s. 4 mutations red.
+- `OUTPUT_FORMATS` on the running stand is `glb,usdz` (jobs asked for both).

@@ -9,8 +9,8 @@ The first `todo`/`in_progress` task is the next one to take.
 | T1 Status honesty | done | conversion failure → validation.error; intake rejects .obj / bare .gltf; audit every "pending" |
 | T2 FBX defects | done | drop `*_end`/leaf empties; clip names last `\|` segment; textures from .zip, TEXTURES_NONE |
 | T3 Hidden geometry for all sources | done | strip hidden in canonical-GLB normalisation |
-| T4 Format matrix as a test | in_progress | fixture per format, live service, textures/rig/clips/tris |
-| T5 Local stand safety | todo | UI on 127.0.0.1; periodic export; OUTPUT_FORMATS mismatch → fail |
+| T4 Format matrix as a test | done | fixture per format, live service, textures/rig/clips/tris |
+| T5 Local stand safety | in_progress | UI on 127.0.0.1; periodic export; OUTPUT_FORMATS mismatch → fail |
 | T6 UI simplification | todo | four actions; human-language errors |
 | T7 CI | todo | `ci/github-workflow.yml` (never `.github/`) |
 | T8 Docs + MORNING-REPORT | todo | then `.night/DONE` |
