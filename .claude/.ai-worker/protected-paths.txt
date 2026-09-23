@@ -1,0 +1,8 @@
+# Extra protected paths for this project, one glob per line, relative to the repository root.
+# Enforced by .claude/hooks/scope-guard.sh in addition to the built-in list.
+# Written by project-bootstrap from the console configuration; a human may add to it.
+#
+# Examples:
+# infra/**
+# deploy/**
+# *.tfstate

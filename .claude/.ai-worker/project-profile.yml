@@ -1,0 +1,102 @@
+# project-profile.yml — the single source of project facts. See project-profile.template.yml for the contract.
+# Filled by hand on 2026-09-13 at the owner's request once the Unity project existed; null means not known.
+
+profile_version: 1
+generated_at: "2026-09-13T00:00:00Z"
+input_hash: null
+
+supplied:
+  project_slug: holo-app
+  tracker:
+    kind: null
+    project_key: null
+    worker_account_id: null
+    label_prefix: "ai:"
+    status_map: {}
+  code_host:
+    kind: github              # owner: remote will be GitHub; repository not created yet
+    repository: null
+    default_branch: main
+    branch_prefix: "ai/"
+    reviewers: []
+  policy:
+    max_clarification_questions: 10
+    max_questions_per_round: 5
+    max_dev_rounds: 3
+    max_test_rounds: 3
+    max_arbitrations_per_run: 8
+    max_review_rounds: 2
+    local_gate: required
+    decomposition: propose_only
+    ci_bootstrap: propose
+
+detected:
+  languages: [csharp, hlsl]
+  primary_language: csharp
+  frameworks: [unity-6000.3, urp-17.3]
+  package_managers:
+    csharp: unity-package-manager   # Tools/ContractChecks uses dotnet/NuGet
+
+  paths:
+    source_roots:
+      - Packages/com.holostudio.avatar.core/Runtime
+      - Packages/com.holostudio.avatar.core/Serialization
+      - Packages/com.holostudio.avatar.presentation/Runtime
+      - Packages/com.holostudio.avatar.presentation/Shaders
+      - Assets/App
+      - Tools/ContractChecks/ContractChecks
+    test_roots:
+      - Packages/com.holostudio.avatar.core/Tests
+      - Packages/com.holostudio.avatar.presentation/Tests
+      - Tools/ContractChecks/ContractChecks.Tests
+    e2e_roots: []
+    migrations_glob: null
+    docs_roots: [docs, docs/decisions]
+
+  ci:
+    platform: none            # GitHub Actions via GameCI planned, not set up
+    pipeline_file: null
+    test_cmd: null
+    ci_test_script: Tools/run-editmode-tests.sh
+    expensive_jobs: [Tools/run-editmode-tests.sh]
+
+  rule_sources:
+    - docs/00-index.md
+    - docs/02-architecture.md
+    - docs/03-avatar-baked.md
+    - docs/04-presentation.md
+    - docs/10-budgets-tests.md
+    - docs/decisions/
+    - Tools/ContractChecks/rules.json
+  has_snapshot_baselines: false
+  has_property_tests: true
+
+toolchain:
+  csharp:
+    # Fast local gate: static contract checks (I1, I2, I10), no Unity, runs with the editor open.
+    lint: Tools/check-contracts.sh
+    typecheck: Tools/check-contracts.sh
+    # Unity EditMode suite in batchmode, minutes. Fails with exit 2 if the project is open in an editor
+    # (Unity holds a project lock) — close the editor or run from the Test Runner. Run on request and before commit.
+    test: Tools/run-editmode-tests.sh
+    test_changed: null
+    coverage: null
+    property: Tools/run-editmode-tests.sh
+    e2e: null
+    sast: null
+    build: null
+  dotnet-tools:
+    test: Tools/check-contracts.sh --self
+
+user_overrides:
+  language_policy:
+    enabled: true
+    policy_language: en        # code, comments, commits in English; conversation with the owner in Russian
+    foreign_data_locations: []
+  delivery:
+    remove_source_branch: true
+    draft_first: true
+    commit_convention: conventional-commits
+  testing:
+    markers: {}
+    flaky_policy: quarantine_with_ticket

@@ -1,0 +1,101 @@
+# project-profile.yml — the single source of project facts.
+#
+# WRITTEN BY `project-bootstrap`, READ BY EVERY OTHER SKILL AND HOOK. No other skill writes here,
+# and no skill hardcodes a path, command, URL or prefix that belongs in this file. That rule is
+# the whole reason this folder can be dropped into any project.
+#
+# `null` means "not detected and not supplied". It is never a placeholder to be filled with a
+# plausible guess: a skill whose entry is null reports `needs_toolchain`, degrades to its generic
+# methodology, and asks. A guessed test command produces a pipeline that is green because it ran
+# nothing.
+
+profile_version: 1
+generated_at: null            # ISO-8601, set by bootstrap
+input_hash: null              # hash of the detection inputs; identical hash → bootstrap is a no-op
+
+# ---------------------------------------------------------------------------
+# Supplied by the ai-worker console (a human already confirmed these).
+# Detection must not override them.
+# ---------------------------------------------------------------------------
+supplied:
+  project_slug: null
+  tracker:
+    kind: null                # jira
+    project_key: null
+    worker_account_id: null
+    label_prefix: "ai:"
+    status_map: {}            # lifecycle stage -> the client's status name
+  code_host:
+    kind: null                # github | gitlab
+    repository: null
+    default_branch: null
+    branch_prefix: "ai/"
+    reviewers: []
+  policy:
+    max_clarification_questions: 10
+    max_questions_per_round: 5
+    max_dev_rounds: 3
+    max_test_rounds: 3
+    max_arbitrations_per_run: 8
+    max_review_rounds: 2
+    local_gate: required      # required | best_effort | off
+    decomposition: propose_only
+    ci_bootstrap: propose
+
+# ---------------------------------------------------------------------------
+# Detected from the repository.
+# ---------------------------------------------------------------------------
+detected:
+  languages: []               # e.g. [python, typescript] — polyglot is normal
+  primary_language: null
+  frameworks: []
+  package_managers: {}        # lang -> manager
+
+  paths:
+    source_roots: []
+    test_roots: []
+    e2e_roots: []
+    migrations_glob: null
+    docs_roots: []
+
+  ci:
+    platform: null            # github-actions | gitlab-ci | none
+    pipeline_file: null
+    test_cmd: null            # the EXACT command the gate runs — preferred over toolchain.*.test
+    ci_test_script: null      # a local CI-parity runner the project ships, if any
+    expensive_jobs: []        # jobs worth gating behind a cheap one
+
+  rule_sources: []            # CLAUDE.md, CONVENTIONS.md, docs/adr/… — what the arbiter may cite
+  has_snapshot_baselines: false
+  has_property_tests: false
+
+# ---------------------------------------------------------------------------
+# Per-language commands. Every unresolved cell stays null.
+# ---------------------------------------------------------------------------
+toolchain:
+  # <lang>:
+  #   test:            full suite
+  #   test_changed:    impact-scoped subset, if the stack supports one
+  #   lint:            formatter / linter
+  #   typecheck:       type checker, where one exists
+  #   coverage:        coverage run + report
+  #   property:        property-based testing entry point
+  #   e2e:             end-to-end runner
+  #   sast:            static analysis
+  #   build:           build, where one is needed before tests
+
+# ---------------------------------------------------------------------------
+# Conventions the project already has. Absent means "not declared" — never invent one.
+# ---------------------------------------------------------------------------
+user_overrides:
+  language_policy:
+    enabled: false
+    policy_language: null
+    foreign_data_locations: []
+  delivery:
+    remove_source_branch: true
+    draft_first: true
+    commit_convention: null   # e.g. conventional-commits
+  testing:
+    markers: {}               # e.g. {unit: unit, integration: integration}
+    flaky_policy: quarantine_with_ticket
