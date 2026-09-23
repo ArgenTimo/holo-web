@@ -129,3 +129,14 @@ T0 → done.
 - `ci/github-workflow.yml`, jobs `gate` and `full`. Gate steps run locally:
   pass. `full` never executed anywhere [предположение]: Blender system
   libraries list and emulators:exec timing are untested on a runner.
+
+## Iteration 1 (cont.) — T8 docs and report → done
+
+- Full red-proof: 101/103 red, exit 1. Two checks tonight's work had made
+  unproven (duplicate intake gate; T3 masking the hidden-object rule). Fixed
+  (`7fee321`), both re-proven red → 103/103.
+- Final: 504 tests passed, 59 skipped; matrix 53 green, outputs glb only.
+- Docs 02/09/11 brought up to date; STATUS.md marked as the pre-night snapshot.
+- `MORNING-REPORT.md` written at the repo root; `.night/DONE` created.
+
+All tasks done.

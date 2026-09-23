@@ -13,7 +13,7 @@ The first `todo`/`in_progress` task is the next one to take.
 | T5 Local stand safety | done | UI on 127.0.0.1; periodic export; OUTPUT_FORMATS mismatch → fail |
 | T6 UI simplification | done | four actions; human-language errors |
 | T7 CI | done | `ci/github-workflow.yml` (never `.github/`) |
-| T8 Docs + MORNING-REPORT | in_progress | then `.night/DONE` |
+| T8 Docs + MORNING-REPORT | done | then `.night/DONE` |
 
 ## Pre-decided (from the run brief)
 - Models and animations are separate entities; the phone applies one to the other.
