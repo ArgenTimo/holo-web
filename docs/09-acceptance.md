@@ -35,7 +35,8 @@ depends_on: [all]
 16. Upload a `.blend` holding a rig and several actions. «Извлечь клипы как
     анимации» lists every action; selecting them creates animation records with
     `command` pre-filled from the clip names, each with its own GLB.
-17. Set `OUTPUT_FORMATS=glb,usdz` and restart `npm run dev` — both the
+17. *(USDZ is disabled — decision 0022. Steps 17–18 apply only with
+    `HOLO_ENABLE_UNVERIFIED_USDZ=1`.)* Set `OUTPUT_FORMATS=glb,usdz` and restart `npm run dev` — both the
     functions and the worker read it at startup. The already-published model shows
     «не хватает формата usdz» and cannot be published. «Перегенерировать
     выходные форматы» produces the USDZ; publishing then succeeds and
@@ -46,7 +47,12 @@ depends_on: [all]
 19. Upload a `.blend` whose texture path is broken. Validation reports
     `TEXTURES_MISSING` naming the file, and the record cannot be published.
 
-Steps 15–19 depend on Blender being installed; it is a hard prerequisite, not an
+20. Upload an `.obj`, and a `.gltf` on its own. Both are refused before a
+    record is created, each with the reason in words (`11` §11.2).
+21. `npm run matrix` with the stand's own converter stopped: 53 checks green
+    (`11` §11.11).
+
+Steps 15–21 depend on Blender being installed; it is a hard prerequisite, not an
 optional one (`08` §8.1).
 
 ## 9.2 Automated tests

@@ -106,5 +106,6 @@ construct a file URL.
 ## 2.5 Persistence of local data
 
 Emulators wipe their state on exit by default. Start them with import and
-export-on-exit against `.emulator-data/` so uploaded models survive restarts.
-This is part of the standard dev script, not an optional flag.
+export-on-exit against `.emulator-data/` so uploaded models survive restarts,
+and take a snapshot every two minutes so a hard kill loses at most that much
+(`08` §8.6). This is part of the standard dev script, not an optional flag.

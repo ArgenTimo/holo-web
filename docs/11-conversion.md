@@ -129,6 +129,7 @@ to every source, which is both simpler and strictly safer.
 
 ```
 OUTPUT_FORMATS=glb,usdz
+HOLO_ENABLE_UNVERIFIED_USDZ=1   # without this line usdz is ignored
 ```
 
 - The value is read at startup by the functions (which decide what publishing

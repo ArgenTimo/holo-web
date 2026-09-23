@@ -9,7 +9,7 @@
  * the metadata of the upload that replaced it.
  */
 
-import { isSourceFormat, type EntityKind, type SourceFormat } from '@holo/shared';
+import type { EntityKind } from '@holo/shared';
 
 export interface DraftObjectLocation {
   kind: EntityKind;
@@ -45,17 +45,13 @@ const SOURCE_FILENAME = /^source\.([a-z0-9]+)$/;
 /**
  * @returns the extension when `filename` is a source upload, else `null`.
  *          The extension may still be one this service does not accept; that is
- *          {@link isSourceFormat}'s answer, and the difference matters because
+ *          `uploadRejection`'s answer (`@holo/shared`), and the difference matters because
  *          an unaccepted source is reported to the operator while a file that
  *          is not a source at all is simply not this trigger's business.
  */
 export function sourceExtension(filename: string): string | null {
   const match = SOURCE_FILENAME.exec(filename.toLowerCase());
   return match ? (match[1] as string) : null;
-}
-
-export function isAcceptedSourceFormat(extension: string): extension is SourceFormat {
-  return isSourceFormat(extension);
 }
 
 /** The canonical GLB's filename for an entity kind (11 §11.3). */

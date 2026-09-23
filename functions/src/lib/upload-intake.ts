@@ -15,7 +15,6 @@ import {
 
 import {
   THUMBNAIL_FILENAME,
-  isAcceptedSourceFormat,
   parseDraftPath,
   sourceExtension,
   type DraftObjectLocation,
@@ -70,14 +69,12 @@ export function decideIntake(path: string, sizeBytes: number): IntakeDecision {
 
   // The web UI refuses these before a draft exists; this is the backstop for
   // a client that did not ask it (11 §11.2).
+  //
+  // One gate, not two: a second check behind this one left each of them
+  // unproven — red-proof mutated either and the suite stayed green.
   const rejection = uploadRejection(extension);
-  if (rejection !== null || !isAcceptedSourceFormat(extension)) {
-    return {
-      action: 'reject',
-      location,
-      code: 'SOURCE_FORMAT_UNSUPPORTED',
-      message: rejection ?? `Формат «.${extension}» не поддерживается.`,
-    };
+  if (rejection !== null) {
+    return { action: 'reject', location, code: 'SOURCE_FORMAT_UNSUPPORTED', message: rejection };
   }
 
   if (sizeBytes > FILE_SIZE_LIMITS.source) {
@@ -89,5 +86,6 @@ export function decideIntake(path: string, sizeBytes: number): IntakeDecision {
     };
   }
 
-  return { action: 'convert', location, format: extension };
+  // Every upload format is a source format (UPLOAD_FORMATS ⊂ SOURCE_FORMATS).
+  return { action: 'convert', location, format: extension as SourceFormat };
 }

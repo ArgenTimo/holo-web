@@ -107,6 +107,10 @@ ${
 # from, hidden; and the rig widgets on a collection excluded from the view layer.
 bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=0.9, location=(0,0,0.85))
 high = bpy.context.active_object; high.name = "Body_HighPoly"
+# Parented to the rig, as a sculpt often is: inside the character's hierarchy,
+# so only the hidden-object rule can leave it out — the detached-mesh rule
+# (decision 0021) would otherwise mask that rule's absence.
+high.parent = arm
 high.hide_set(True)
 wgt = bpy.data.collections.new("WGT-rig")
 bpy.context.scene.collection.children.link(wgt)

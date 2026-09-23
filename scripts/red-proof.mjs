@@ -353,9 +353,11 @@ const MUTATIONS = [
     id: 'intake-accepts-any-format',
     guarantee: 'an unsupported upload format is refused before a job is queued',
     workspace: '@holo/functions',
-    file: DRAFT_PATHS,
-    find: '  return isSourceFormat(extension);',
-    replace: '  return true;',
+    // Since T1 the gate is uploadRejection; isSourceFormat behind it only
+    // narrows the type. Mutating that one left the suite green (night run).
+    file: SHARED_DOMAIN,
+    find: "  return `Формат «.${normalised || '—'}» не поддерживается. Принимаются: ${UPLOAD_FORMATS.join(', ')}.`;",
+    replace: '  return null;',
     expectFail: ['rejects .max', 'rejects .exe'],
   },
   {
