@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { MissingConfigError, loadConfig } from '../src/lib/config';
 import { InvalidPublicBaseUrlError } from '../src/lib/file-url-strategy';
+import { outputFormatsFromEnv } from '../src/lib/intake-store';
 
 describe('loadConfig', () => {
   it('builds a file URL strategy from PUBLIC_BASE_URL', () => {
@@ -23,5 +24,19 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ PUBLIC_BASE_URL: 'http://localhost:5000' })).toThrow(
       InvalidPublicBaseUrlError,
     );
+  });
+});
+
+// Decision 0022 — publishing must not require a format the worker will not
+// produce: both apply the same rule to OUTPUT_FORMATS.
+describe('outputFormatsFromEnv', () => {
+  it('does not require usdz, even when OUTPUT_FORMATS lists it', () => {
+    expect(outputFormatsFromEnv({ OUTPUT_FORMATS: 'glb,usdz' })).toEqual(['glb']);
+  });
+
+  it('requires usdz only behind the explicit flag', () => {
+    expect(
+      outputFormatsFromEnv({ OUTPUT_FORMATS: 'glb,usdz', HOLO_ENABLE_UNVERIFIED_USDZ: '1' }),
+    ).toEqual(['glb', 'usdz']);
   });
 });

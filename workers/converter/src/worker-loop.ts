@@ -6,6 +6,7 @@
  * the matrix at all.
  */
 
+import { jobFormatsDisagree } from './config';
 import type { PipelineDeps } from './pipeline';
 import { runJob } from './pipeline';
 import { claimNextJob, completeJob, failJob, reclaimExpiredLeases } from './queue';
@@ -37,6 +38,19 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
       console.log(
         `[converter] ${job.id} ${job.mode} ${job.entityType}/${job.entityId} попытка ${job.attempt}`,
       );
+      // Never produce a set the functions did not ask for, or the reverse.
+      const mismatch = jobFormatsDisagree(job.targetFormats, config);
+      if (mismatch) {
+        await failJob(
+          db,
+          job,
+          { code: 'CONVERSION_FAILED', message: mismatch, blenderVersion: null, log: null, retryable: false },
+          config.maxAttempts,
+        );
+        console.error(`[converter] ${job.id}: ${mismatch}`);
+        continue;
+      }
+
       const started = Date.now();
       const result = await runJob(deps, job);
       const seconds = ((Date.now() - started) / 1000).toFixed(1);

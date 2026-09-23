@@ -121,6 +121,12 @@ to every source, which is both simpler and strictly safer.
 `OUTPUT_FORMATS` is configuration, not code. It is a comma-separated list in
 `.env`; supported values are `glb` and `usdz`; the default is `glb`.
 
+> **USDZ is disabled** (decision 0022): *не проверено на устройстве, отключено.*
+> `usdz` in `OUTPUT_FORMATS` is ignored with a warning at startup unless
+> `HOLO_ENABLE_UNVERIFIED_USDZ=1`. The functions, the worker and the web build
+> apply this through one function, `resolveOutputFormats` in `shared`, so they
+> cannot disagree about it. The export code (`export_usdz.py`) is kept.
+
 ```
 OUTPUT_FORMATS=glb,usdz
 ```
@@ -264,6 +270,9 @@ phone.
 
 ## 11.8 USDZ — verified, and the part that is not
 
+> **Disabled since 2026-09-22** (decision 0022). What follows is kept as the
+> record of what was measured, for whoever turns it back on.
+
 Measured on **Blender 5.2.2 LTS** (the version installed locally), by exporting
 a generated skinned mesh with two actions and a packed texture, then importing
 the result back.
@@ -398,7 +407,7 @@ It writes into `demo-holo-web` (the project the trigger serves), names every
 record «matrix · …», never publishes, and deletes its drafts, jobs and draft
 files afterwards. `HOLO_MATRIX_REPORT=<file>` writes the table.
 
-Result on 2026-09-22, Blender 5.2.2 LTS, `OUTPUT_FORMATS=glb,usdz` (53 checks,
+Result on 2026-09-22, Blender 5.2.2 LTS, outputs `glb` only (USDZ off, decision 0022; 53 checks,
 all green, ~45 s):
 
 | Upload | Intake | Check | Tris | Bones | Clips | Texture |

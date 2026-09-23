@@ -5,6 +5,8 @@ import {
   InvalidOutputFormatsError,
   missingOutputFormats,
   parseOutputFormats,
+  resolveOutputFormats,
+  sameOutputFormats,
 } from '../src/output-formats';
 
 describe('parseOutputFormats (11 §11.4)', () => {
@@ -61,5 +63,49 @@ describe('missingOutputFormats', () => {
 
   it('reports everything for a record with no outputs at all', () => {
     expect(missingOutputFormats({}, ['glb', 'usdz'])).toEqual(['glb', 'usdz']);
+  });
+});
+
+// Decision 0022: USDZ is disabled until it has been seen on a device.
+describe('resolveOutputFormats', () => {
+  it('drops usdz from OUTPUT_FORMATS and says it did', () => {
+    expect(resolveOutputFormats({ OUTPUT_FORMATS: 'glb,usdz' })).toEqual({
+      formats: ['glb'],
+      disabled: ['usdz'],
+    });
+  });
+
+  it('falls back to glb when usdz was the only thing listed', () => {
+    expect(resolveOutputFormats({ OUTPUT_FORMATS: 'usdz' }).formats).toEqual(['glb']);
+  });
+
+  it('keeps usdz only behind the explicit flag', () => {
+    expect(
+      resolveOutputFormats({ OUTPUT_FORMATS: 'glb,usdz', HOLO_ENABLE_UNVERIFIED_USDZ: '1' }),
+    ).toEqual({ formats: ['glb', 'usdz'], disabled: [] });
+  });
+
+  it('does not accept a flag that is merely present', () => {
+    expect(
+      resolveOutputFormats({ OUTPUT_FORMATS: 'glb,usdz', HOLO_ENABLE_UNVERIFIED_USDZ: 'true' })
+        .formats,
+    ).toEqual(['glb']);
+  });
+
+  it('still fails loudly on a typo', () => {
+    expect(() => resolveOutputFormats({ OUTPUT_FORMATS: 'glb,usd' })).toThrow(
+      InvalidOutputFormatsError,
+    );
+  });
+});
+
+describe('sameOutputFormats', () => {
+  it('ignores order', () => {
+    expect(sameOutputFormats(['glb', 'usdz'], ['usdz', 'glb'])).toBe(true);
+  });
+
+  it('sees a missing or an extra format', () => {
+    expect(sameOutputFormats(['glb'], ['glb', 'usdz'])).toBe(false);
+    expect(sameOutputFormats(['glb', 'usdz'], ['glb'])).toBe(false);
   });
 });

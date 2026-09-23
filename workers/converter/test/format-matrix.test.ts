@@ -41,7 +41,7 @@ import {
 } from '@holo/shared';
 
 import { blenderVersion } from '../src/blender';
-import { loadConverterConfig } from '../src/config';
+import { FUNCTIONS_ENV_PATH, loadConverterConfig, readEnvFile } from '../src/config';
 import { runWorkerLoop } from '../src/worker-loop';
 
 const BLENDER = process.env['BLENDER_BIN'] || 'blender';
@@ -87,18 +87,29 @@ const CASES: Case[] = [
 /** The character, whatever the format: cube 12 + hat 62 (decision 0021). */
 const EXPECTED = { triangles: 74, bones: ['Head', 'Hips', 'Spine'], textureSize: 64 };
 
-async function reachable(url: string): Promise<boolean> {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
-    return response.status < 500;
-  } catch {
-    return false;
+/**
+ * `npm run matrix` rebuilds the functions first, and the Functions emulator
+ * reloads them — the API answers slowly or not at all for a few seconds. One
+ * quick probe would call that "not running".
+ */
+async function reachable(url: string, forMs = 30_000): Promise<boolean> {
+  const deadline = Date.now() + forMs;
+  for (;;) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
+      if (response.status < 500) return true;
+    } catch {
+      // not yet
+    }
+    if (Date.now() > deadline) return false;
+    await new Promise((settle) => setTimeout(settle, 1000));
   }
 }
 
 const enabled = process.env['HOLO_MATRIX'] === '1';
 const ready =
   enabled &&
+  // Only waited for when asked to run; a normal `npm test` skips instantly.
   (await blenderVersion(BLENDER)) !== null &&
   (await reachable(`http://127.0.0.1:${EMULATOR_PORTS.firestore}/`)) &&
   (await reachable(`http://127.0.0.1:${EMULATOR_PORTS.hosting}/api/v1/health`));
@@ -180,7 +191,10 @@ describe.skipIf(!ready)('the format matrix, through the live service', () => {
     workDir = await mkdtemp(join(tmpdir(), 'holo-matrix-'));
     await buildFixtures();
 
-    const config = { ...loadConverterConfig(), pollIntervalMs: 250 };
+    // The worker must run with the formats the functions queue jobs with, as
+    // the real one does after `npm run dev` (T5).
+    const functionsEnv = readEnvFile(FUNCTIONS_ENV_PATH) ?? {};
+    const config = { ...loadConverterConfig({ ...process.env, ...functionsEnv }), pollIntervalMs: 250 };
     worker = runWorkerLoop({ db, config }, { workerId: MATRIX_WORKER, shouldStop: () => stopWorker });
 
     const ids = await Promise.all(CASES.map(async (testCase) => [testCase.id, await upload(testCase)] as const));

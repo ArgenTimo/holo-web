@@ -54,6 +54,50 @@ export function parseOutputFormats(raw: string | undefined): RuntimeFormat[] {
 }
 
 /**
+ * The switch that lets `usdz` into `OUTPUT_FORMATS` at all.
+ *
+ * USDZ is **disabled**: it has never been checked on a device, and with models
+ * and animations as separate entities it is not a working delivery — a USDZ
+ * carries one clip bound to its own skeleton, and the matrix showed a clip lost
+ * on the way in (11 §11.8, decision 0022). The export code stays, behind this
+ * flag, for when someone can test it on an iPhone.
+ */
+export const UNVERIFIED_USDZ_FLAG = 'HOLO_ENABLE_UNVERIFIED_USDZ';
+
+export const USDZ_DISABLED_MESSAGE =
+  `usdz в OUTPUT_FORMATS проигнорирован: не проверено на устройстве, отключено ` +
+  `(decisions/0022). Включить можно только явно: ${UNVERIFIED_USDZ_FLAG}=1.`;
+
+export interface ResolvedOutputFormats {
+  /** What is actually required and produced. */
+  formats: RuntimeFormat[];
+  /** Listed in `OUTPUT_FORMATS` but switched off — say so at startup. */
+  disabled: RuntimeFormat[];
+}
+
+/**
+ * `OUTPUT_FORMATS` as every reader must apply it: the functions, the worker
+ * and the web build. One function, so the three cannot disagree about USDZ.
+ */
+export function resolveOutputFormats(
+  env: Record<string, string | undefined>,
+): ResolvedOutputFormats {
+  const listed = parseOutputFormats(env['OUTPUT_FORMATS']);
+  const usdzAllowed = env[UNVERIFIED_USDZ_FLAG] === '1';
+  const disabled: RuntimeFormat[] = usdzAllowed ? [] : listed.filter((format) => format === 'usdz');
+  const formats = listed.filter((format) => !disabled.includes(format));
+  return { formats: formats.length > 0 ? formats : [...DEFAULT_OUTPUT_FORMATS], disabled };
+}
+
+/** Order-insensitive equality of two format sets. */
+export function sameOutputFormats(
+  a: readonly RuntimeFormat[],
+  b: readonly RuntimeFormat[],
+): boolean {
+  return a.length === b.length && a.every((format) => b.includes(format));
+}
+
+/**
  * Formats a record still needs before it can be published (04 §4.5).
  *
  * Widening `OUTPUT_FORMATS` makes existing records unpublishable until they are

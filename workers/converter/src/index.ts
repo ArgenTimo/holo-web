@@ -12,10 +12,10 @@ import { hostname } from 'node:os';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
-import { PROJECT_ID, STORAGE_BUCKET, newId, useEmulators } from '@holo/shared';
+import { PROJECT_ID, STORAGE_BUCKET, USDZ_DISABLED_MESSAGE, newId, useEmulators } from '@holo/shared';
 
 import { blenderVersion } from './blender';
-import { loadConverterConfig } from './config';
+import { formatsDisagreeWithFunctions, loadConverterConfig } from './config';
 import { runWorkerLoop } from './worker-loop';
 
 async function main(): Promise<void> {
@@ -31,6 +31,14 @@ async function main(): Promise<void> {
       `Blender не найден: «${config.blenderBin}» не запускается.\n` +
         'Установите Blender 4.2+ или укажите BLENDER_BIN в .env (08 §8.1).',
     );
+    process.exit(1);
+  }
+
+  if (config.disabledFormats.length > 0) console.warn(`[converter] ${USDZ_DISABLED_MESSAGE}`);
+
+  const disagreement = formatsDisagreeWithFunctions(config);
+  if (disagreement) {
+    console.error(`[converter] ${disagreement}`);
     process.exit(1);
   }
 

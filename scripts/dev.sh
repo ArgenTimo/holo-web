@@ -22,11 +22,12 @@ fi
 
 VITE_PID=""
 CONVERTER_PID=""
+SNAPSHOT_PID=""
 
 # The emulators export their state when they receive SIGINT. Kill the children
 # first so neither can hold the terminal open past that export (08 §8.6).
 cleanup() {
-  for pid in "$VITE_PID" "$CONVERTER_PID"; do
+  for pid in "$VITE_PID" "$CONVERTER_PID" "$SNAPSHOT_PID"; do
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
       kill "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
@@ -45,13 +46,22 @@ info "Starting the converter worker..."
 npm run --prefix "$ROOT" start --workspace @holo/converter &
 CONVERTER_PID=$!
 
+start_snapshots
+
 echo ""
 green "PUBLIC_BASE_URL = $PUBLIC_BASE_URL"
 green "Operator UI (hot reload): http://localhost:$WEB_PORT"
 green "Same origin as the phone:  $PUBLIC_BASE_URL"
 green "Phone health check:        $PUBLIC_BASE_URL/api/v1/health"
-green "Emulator UI:               http://localhost:4000"
+green "Emulator UI (this laptop):  http://127.0.0.1:4000"
+green "Snapshots of the data:     every ${EMULATOR_SNAPSHOT_EVERY_S:-120}s into .emulator-data"
 green "Output formats:            ${OUTPUT_FORMATS:-glb}"
+case ",${OUTPUT_FORMATS:-}," in
+  *usdz*)
+    [ "${HOLO_ENABLE_UNVERIFIED_USDZ:-}" = "1" ] ||
+      red "usdz в OUTPUT_FORMATS проигнорирован: не проверено на устройстве, отключено (decisions/0022)."
+    ;;
+esac
 echo ""
 
 # shellcheck disable=SC2046

@@ -22,5 +22,8 @@ fi
 
 info "PUBLIC_BASE_URL = $PUBLIC_BASE_URL"
 
+# Outlives the exec below; stops with the terminal's Ctrl+C (T5).
+start_snapshots
+
 # shellcheck disable=SC2046
 exec firebase emulators:start --project demo-holo-web $(emulator_import_flags)

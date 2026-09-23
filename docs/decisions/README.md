@@ -29,3 +29,4 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0019](0019-published-versions-map.md) | Every published version stays servable | S5 |
 | [0020](0020-honest-statuses.md) | No status claims something that is not true | night T1 |
 | [0021](0021-detached-meshes.md) | What is not part of the character is dropped, in every format | night T3 |
+| [0022](0022-usdz-disabled.md) | USDZ is off: not verified on a device | night T5 |

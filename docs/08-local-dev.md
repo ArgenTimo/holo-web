@@ -28,8 +28,16 @@ OPERATOR_PASSWORD=change-me
 # regenerated — that is deliberate.
 #
 # Read at startup by BOTH the functions and the converter worker, so changing it
-# means restarting `npm run dev`, not just editing this file.
+# means restarting `npm run dev`, not just editing this file. If the two ever
+# disagree, the worker refuses to start, and refuses any job queued under the
+# other set, saying which (T5).
+#
+# usdz is DISABLED (decisions/0022): listed here it is ignored with a warning,
+# unless HOLO_ENABLE_UNVERIFIED_USDZ=1 — not verified on a device.
 OUTPUT_FORMATS=glb
+
+# Seconds between snapshots of the emulator data; 0 disables (§8.6).
+EMULATOR_SNAPSHOT_EVERY_S=120
 
 # Path to the Blender binary, if it is not on PATH.
 BLENDER_BIN=blender
@@ -57,6 +65,7 @@ script prints the detected LAN address.
 | `npm run converter` | Runs the converter worker alone, against already-running emulators |
 | `npm run regenerate` | Queues a regeneration of the output formats for every record (`11` §11.4) |
 | `npm run emulators` | Emulators only, without the web dev server |
+| `npm run matrix` | Every upload format through the live service (`11` §11.11) |
 
 ## 8.4 Emulator ports
 
@@ -69,7 +78,11 @@ script prints the detected LAN address.
 | Storage | 9199 |
 | Emulator UI | 4000 |
 
-All bound to `0.0.0.0` in `firebase.json`.
+All bound to `0.0.0.0` in `firebase.json` **except the Emulator UI, which is on
+`127.0.0.1`**: it is a database console with no password, and the phone never
+needs it. Open it on the laptop at <http://127.0.0.1:4000>. Hosting and
+Functions must stay on `0.0.0.0` — the phone and the operator's browser reach
+them over the LAN. A test (`functions/test/stand-config.test.ts`) holds this.
 
 ## 8.5 Connecting the phone
 
@@ -88,5 +101,14 @@ symptom. To reach the service from outside this network at all, see `12`.
 ## 8.6 Persistence
 
 Uploaded models live in `.emulator-data/`. Stopping emulators with Ctrl+C
-exports state. Killing the process hard loses everything since the last clean
-exit — the dev script traps signals to export first.
+exports state. Killing the process hard (`kill -9`, an OOM kill, a closed task)
+used to lose everything since the last clean exit — the owner lost an uploaded
+model that way twice.
+
+So `npm run dev` and `npm run emulators` also take a **snapshot every
+`EMULATOR_SNAPSHOT_EVERY_S` seconds** (default 120) with
+`scripts/emulator-snapshot.mjs`. A hard kill now loses at most that much. The
+snapshot is exported to `.emulator-data.next` and swapped in by two renames only
+once it is complete; a failed export keeps the previous one. If a kill lands
+between the renames, the data is in `.emulator-data.prev`, and the next start
+puts it back before importing (`--recover`, run by `scripts/lib.sh`).

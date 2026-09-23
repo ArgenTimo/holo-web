@@ -222,10 +222,12 @@ Symptom guide:
 - **Which runtime format you want.** GLB needs a glTF loader on iOS; USDZ is
   native to RealityKit. The server produces whichever is configured — say which
   and it is a configuration change, not a code change.
-- **USDZ has not been tested on a device.** It exports, and the skeleton, bone
-  names, materials, textures and scale survive a round trip. Nobody has put one
-  on an iPhone. Also, structurally, **a USDZ carries one animation clip, not a
-  library** — which is fine, because each animation entry is one clip anyway.
+- **USDZ is switched off** (since 2026-09-22, `decisions/0022`). It was never
+  tested on a device, and with models and animations delivered separately —
+  the app puts an animation onto a model itself — a USDZ, which binds one clip
+  to its own skeleton, is not a working delivery. The catalog offers `glb`
+  only. `?format=usdz` is still an accepted value; it matches nothing. If you
+  need USDZ, say so: it is a flag, but it needs someone with an iPhone.
 - **The four endpoints besides `/catalog` and `/files`** (`/health`,
   `/models/{id}`, `/animations`, `/rigs`) have a shape chosen by us, not by
   you. The documented sync flow does not need them. If you want a different

@@ -1,0 +1,124 @@
+/**
+ * T5 — the local stand: what listens on the network, and how its data survives
+ * a process that is killed rather than stopped.
+ *
+ * Here rather than beside the scripts because this workspace already runs
+ * vitest; nothing below is specific to the functions.
+ */
+
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+// @ts-expect-error — a plain ES module script, without type declarations.
+import { exportTo, isCompleteExport, recover, snapshot, swapIn } from '../../scripts/emulator-snapshot.mjs';
+
+const ROOT = resolve(__dirname, '../..');
+
+describe('firebase.json — who can reach what (07 §7.2)', () => {
+  async function emulators(): Promise<Record<string, { host: string }>> {
+    return JSON.parse(await readFile(join(ROOT, 'firebase.json'), 'utf8')).emulators;
+  }
+
+  // The panel is the database console, with no password.
+  it('serves the emulator panel to this laptop only', async () => {
+    expect((await emulators())['ui']?.host).toBe('127.0.0.1');
+  });
+
+  it('keeps Hosting and Functions on the network: the phone needs them', async () => {
+    const config = await emulators();
+    expect(config['hosting']?.host).toBe('0.0.0.0');
+    expect(config['functions']?.host).toBe('0.0.0.0');
+  });
+});
+
+describe('emulator snapshots', () => {
+  let dir: string;
+  let data: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'holo-snapshot-test-'));
+    data = join(dir, '.emulator-data');
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function anExport(path: string, marker: string): Promise<void> {
+    await mkdir(join(path, 'firestore_export'), { recursive: true });
+    await writeFile(join(path, 'firebase-export-metadata.json'), '{}');
+    await writeFile(join(path, 'firestore_export', 'marker'), marker);
+  }
+
+  const marker = (path: string) => readFile(join(path, 'firestore_export', 'marker'), 'utf8');
+
+  it('replaces the data with a complete new export', async () => {
+    await anExport(data, 'old');
+    await snapshot(data, (target: string) => anExport(target, 'new'));
+
+    expect(await marker(data)).toBe('new');
+    expect(existsSync(`${data}.prev`)).toBe(false);
+    expect(existsSync(`${data}.next`)).toBe(false);
+  });
+
+  // The whole point: a failed snapshot must not cost the last good one.
+  it('keeps the old data when the export fails', async () => {
+    await anExport(data, 'old');
+    await expect(
+      snapshot(data, async () => {
+        throw new Error('emulators going down');
+      }),
+    ).rejects.toThrow();
+
+    expect(await marker(data)).toBe('old');
+  });
+
+  it('refuses to swap in an export without its metadata', async () => {
+    await anExport(data, 'old');
+    await mkdir(`${data}.next`);
+
+    expect(() => swapIn(`${data}.next`, data)).toThrow(/incomplete/);
+    expect(await marker(data)).toBe('old');
+  });
+
+  // Killed between the two renames: the data is only in .prev.
+  it('restores the previous snapshot after an interrupted swap', async () => {
+    await anExport(`${data}.prev`, 'previous');
+    await mkdir(`${data}.next`);
+
+    expect(recover(data)).toBe('restored-previous');
+    expect(await marker(data)).toBe('previous');
+    expect(existsSync(`${data}.next`)).toBe(false);
+  });
+
+  it('leaves complete data alone', async () => {
+    await anExport(data, 'current');
+    expect(recover(data)).toBe('ok');
+    expect(isCompleteExport(data)).toBe(true);
+  });
+});
+
+async function emulatorsRunning(): Promise<boolean> {
+  try {
+    const response = await fetch('http://127.0.0.1:4400/emulators', { signal: AbortSignal.timeout(1500) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+describe.skipIf(!(await emulatorsRunning()))('a real snapshot of the running emulators', () => {
+  it('produces a complete export while they keep running', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'holo-snapshot-live-'));
+    try {
+      await exportTo(join(dir, 'export'));
+      expect(isCompleteExport(join(dir, 'export'))).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+});

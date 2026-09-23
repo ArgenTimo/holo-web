@@ -20,7 +20,7 @@ Those two are not the same request and do not have the same answer.
 | 8080 | **Firestore emulator** | Nobody. No authentication whatsoever |
 | 9099 | **Auth emulator** | Nobody. Issues tokens for any account |
 | 9199 | **Storage emulator** | Nobody. Read and write, no authentication |
-| 4000 | **Emulator UI** | Nobody. A full database console, no login |
+| 4000 | **Emulator UI** | Nobody. A full database console, no login. Bound to `127.0.0.1` since 2026-09-22 (`08` §8.4) |
 
 The emulator suite has **no authentication of its own**. `firestore.rules` and
 `storage.rules` govern what the *client SDK* may do; the emulator's own REST

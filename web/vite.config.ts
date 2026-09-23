@@ -15,11 +15,12 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
-    // Only these two are injected, by name. Handing the whole environment to
+    // Only these are injected, by name. Handing the whole environment to
     // `define` would put OPERATOR_PASSWORD into the bundle.
     define: {
       __PUBLIC_BASE_URL__: JSON.stringify(publicBaseUrl),
       __OUTPUT_FORMATS__: JSON.stringify(outputFormats),
+      __HOLO_ENABLE_UNVERIFIED_USDZ__: JSON.stringify(env['HOLO_ENABLE_UNVERIFIED_USDZ'] ?? ''),
     },
     server: {
       // The phone reaches the API on :5000; the operator gets hot reload here

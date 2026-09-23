@@ -52,6 +52,9 @@ const VALIDATION = 'shared/src/validation-rules.ts';
 const GLTF_METADATA = 'workers/converter/src/gltf-metadata.ts';
 const SHARED_DOMAIN = 'shared/src/domain.ts';
 const COMMON_PY = 'workers/converter/blender/_common.py';
+const FIREBASE_JSON = 'firebase.json';
+const SNAPSHOT = 'scripts/emulator-snapshot.mjs';
+const CONVERTER_CONFIG = 'workers/converter/src/config.ts';
 const UPLOAD_CHECKS = 'web/src/lib/upload-checks.ts';
 const STATUS_LABELS = 'web/src/lib/status-labels.ts';
 
@@ -1043,6 +1046,76 @@ const MUTATIONS = [
     find: '        lastWorkerId: options.workerId,',
     replace: '',
     expectFail: ['remembers which worker claimed it'],
+  },
+  // --- T5 (night 2026-09-22): the local stand.
+  {
+    id: 'emulator-panel-on-network',
+    filter: 'stand-config',
+    guarantee: 'the password-less emulator panel listens on this laptop only',
+    workspace: '@holo/functions',
+    file: FIREBASE_JSON,
+    find: '"host": "127.0.0.1",',
+    replace: '"host": "0.0.0.0",',
+    expectFail: ['serves the emulator panel to this laptop only'],
+  },
+  {
+    id: 'snapshot-swaps-in-garbage',
+    filter: 'stand-config',
+    guarantee: 'an incomplete export never replaces the data',
+    workspace: '@holo/functions',
+    file: SNAPSHOT,
+    find: '  if (!isCompleteExport(next)) {',
+    replace: '  if (false) {',
+    expectFail: ['refuses to swap in an export without its metadata'],
+  },
+  {
+    id: 'snapshot-loses-data-on-failure',
+    filter: 'stand-config',
+    guarantee: 'a failed snapshot keeps the last good one',
+    workspace: '@holo/functions',
+    file: SNAPSHOT,
+    find: '  await runExport(next);\n  swapIn(next, dataDir);',
+    replace: '  rmSync(dataDir, { recursive: true, force: true });\n  await runExport(next);\n  swapIn(next, dataDir);',
+    expectFail: ['keeps the old data when the export fails'],
+  },
+  {
+    id: 'snapshot-no-recovery',
+    filter: 'stand-config',
+    guarantee: 'a kill between the two renames does not lose the data',
+    workspace: '@holo/functions',
+    file: SNAPSHOT,
+    find: '  if (isCompleteExport(prev)) {',
+    replace: '  if (false) {',
+    expectFail: ['restores the previous snapshot after an interrupted swap'],
+  },
+  {
+    id: 'usdz-on-by-default',
+    guarantee: 'usdz is off unless explicitly enabled (decision 0022)',
+    workspace: '@holo/shared',
+    file: OUTPUT_FORMATS,
+    find: "  const usdzAllowed = env[UNVERIFIED_USDZ_FLAG] === '1';",
+    replace: "  const usdzAllowed = env[UNVERIFIED_USDZ_FLAG] !== undefined || true;",
+    expectFail: ['drops usdz from OUTPUT_FORMATS', 'does not accept a flag that is merely present'],
+  },
+  {
+    id: 'worker-ignores-functions-formats',
+    filter: 'config',
+    guarantee: 'the worker will not start with OUTPUT_FORMATS other than the functions got',
+    workspace: '@holo/converter',
+    file: CONVERTER_CONFIG,
+    find: '  if (sameOutputFormats(theirs, config.outputFormats)) return null;',
+    replace: '  return null;',
+    expectFail: ['refuses to start when the functions were given another set'],
+  },
+  {
+    id: 'worker-runs-mismatched-job',
+    filter: 'config',
+    guarantee: 'a job queued under other formats is refused, not half-served',
+    workspace: '@holo/converter',
+    file: CONVERTER_CONFIG,
+    find: '  if (sameOutputFormats(targetFormats, config.outputFormats)) return null;',
+    replace: '  return null;',
+    expectFail: ['refuses a job queued under a set the worker was not started with'],
   },
 ];
 

@@ -234,6 +234,9 @@ web/dist/
 
 # Firebase emulator state and logs
 .emulator-data/
+# A snapshot in progress, and the one it replaces (scripts/emulator-snapshot.mjs).
+.emulator-data.next/
+.emulator-data.prev/
 .firebase/
 firebase-debug.log*
 firestore-debug.log*
