@@ -11,12 +11,12 @@ import {
   type RuntimeFormat,
 } from '@holo/shared';
 
-import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Thumbnail } from '../components/Thumbnail';
 import { publish, regenerateOutputs } from '../lib/callables';
 import { OUTPUT_FORMATS } from '../lib/config';
 import { useAnimations, useModels, useRigs } from '../lib/entities';
+import { humanStatus } from '../lib/human-status';
 import { useJobsByEntity } from '../lib/jobs';
 import { usePersistedState } from '../lib/persisted-state';
 import { useShortcuts } from '../lib/shortcuts';
@@ -51,6 +51,7 @@ function Card({
   rigs,
   job,
   selected,
+  selecting,
   onToggle,
 }: {
   kind: EntityKind;
@@ -58,16 +59,19 @@ function Card({
   rigs: RigDoc[];
   job: ConversionJobDoc | undefined;
   selected: boolean;
+  selecting: boolean;
   onToggle(): void;
 }) {
-  const ready = isReady(kind, entity) && entity.status !== 'published';
+  const status = humanStatus(kind, entity, job, OUTPUT_FORMATS as RuntimeFormat[]);
   const rig = rigs.find((r) => r.id === entity.rigId);
 
   return (
     <div className={selected ? 'card-item selected' : 'card-item'}>
-      <label className="card-select" onClick={(e) => e.stopPropagation()}>
-        <input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Выбрать ${entity.name}`} />
-      </label>
+      {selecting && (
+        <label className="card-select" onClick={(e) => e.stopPropagation()}>
+          <input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Выбрать ${entity.name}`} />
+        </label>
+      )}
 
       <Link to={`/${kind}/${entity.id}`} className="card-link">
         {kind === 'models' && (
@@ -89,11 +93,10 @@ function Card({
           )}
         </div>
 
-        <div className="row wrap badges">
-          <StatusBadge status={entity.status} />
-          <ConversionBadge job={job} />
-          <ValidationBadge validation={entity.validation} hasSource={Boolean(entity.draftFiles.source)} />
-          {ready && <span className="badge badge-ok">готово к публикации</span>}
+        {/* T6: one line, in words — the badges said the same thing in four
+            pieces and none of them said what to do. */}
+        <div className={`card-status card-status-${status.tone}`}>
+          {status.tone === 'wait' && <span className="spinner" aria-hidden />} {status.title}
         </div>
       </Link>
     </div>
@@ -114,6 +117,7 @@ export function Library() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<'publish' | 'regenerate' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [selecting, setSelecting] = useState(false);
 
   const rigs = useRigs() ?? [];
   const models = useModels();
@@ -230,47 +234,62 @@ export function Library() {
           aria-label="Поиск по названию"
         />
 
-        <select value={rigFilter} onChange={(e) => setRigFilter(e.target.value)} aria-label="Риг">
-          <option value="">все риги</option>
-          {rigs.map((rig) => (
-            <option key={rig.id} value={rig.id}>
-              {rig.name}
-            </option>
-          ))}
-        </select>
+        <details className="header-menu">
+          <summary>Фильтры и выбор нескольких ▾</summary>
+          <div className="header-menu-body">
+            <select value={rigFilter} onChange={(e) => setRigFilter(e.target.value)} aria-label="Риг">
+              <option value="">все риги</option>
+              {rigs.map((rig) => (
+                <option key={rig.id} value={rig.id}>
+                  {rig.name}
+                </option>
+              ))}
+            </select>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          aria-label="Статус"
-        >
-          <option value="">любой статус</option>
-          <option value="draft">черновик</option>
-          <option value="published">опубликовано</option>
-          <option value="unpublished">снято</option>
-        </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Статус"
+            >
+              <option value="">любой статус</option>
+              <option value="draft">черновик</option>
+              <option value="published">опубликовано</option>
+              <option value="unpublished">снято</option>
+            </select>
 
-        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Сортировка">
-          {(Object.keys(SORT_LABEL) as Sort[]).map((value) => (
-            <option key={value} value={value}>
-              {SORT_LABEL[value]}
-            </option>
-          ))}
-        </select>
+            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Сортировка">
+              {(Object.keys(SORT_LABEL) as Sort[]).map((value) => (
+                <option key={value} value={value}>
+                  {SORT_LABEL[value]}
+                </option>
+              ))}
+            </select>
 
-        {filtersActive && (
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              setRigFilter('');
-              setStatusFilter('');
-              setSearch('');
-            }}
-          >
-            сбросить
-          </button>
-        )}
+            {filtersActive && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  setRigFilter('');
+                  setStatusFilter('');
+                  setSearch('');
+                }}
+              >
+                сбросить
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setSelecting(!selecting);
+                setSelected(new Set());
+              }}
+            >
+              {selecting ? 'Готово' : 'Выбрать несколько'}
+            </button>
+          </div>
+        </details>
       </div>
 
       {selected.size > 0 && (
@@ -334,6 +353,7 @@ export function Library() {
             rigs={rigs}
             job={jobs.get(entity.id)}
             selected={selected.has(entity.id)}
+            selecting={selecting}
             onToggle={() => toggle(entity.id)}
           />
         ))}

@@ -397,7 +397,41 @@ button.card-item { text-align: left; font: inherit; font-weight: 400; }
 }
 
 .next-body { flex: 1; }
-.next-action { color: var(--accent); text-decoration: none; font-size: 0.9em; white-space: nowrap; }
+/* T6: the status is the first thing read, so it is the largest text below
+   the title. */
+.next-title { font-size: 1.35em; font-weight: 600; line-height: 1.3; }
+.next-detail { margin-top: 4px; font-size: 1.05em; color: var(--text); opacity: 0.85; }
+.next-warnings { margin: 8px 0 0; padding-left: 18px; color: #e0bb6a; font-size: 0.95em; }
+.next-action { white-space: nowrap; }
+
+/* T6: everything that is not one of the four actions lives in here. */
+details.more {
+  margin-top: 28px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+details.more > summary { font-size: 1em; padding: 6px 0; }
+.primary-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.card-status { margin-top: 6px; font-size: 0.95em; line-height: 1.3; }
+.card-status-problem { color: var(--danger); }
+.card-status-wait { color: #e0bb6a; }
+.card-status-done { color: #6fcf97; }
+.header-menu { position: relative; }
+.header-menu > summary { list-style: none; color: var(--muted); }
+.header-menu > summary::-webkit-details-marker { display: none; }
+.header-menu-body {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 20;
+  min-width: 300px;
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
 
 /* --- library ------------------------------------------------------------- */
 

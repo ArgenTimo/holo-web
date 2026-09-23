@@ -7,6 +7,33 @@ depends_on: [data-model, assets]
 
 Operator tool. Functional, clear, fast. Not a marketing site. Russian labels.
 
+## 6.0 Four actions (2026-09-22)
+
+The owner asked for «максимально просто и понятно». The main screens now offer
+exactly four actions, and everything else is one click further, not gone:
+
+| Action | Where |
+|---|---|
+| **Загрузить** | Header, and the record's «Загрузить другой файл» fix |
+| **Посмотреть модель** | Record screen, first section |
+| **Проверить анимацию на модели** | Model screen: pick an animation on the same rig. Animation screen: pick a model |
+| **Опубликовать** | Record screen, below the viewer |
+
+- A record's screen and its library card lead with **one status in words**
+  (`web/src/lib/human-status.ts`), large, with the fix beside it. No
+  validation code, no Blender output, no hash on the main screen — a test
+  holds that for every state. «Ждём» appears only while a job is queued or
+  running (decision 0020).
+- Hidden, not removed: on the record — properties (rig, command, capabilities),
+  the validation list with codes, the conversion log, metadata, files and
+  hashes, replace / reconvert / rebuild formats, extract clips, delete — under
+  «Подробности и дополнительные действия», which the status's fix opens. In the
+  library — filters, sort and multi-select under «Фильтры и выбор нескольких».
+  In the header — the phone address, catalog version, formats, rigs and
+  sign-out under «Телефон и настройки».
+
+The table below is the full inventory; 6.0 is what is visible first.
+
 ## 6.1 Screens
 
 | Screen | Contents |

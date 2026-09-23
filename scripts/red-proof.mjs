@@ -55,6 +55,7 @@ const COMMON_PY = 'workers/converter/blender/_common.py';
 const FIREBASE_JSON = 'firebase.json';
 const SNAPSHOT = 'scripts/emulator-snapshot.mjs';
 const CONVERTER_CONFIG = 'workers/converter/src/config.ts';
+const HUMAN_STATUS = 'web/src/lib/human-status.ts';
 const UPLOAD_CHECKS = 'web/src/lib/upload-checks.ts';
 const STATUS_LABELS = 'web/src/lib/status-labels.ts';
 
@@ -1116,6 +1117,34 @@ const MUTATIONS = [
     find: '  if (sameOutputFormats(targetFormats, config.outputFormats)) return null;',
     replace: '  return null;',
     expectFail: ['refuses a job queued under a set the worker was not started with'],
+  },
+  // --- T6 (night 2026-09-22): the main screen speaks in words.
+  {
+    id: 'status-shows-codes',
+    guarantee: 'no validation code reaches the status a screen leads with',
+    workspace: '@holo/web',
+    file: HUMAN_STATUS,
+    find: '      return firstSentences(issue.message, 3);',
+    replace: '      return `${issue.code}: ${firstSentences(issue.message, 3)}`;',
+    expectFail: ['textures missing: no validation code'],
+  },
+  {
+    id: 'status-shows-blender-output',
+    guarantee: 'no Blender output or stack trace reaches the main screen',
+    workspace: '@holo/web',
+    file: HUMAN_STATUS,
+    find: "        : 'Blender не смог обработать файл. Экспортируйте его заново — надёжнее всего в .glb, или в .zip вместе с текстурами.';",
+    replace: '        : issue.message;',
+    expectFail: ['conversion failed: no tool output or stack trace'],
+  },
+  {
+    id: 'status-waits-after-failure',
+    guarantee: 'the status says «wait» only while a job is queued or running',
+    workspace: '@holo/web',
+    file: HUMAN_STATUS,
+    find: "  if (job && (job.status === 'queued' || job.status === 'running')) {",
+    replace: "  if (job && job.status !== 'done') {",
+    expectFail: ['waits only while a job is queued or running'],
   },
 ];
 

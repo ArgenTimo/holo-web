@@ -16,14 +16,14 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { EntityProperties } from '../components/EntityProperties';
 import { ExtractClips } from '../components/ExtractClips';
-import { NextStepBanner } from '../components/NextStep';
+import { StatusCard } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
 import { OUTPUT_FORMATS } from '../lib/config';
 import { deleteEntity, regenerateOutputs,  } from '../lib/callables';
 import { describeCallableError } from '../lib/errors';
-import { useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
+import { useAnimations, useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
+import { humanStatus, type FixTarget } from '../lib/human-status';
 import { useStorageUrl } from '../lib/storage-urls';
-import { nextStepFor } from '../lib/next-step';
 import { uploadThumbnail } from '../lib/thumbnail';
 import { useToast } from '../lib/toast';
 import { replaceSource } from '../lib/upload';
@@ -213,6 +213,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const [replacing, setReplacing] = useState<number | null>(null);
   const [working, setWorking] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const canonicalUrl = useStorageUrl(entity?.draftFiles?.canonical?.path);
 
@@ -224,6 +225,17 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const [hostModelId, setHostModelId] = useState<string>('');
   const hostModel = compatibleModels.find((model) => model.id === hostModelId);
   const hostUrl = useStorageUrl(hostModel?.draftFiles.canonical?.path);
+
+  // The model screen's half of «проверить анимацию на модели»: any animation
+  // on the same rig, played on this model (T6).
+  const allAnimations = useAnimations() ?? [];
+  const compatibleAnimations =
+    kind === 'models' && entity?.rigId
+      ? allAnimations.filter((animation) => animation.rigId === entity.rigId && animation.draftFiles.canonical)
+      : [];
+  const [guestAnimationId, setGuestAnimationId] = useState<string>('');
+  const guestAnimation = compatibleAnimations.find((animation) => animation.id === guestAnimationId);
+  const guestUrl = useStorageUrl(guestAnimation?.draftFiles.canonical?.path);
 
   if (entity === undefined) return <main className="page muted">Загрузка…</main>;
   if (entity === null) {
@@ -237,7 +249,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
 
   const latestJob = jobs[0];
   const isModel = kind === 'models';
-  const step = nextStepFor(kind, entity, latestJob, OUTPUT_FORMATS);
+  const status = humanStatus(kind, entity, latestJob, OUTPUT_FORMATS);
   const canDelete = entity.status === 'draft' && entity.version === 0;
 
   async function onReplace(file: File | null) {
@@ -251,6 +263,19 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
     } finally {
       setReplacing(null);
     }
+  }
+
+  /** The status card's fix: open what does it, and bring it into view. */
+  function onFix(target: FixTarget) {
+    if (target === 'upload') {
+      inputRef.current?.click();
+      return;
+    }
+    if (target === 'properties' || target === 'more') setMoreOpen(true);
+    const id_ = target === 'more' ? 'more' : target;
+    requestAnimationFrame(() =>
+      document.getElementById(id_)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    );
   }
 
   async function runAction(label: string, action: () => Promise<unknown>, done?: string) {
@@ -275,17 +300,39 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
 
       <div className="row wrap title-row">
         <h2>{entity.name}</h2>
-        <StatusBadge status={entity.status} />
-        <ValidationBadge validation={entity.validation} hasSource={Boolean(entity.draftFiles.source)} />
         {entity.version > 0 && <span className="muted small">версия {entity.version}</span>}
-        <span className="spacer" />
-        <code className="muted small">{entity.id}</code>
       </div>
 
-      <NextStepBanner step={step} />
+      <StatusCard status={status} onFix={onFix} />
 
-      <section>
-        <h3>Просмотр</h3>
+      <section id="viewer">
+        <h3>{isModel ? 'Посмотреть модель' : 'Проверить анимацию на модели'}</h3>
+
+        {kind === 'models' && (
+          <div className="row wrap viewer-host">
+            <label htmlFor="guest">Проверить анимацию</label>
+            <select
+              id="guest"
+              value={guestAnimationId}
+              onChange={(e) => setGuestAnimationId(e.target.value)}
+              disabled={compatibleAnimations.length === 0}
+            >
+              <option value="">без анимации</option>
+              {compatibleAnimations.map((animation) => (
+                <option key={animation.id} value={animation.id}>
+                  {animation.name}
+                </option>
+              ))}
+            </select>
+            <span className="muted small">
+              {!entity.rigId
+                ? 'Сначала выберите риг — в «Подробностях».'
+                : compatibleAnimations.length === 0
+                  ? 'Анимаций на этом риге пока нет.'
+                  : 'Только анимации того же рига.'}
+            </span>
+          </div>
+        )}
 
         {kind === 'animations' && (
           <div className="row wrap viewer-host">
@@ -312,6 +359,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
           <Viewer
             modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
             {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
+            {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
             placeholder={
               // «Ждём» only while something is actually coming (11 §11.5): a
               // failed conversion leaves the record at `error`, not `pending`.
@@ -333,177 +381,192 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
         </ErrorBoundary>
       </section>
 
-      <EntityProperties kind={kind} entity={entity} rigs={rigs} />
-
-      <section id="validation">
-        <h3>Проверка</h3>
-        {entity.validation.issues.length === 0 ? (
-          <p className="muted">
-            {entity.validation.status === 'pending'
-              ? 'Ещё не проверялось — ждём конвертации.'
-              : 'Замечаний нет.'}
-          </p>
-        ) : (
-          <ul className="issues">
-            {entity.validation.issues.map((issue, index) => (
-              <li key={`${issue.code}-${index}`} className={`issue issue-${issue.severity}`}>
-                <div className="issue-head">
-                  <code>{issue.code}</code>
-                  <span className={`badge badge-${issue.severity}`}>
-                    {issue.severity === 'error' ? 'блокирует публикацию' : 'предупреждение'}
-                  </span>
-                </div>
-                {issue.message}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <ConversionSection job={latestJob} />
-
-      <MetadataSection metadata={entity.metadata} kind={kind} />
-
-      <section id="files">
-        <h3>Файлы</h3>
-        <table className="files">
-          <thead>
-            <tr>
-              <th>Файл</th>
-              <th>Размер</th>
-              <th>Хеш</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            <FileRow
-              label="исходник"
-              file={entity.draftFiles.source}
-              note="хранится, в API не отдаётся"
-              muted
-            />
-            <FileRow
-              label="канонический GLB"
-              file={entity.draftFiles.canonical}
-              note="из него строятся превью, метаданные и все форматы"
-            />
-            {OUTPUT_FORMATS.map((format) => (
-              <FileRow
-                key={format}
-                label={`выход · ${format}`}
-                file={entity.draftFiles.outputs[format]}
-                note={
-                  entity.draftFiles.outputs[format]
-                    ? format === 'usdz'
-                      ? 'не проверено на устройстве'
-                      : 'уходит на телефон'
-                    : 'не хватает для публикации'
-                }
-              />
-            ))}
-            {isModel && (
-              <FileRow
-                label="превью"
-                file={entity.draftFiles.thumbnail}
-                note={entity.draftFiles.thumbnail ? '' : 'снимите во вьюере выше'}
-              />
-            )}
-          </tbody>
-        </table>
-
-        <div className="row wrap">
-          <button type="button" className="secondary" onClick={() => inputRef.current?.click()}>
-            {replacing === null ? 'Заменить файл' : `Загрузка ${Math.round(replacing * 100)}%`}
-          </button>
-          <input
-            ref={inputRef}
-            type="file"
-            hidden
-            onChange={(e) => void onReplace(e.target.files?.[0] ?? null)}
-          />
-
-          <button
-            type="button"
-            className="secondary"
-            disabled={working !== null || !entity.draftFiles.source}
-            title="Прогнать исходник через Blender заново — например, после изменения конвертера"
-            onClick={() =>
-              void runAction(
-                'reconvert',
-                () => regenerateOutputs({ kind, entityId: entity.id, reconvert: true }),
-                'Переконвертация поставлена в очередь.',
-              )
-            }
-          >
-            {working === 'reconvert' ? 'Ставлю в очередь…' : 'Переконвертировать из исходника'}
-          </button>
-
-          <button
-            type="button"
-            className="secondary"
-            disabled={working !== null || !entity.draftFiles.canonical}
-            title="Пересобрать выходные форматы из канонического GLB"
-            onClick={() =>
-              void runAction(
-                'regen',
-                () => regenerateOutputs({ kind, entityId: entity.id }),
-                'Пересборка форматов поставлена в очередь.',
-              )
-            }
-          >
-            {working === 'regen' ? 'Ставлю в очередь…' : 'Пересобрать форматы'}
-          </button>
-        </div>
-      </section>
-
-      {isModel && (
-        <ExtractClips
-          modelId={entity.id}
-          clipNames={(entity as ModelDoc).metadata?.clipNames ?? []}
-        />
-      )}
-
       <PublishPanel kind={kind} entity={entity} />
 
-      {canDelete && (
-        <section className="danger-zone">
-          <h3>Удалить</h3>
-          <p className="muted small">
-            Удалять можно только то, что никогда не публиковалось. Опубликованные файлы не
-            удаляются никогда — телефон, который их скачал, не должен сломаться.
-          </p>
-          <button
-            type="button"
-            className="secondary danger-button"
-            disabled={working !== null}
-            onClick={() => setConfirmingDelete(true)}
-          >
-            Удалить «{entity.name}»
-          </button>
+      <details
+        id="more"
+        className="more"
+        open={moreOpen}
+        onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}
+      >
+        <summary>Подробности и дополнительные действия</summary>
 
-          <ConfirmDialog
-            open={confirmingDelete}
-            title={`Удалить «${entity.name}»`}
-            confirmLabel="Удалить"
-            tone="danger"
-            busy={working === 'delete'}
-            onConfirm={() =>
-              void runAction('delete', async () => {
-                await deleteEntity({ kind, entityId: entity.id });
-                setConfirmingDelete(false);
-                navigate('/');
-              }, 'Запись удалена.')
-            }
-            onCancel={() => setConfirmingDelete(false)}
-          >
-            <p>Запись будет удалена без возможности вернуть.</p>
-            <p className="muted small">
-              Загруженный файл останется в хранилище эмулятора — удаление записи по ошибке не
-              должно стоить исходника.
+        <div className="row wrap badges">
+          <StatusBadge status={entity.status} />
+          <ValidationBadge validation={entity.validation} hasSource={Boolean(entity.draftFiles.source)} />
+          <code className="muted small">{entity.id}</code>
+        </div>
+
+        <EntityProperties kind={kind} entity={entity} rigs={rigs} />
+
+        <section id="validation">
+          <h3>Проверка</h3>
+          {entity.validation.issues.length === 0 ? (
+            <p className="muted">
+              {entity.validation.status === 'pending'
+                ? 'Ещё не проверялось — ждём конвертации.'
+                : 'Замечаний нет.'}
             </p>
-          </ConfirmDialog>
+          ) : (
+            <ul className="issues">
+              {entity.validation.issues.map((issue, index) => (
+                <li key={`${issue.code}-${index}`} className={`issue issue-${issue.severity}`}>
+                  <div className="issue-head">
+                    <code>{issue.code}</code>
+                    <span className={`badge badge-${issue.severity}`}>
+                      {issue.severity === 'error' ? 'блокирует публикацию' : 'предупреждение'}
+                    </span>
+                  </div>
+                  {issue.message}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
-      )}
+
+        <ConversionSection job={latestJob} />
+
+        <MetadataSection metadata={entity.metadata} kind={kind} />
+
+        <section id="files">
+          <h3>Файлы</h3>
+          <table className="files">
+            <thead>
+              <tr>
+                <th>Файл</th>
+                <th>Размер</th>
+                <th>Хеш</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <FileRow
+                label="исходник"
+                file={entity.draftFiles.source}
+                note="хранится, в API не отдаётся"
+                muted
+              />
+              <FileRow
+                label="канонический GLB"
+                file={entity.draftFiles.canonical}
+                note="из него строятся превью, метаданные и все форматы"
+              />
+              {OUTPUT_FORMATS.map((format) => (
+                <FileRow
+                  key={format}
+                  label={`выход · ${format}`}
+                  file={entity.draftFiles.outputs[format]}
+                  note={
+                    entity.draftFiles.outputs[format]
+                      ? format === 'usdz'
+                        ? 'не проверено на устройстве'
+                        : 'уходит на телефон'
+                      : 'не хватает для публикации'
+                  }
+                />
+              ))}
+              {isModel && (
+                <FileRow
+                  label="превью"
+                  file={entity.draftFiles.thumbnail}
+                  note={entity.draftFiles.thumbnail ? '' : 'снимите во вьюере выше'}
+                />
+              )}
+            </tbody>
+          </table>
+
+          <div className="row wrap">
+            <button type="button" className="secondary" onClick={() => inputRef.current?.click()}>
+              {replacing === null ? 'Заменить файл' : `Загрузка ${Math.round(replacing * 100)}%`}
+            </button>
+            <input
+              ref={inputRef}
+              type="file"
+              hidden
+              onChange={(e) => void onReplace(e.target.files?.[0] ?? null)}
+            />
+
+            <button
+              type="button"
+              className="secondary"
+              disabled={working !== null || !entity.draftFiles.source}
+              title="Прогнать исходник через Blender заново — например, после изменения конвертера"
+              onClick={() =>
+                void runAction(
+                  'reconvert',
+                  () => regenerateOutputs({ kind, entityId: entity.id, reconvert: true }),
+                  'Переконвертация поставлена в очередь.',
+                )
+              }
+            >
+              {working === 'reconvert' ? 'Ставлю в очередь…' : 'Переконвертировать из исходника'}
+            </button>
+
+            <button
+              type="button"
+              className="secondary"
+              disabled={working !== null || !entity.draftFiles.canonical}
+              title="Пересобрать выходные форматы из канонического GLB"
+              onClick={() =>
+                void runAction(
+                  'regen',
+                  () => regenerateOutputs({ kind, entityId: entity.id }),
+                  'Пересборка форматов поставлена в очередь.',
+                )
+              }
+            >
+              {working === 'regen' ? 'Ставлю в очередь…' : 'Пересобрать форматы'}
+            </button>
+          </div>
+        </section>
+
+        {isModel && (
+          <ExtractClips
+            modelId={entity.id}
+            clipNames={(entity as ModelDoc).metadata?.clipNames ?? []}
+          />
+        )}
+
+        {canDelete && (
+          <section className="danger-zone">
+            <h3>Удалить</h3>
+            <p className="muted small">
+              Удалять можно только то, что никогда не публиковалось. Опубликованные файлы не
+              удаляются никогда — телефон, который их скачал, не должен сломаться.
+            </p>
+            <button
+              type="button"
+              className="secondary danger-button"
+              disabled={working !== null}
+              onClick={() => setConfirmingDelete(true)}
+            >
+              Удалить «{entity.name}»
+            </button>
+
+            <ConfirmDialog
+              open={confirmingDelete}
+              title={`Удалить «${entity.name}»`}
+              confirmLabel="Удалить"
+              tone="danger"
+              busy={working === 'delete'}
+              onConfirm={() =>
+                void runAction('delete', async () => {
+                  await deleteEntity({ kind, entityId: entity.id });
+                  setConfirmingDelete(false);
+                  navigate('/');
+                }, 'Запись удалена.')
+              }
+              onCancel={() => setConfirmingDelete(false)}
+            >
+              <p>Запись будет удалена без возможности вернуть.</p>
+              <p className="muted small">
+                Загруженный файл останется в хранилище эмулятора — удаление записи по ошибке не
+                должно стоить исходника.
+              </p>
+            </ConfirmDialog>
+          </section>
+        )}
+      </details>
     </main>
   );
 }

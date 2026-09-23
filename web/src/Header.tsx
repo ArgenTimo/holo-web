@@ -35,11 +35,12 @@ export function Header() {
         holo-web
       </NavLink>
 
+      {/* T6: the four actions are upload, view, check an animation on a model,
+          publish. Upload is here; the other three are on a record's screen. */}
       <nav className="nav">
         <NavLink to="/" end>
           Библиотека
         </NavLink>
-        <NavLink to="/rigs">Риги</NavLink>
         <NavLink to="/upload" className="nav-cta">
           Загрузить
         </NavLink>
@@ -51,43 +52,43 @@ export function Header() {
         <NavLink to="/" className={counts.failed > 0 ? 'pill danger' : 'pill busy'}>
           {counts.running > 0 && <span className="spinner" aria-hidden />}
           {[
-            counts.running > 0 ? `конвертация ${counts.running}` : null,
-            counts.queued > 0 ? `в очереди ${counts.queued}` : null,
-            counts.failed > 0 ? `ошибок ${counts.failed}` : null,
+            counts.running > 0 ? `конвертируется: ${counts.running}` : null,
+            counts.queued > 0 ? `ждут очереди: ${counts.queued}` : null,
+            counts.failed > 0 ? `не получилось: ${counts.failed}` : null,
           ]
             .filter(Boolean)
             .join(' · ')}
         </NavLink>
       )}
 
-      <span className="pill" title="То, по чему телефон узнаёт об изменениях каталога">
-        каталог&nbsp;v{catalogVersion ?? '—'}
-      </span>
-
-      <span className="pill" title="Форматы, которые получает телефон">
-        {OUTPUT_FORMATS.join(' · ')}
-      </span>
-
-      <span
-        className={publicBaseUrlIsUnreachable ? 'pill danger' : 'pill'}
-        title="Адрес, который нужно открыть на телефоне"
-      >
-        <code>{PUBLIC_BASE_URL || 'PUBLIC_BASE_URL не задан'}</code>
-        <button type="button" className="link" onClick={copyBaseUrl}>
-          {copied ? '✓' : 'копировать'}
-        </button>
-      </span>
-
       {publicBaseUrlIsUnreachable && (
         <span className="danger small" role="alert">
-          Телефон не откроет этот адрес — выполните <code>npm run lan-ip</code>
+          Телефон не откроет адрес сервиса — выполните <code>npm run lan-ip</code>
         </span>
       )}
 
-      <span className="muted small">{user?.email}</span>
-      <button type="button" className="link" onClick={() => void signOutOperator()}>
-        Выйти
-      </button>
+      <details className="header-menu">
+        <summary>Телефон и настройки ▾</summary>
+        <div className="header-menu-body">
+          <div>
+            <div className="muted small">Адрес для телефона</div>
+            <code>{PUBLIC_BASE_URL || 'PUBLIC_BASE_URL не задан'}</code>{' '}
+            <button type="button" className="link" onClick={copyBaseUrl}>
+              {copied ? '✓' : 'копировать'}
+            </button>
+          </div>
+          <div className="muted small" title="То, по чему телефон узнаёт об изменениях каталога">
+            Каталог, версия {catalogVersion ?? '—'} · форматы {OUTPUT_FORMATS.join(', ')}
+          </div>
+          <NavLink to="/rigs">Риги — скелеты и их кости</NavLink>
+          <div className="muted small">
+            {user?.email}{' '}
+            <button type="button" className="link" onClick={() => void signOutOperator()}>
+              Выйти
+            </button>
+          </div>
+        </div>
+      </details>
     </header>
   );
 }
