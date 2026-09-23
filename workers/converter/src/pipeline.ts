@@ -254,6 +254,8 @@ export async function runNormalizeJob(
 
     let modelPath = sourceLocal;
     let modelExtension: string = job.sourceFormat;
+    // Where an unresolved texture is looked for by file name (11 §11.6).
+    let searchRoot = dir;
 
     if (job.sourceFormat === 'zip') {
       const unpackDir = join(dir, 'unpacked');
@@ -261,6 +263,7 @@ export async function runNormalizeJob(
         const archive = await extractArchive(await readStoredBytes(job.sourcePath), unpackDir);
         modelPath = archive.modelPath;
         modelExtension = archive.modelExtension;
+        searchRoot = unpackDir;
       } catch (error) {
         if (error instanceof ZipContentError) {
           return {
@@ -284,6 +287,7 @@ export async function runNormalizeJob(
         input_extension: modelExtension,
         output_path: canonicalLocal,
         mode: job.entityType === 'models' ? 'model' : 'animation',
+        search_root: searchRoot,
       },
       timeoutS: deps.config.timeoutS,
     });

@@ -87,9 +87,20 @@ Normalisation, in order:
 
 1. Open or import the source into an empty scene.
 2. Set the scene to metres, scale length 1.0.
-3. Pack every image that can be packed, collecting the ones that cannot — that
-   collection is how a missing texture gets named (§11.6).
-4. Export GLB with `export_yup=True` and `export_animation_mode='ACTIONS'`, so
+3. Drop what is not runtime content: hidden objects (listed in the job as
+   `droppedObjects`), empties that parent nothing, and **leaf bones named
+   `*_end`/`.end` that no vertex is weighted to** — the bone an FBX export adds
+   to every chain. Each dropped bone is listed in `droppedObjects` as type
+   `BONE`.
+4. **Strip armature prefixes from action names**: `Rig|Rig|Idle_Breathe` →
+   `Idle_Breathe`, the part after the last `|`. The FBX importer adds one
+   prefix per round trip. Fixed in the file, not on the wire, so `clips[].name`
+   in the catalog and the clip name inside the GLB stay the same string — the
+   phone looks the clip up by it.
+5. Relink textures the importer could not find (§11.6), then pack every image
+   that can be packed, collecting the ones that cannot — that collection is how
+   a missing texture gets named.
+6. Export GLB with `export_yup=True` and `export_animation_mode='ACTIONS'`, so
    that every Blender action becomes a separate named clip.
 
 The canonical GLB is written to `…/model.glb` (models) or `…/animation.glb`
@@ -173,13 +184,23 @@ always does. When the file is opened somewhere else, those references break
 silently: the export succeeds, the model arrives white, and nothing in the
 pipeline has complained.
 
-Three things prevent that. Measured, and not in the order one would guess:
+Four things prevent that. Measured, and not in the order one would guess:
 
 1. **The archive is what makes the path resolve.** A `.zip` is unpacked to a
    temp directory and the model is opened from inside it, so its relative
    texture paths point at files that are actually there — the way they did on
    the artist's machine. A bare `.blend` uploaded on its own cannot work: the
    texture it names was never sent.
+
+   **But an FBX looks only below its own folder.** It records the texture's
+   absolute path on the artist's machine; Blender's importer then searches the
+   FBX's directory recursively by file name. A `.zip` laid out as
+   `model/hero.fbx` + `textures/skin.png` therefore arrived white (measured
+   2026-09-22). The converter now searches the **whole unpacked archive** for
+   an unresolved image's file name and relinks it when exactly one file
+   matches; the job result lists it under `relinked_images`. Two candidates
+   with the same name are ambiguous and are left for `TEXTURES_MISSING` to
+   name.
 
 2. **A resolvable texture is embedded by the glTF exporter itself**, by reading
    the file. Packing before export is *not* what saves it — that was measured

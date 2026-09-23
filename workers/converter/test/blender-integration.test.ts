@@ -20,6 +20,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blenderVersion, runBlender } from '../src/blender';
 import { inspectGlb } from '../src/gltf-metadata';
 import { extractArchive } from '../src/workspace';
+import { validateContent } from '@holo/shared';
+
 import { aValidModelGlb, buildGlb } from './support/glb-fixtures';
 
 const BLENDER = process.env['BLENDER_BIN'] || 'blender';
@@ -424,6 +426,221 @@ describe.skipIf(!available)('a .zip carrying a model and its textures (11 §11.2
     if (!inspection.ok) return;
     expect(inspection.inspection.textureMaxSize).toBe(64);
   });
+});
+
+/**
+ * Writes an `.fbx` the way Blender's own exporter does by default — which is
+ * what adds `Head_end` and, on import, `Rig|Rig|…` (measured 2026-09-22).
+ *
+ * The texture, when there is one, is written to `<outDir>/textures/` and its
+ * *absolute* path is what the FBX records; the caller moves or deletes it to
+ * reproduce an artist's machine that is not this one.
+ */
+async function buildFbx(
+  outPath: string,
+  options: { texture: boolean; weightedEndBone?: boolean; saveAsBlend?: boolean },
+): Promise<void> {
+  const script = join(dir, 'mkfbx.py');
+  await writeFile(
+    script,
+    `
+import bpy, os, sys
+out = sys.argv[sys.argv.index('--') + 1]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+arm_data = bpy.data.armatures.new("Rig"); arm = bpy.data.objects.new("Rig", arm_data)
+bpy.context.scene.collection.objects.link(arm)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode='EDIT')
+prev = None
+for name, h, t in (("Hips",(0,0,0),(0,0,0.8)),("Spine",(0,0,0.8),(0,0,1.3)),("Head",(0,0,1.3),(0,0,1.7))):
+    b = arm_data.edit_bones.new(name); b.head, b.tail = h, t
+    if prev: b.parent = prev; b.use_connect = True
+    prev = b
+${options.weightedEndBone ? 'tail = arm_data.edit_bones.new("Tail_end"); tail.head, tail.tail = (0,0.2,0.5), (0,0.6,0.5); tail.parent = arm_data.edit_bones["Hips"]' : ''}
+bpy.ops.object.mode_set(mode='OBJECT')
+bpy.ops.mesh.primitive_cube_add(size=1.7, location=(0,0,0.85))
+mesh = bpy.context.active_object; mesh.name = "Body"
+mesh.modifiers.new("Armature", 'ARMATURE').object = arm
+mesh.parent = arm
+for n in ("Hips","Spine","Head"): mesh.vertex_groups.new(name=n)
+for v in mesh.data.vertices: mesh.vertex_groups["Hips"].add([v.index], 1.0, 'REPLACE')
+${options.weightedEndBone ? 'g = mesh.vertex_groups.new(name="Tail_end"); g.add([0], 0.5, "REPLACE")' : ''}
+mat = bpy.data.materials.new("Skin"); mat.use_nodes = True
+${
+  options.texture
+    ? `os.makedirs(os.path.join(os.path.dirname(out), "textures"), exist_ok=True)
+tex_path = os.path.join(os.path.dirname(out), "textures", "skin_diffuse.png")
+img = bpy.data.images.new("skin_diffuse", 64, 64)
+img.filepath_raw = tex_path; img.file_format = 'PNG'; img.save()
+img.filepath = tex_path; img.source = 'FILE'; img.reload()
+tex = mat.node_tree.nodes.new("ShaderNodeTexImage"); tex.image = img
+mat.node_tree.links.new(mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"], tex.outputs["Color"])`
+    : ''
+}
+mesh.data.materials.append(mat)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode='POSE')
+for action_name, bone, angle in (("Idle_Breathe","Spine",-0.2), ("Sit_Down","Spine",-1.0)):
+    a = bpy.data.actions.new(action_name); a.use_fake_user = True
+    arm.animation_data_create(); arm.animation_data.action = a
+    pb = arm.pose.bones[bone]; pb.rotation_mode='XYZ'
+    pb.rotation_euler=(0,0,0); pb.keyframe_insert("rotation_euler", frame=1)
+    pb.rotation_euler=(angle,0,0); pb.keyframe_insert("rotation_euler", frame=49)
+bpy.ops.object.mode_set(mode='OBJECT')
+${options.saveAsBlend ? 'bpy.ops.wm.save_as_mainfile(filepath=out)' : 'bpy.ops.export_scene.fbx(filepath=out)'}
+`,
+  );
+
+  await new Promise<void>((settle, fail) => {
+    const child = spawn(
+      BLENDER,
+      ['-b', '--factory-startup', '--python', script, '--', outPath],
+      { stdio: 'ignore' },
+    );
+    child.on('error', fail);
+    child.on('close', (code) => (code === 0 ? settle() : fail(new Error(`blender exited ${code}`))));
+  });
+}
+
+async function normaliseFbx(fbx: string, output: string, searchRoot?: string) {
+  const result = await run('normalize.py', {
+    input_path: fbx,
+    input_extension: 'fbx',
+    output_path: output,
+    mode: 'model',
+    ...(searchRoot ? { search_root: searchRoot } : {}),
+  });
+  const inspection = await inspectGlb(new Uint8Array(await readFile(output)));
+  if (!inspection.ok) throw new Error(`canonical GLB did not parse: ${JSON.stringify(inspection)}`);
+  return { result, glb: inspection.inspection };
+}
+
+describe.skipIf(!available)('normalize.py and an FBX round trip (11 §11.2)', () => {
+  let plain: { result: Awaited<ReturnType<typeof run>>; glb: Awaited<ReturnType<typeof normaliseFbx>>['glb'] };
+
+  beforeAll(async () => {
+    const fbxDir = join(dir, 'fbx-plain');
+    await mkdir(fbxDir, { recursive: true });
+    await buildFbx(join(fbxDir, 'character.fbx'), { texture: true });
+    plain = await normaliseFbx(join(fbxDir, 'character.fbx'), join(dir, 'fbx-plain.glb'));
+  }, 120_000);
+
+  // The exporter adds one per chain; the rig never declared it.
+  it('drops the leaf bone FBX adds to every chain', () => {
+    expect(plain.result.ok).toBe(true);
+    expect(plain.glb.boneNames).toEqual(['Hips', 'Spine', 'Head']);
+    expect(plain.result.result?.['dropped_bones']).toEqual([{ armature: 'Rig', bone: 'Head_end' }]);
+  });
+
+  it('reports the dropped bone beside the dropped objects', () => {
+    const dropped = plain.result.result?.['dropped_objects'] as { name: string; type: string }[];
+    expect(dropped).toContainEqual(expect.objectContaining({ name: 'Rig/Head_end', type: 'BONE' }));
+  });
+
+  // What reaches the catalog as clips[].name, and what the phone looks up.
+  it('names clips without the armature prefixes FBX adds', () => {
+    expect(plain.glb.clips.map((clip) => clip.name).sort()).toEqual(['Idle_Breathe', 'Sit_Down']);
+  });
+
+  it('still animates: the clips keep their duration', () => {
+    for (const clip of plain.glb.clips) expect(clip.durationS).toBeGreaterThan(1.9);
+  });
+
+  /**
+   * Built as a .blend, not an FBX: an FBX export would give `Tail_end` a
+   * `Tail_end_end` child, and the no-children rule alone would keep it — which
+   * is exactly how an earlier version of this test passed without the weight
+   * check (red-proof `weighted-end-bone-dropped`).
+   */
+  it('keeps a leaf bone named *_end that actually deforms the mesh', async () => {
+    const blendDir = join(dir, 'weighted-end');
+    await mkdir(blendDir, { recursive: true });
+    const blend = join(blendDir, 'character.blend');
+    await buildFbx(blend, { texture: false, weightedEndBone: true, saveAsBlend: true });
+
+    const result = await run('normalize.py', {
+      input_path: blend,
+      input_extension: 'blend',
+      output_path: join(dir, 'weighted-end.glb'),
+      mode: 'model',
+    });
+    const inspection = await inspectGlb(new Uint8Array(await readFile(join(dir, 'weighted-end.glb'))));
+
+    expect(result.result?.['dropped_bones']).toEqual([]);
+    expect(inspection.ok && inspection.inspection.boneNames).toContain('Tail_end');
+  }, 120_000);
+});
+
+describe.skipIf(!available)('normalize.py and an FBX’s textures (11 §11.6)', () => {
+  /**
+   * The measured failure: the FBX records the texture's path on the artist's
+   * machine, and the importer looks only below the FBX's own folder — so
+   * `model/hero.fbx` + `textures/skin.png` in one .zip arrived white.
+   */
+  it('finds a texture that travelled in the .zip beside the model folder', async () => {
+    const staging = join(dir, 'fbx-staging');
+    await mkdir(staging, { recursive: true });
+    await buildFbx(join(staging, 'character.fbx'), { texture: true });
+
+    const archive = zipSync({
+      'model/character.fbx': new Uint8Array(await readFile(join(staging, 'character.fbx'))),
+      'textures/skin_diffuse.png': new Uint8Array(
+        await readFile(join(staging, 'textures', 'skin_diffuse.png')),
+      ),
+    });
+    // The path the FBX recorded no longer resolves: this is not the artist's machine.
+    await rm(join(staging, 'textures'), { recursive: true });
+
+    const unpacked = join(dir, 'fbx-unpacked');
+    const extracted = await extractArchive(archive, unpacked);
+    const { result, glb } = await normaliseFbx(extracted.modelPath, join(dir, 'fbx-zip.glb'), unpacked);
+
+    expect(result.result?.['missing_images']).toEqual([]);
+    expect(glb.textureCount).toBe(1);
+    expect(glb.textureMaxSize).toBe(64);
+    expect(result.result?.['relinked_images']).toEqual([
+      { image: 'skin_diffuse', path: 'textures/skin_diffuse.png' },
+    ]);
+  }, 120_000);
+
+  it('names the texture when the .zip does not carry it', async () => {
+    const staging = join(dir, 'fbx-staging-lost');
+    await mkdir(staging, { recursive: true });
+    await buildFbx(join(staging, 'character.fbx'), { texture: true });
+    const archive = zipSync({
+      'model/character.fbx': new Uint8Array(await readFile(join(staging, 'character.fbx'))),
+    });
+    await rm(join(staging, 'textures'), { recursive: true });
+
+    const unpacked = join(dir, 'fbx-unpacked-lost');
+    const extracted = await extractArchive(archive, unpacked);
+    const { result } = await normaliseFbx(extracted.modelPath, join(dir, 'fbx-lost.glb'), unpacked);
+
+    const missing = result.result?.['missing_images'] as string[];
+    expect(missing).toHaveLength(1);
+    expect(missing[0]).toContain('skin_diffuse.png');
+  }, 120_000);
+
+  // Not silently: an untextured model is legitimate but usually a mistake.
+  it('warns TEXTURES_NONE when the FBX uses no texture at all', async () => {
+    const fbxDir = join(dir, 'fbx-untextured');
+    await mkdir(fbxDir, { recursive: true });
+    await buildFbx(join(fbxDir, 'character.fbx'), { texture: false });
+
+    const { result, glb } = await normaliseFbx(join(fbxDir, 'character.fbx'), join(dir, 'fbx-untextured.glb'));
+    const validation = validateContent(
+      {
+        kind: 'models',
+        rig: null,
+        inspection: { ok: true, inspection: glb },
+        missingTextures: result.result?.['missing_images'] as string[],
+      },
+      { toDate: () => new Date(0), toMillis: () => 0 },
+    );
+
+    expect(validation.status).toBe('warn');
+    expect(validation.issues.map((issue) => issue.code)).toEqual(['TEXTURES_NONE']);
+  }, 120_000);
 });
 
 describe.skipIf(available)('Blender integration (skipped)', () => {

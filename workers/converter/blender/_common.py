@@ -105,6 +105,165 @@ def drop_non_runtime_objects():
     return dropped
 
 
+def _find_by_basename(root, basename):
+    """Every file under `root` whose name is `basename`, ignoring case."""
+    wanted = basename.lower()
+    found = []
+    for directory, _dirs, files in os.walk(root):
+        for name in files:
+            if name.lower() == wanted:
+                found.append(os.path.join(directory, name))
+    return sorted(found)
+
+
+def relink_images(search_root):
+    """Points unresolved images at a file of the same name under `search_root`.
+
+    An FBX stores the path the texture had on the artist's machine. Blender's
+    importer then looks for it only *below the FBX's own folder*, so a `.zip`
+    laid out as `model/hero.fbx` + `textures/skin.png` arrives white although
+    the texture was sent (measured, 2026-09-22). Searching the whole unpacked
+    archive by file name finds it. More than one candidate is ambiguous and is
+    left alone — `pack_images` will then name it as missing.
+
+    Returns `[{image, path}]` for what was relinked, for the job log.
+    """
+    relinked = []
+    if not search_root or not os.path.isdir(search_root):
+        return relinked
+    for image in bpy.data.images:
+        if image.source != "FILE" or image.packed_file is not None:
+            continue
+        current = bpy.path.abspath(image.filepath) if image.filepath else ""
+        if current and os.path.exists(current):
+            continue
+        basename = bpy.path.basename(image.filepath or image.name)
+        if not basename:
+            continue
+        candidates = _find_by_basename(search_root, basename)
+        if len(candidates) != 1:
+            continue
+        image.filepath = candidates[0]
+        image.reload()
+        relinked.append({"image": image.name, "path": os.path.relpath(candidates[0], search_root)})
+    return relinked
+
+
+END_BONE_SUFFIXES = ("_end", ".end")
+
+
+def _weighted_group_names():
+    """Vertex-group names that carry any weight on any mesh."""
+    names = set()
+    for obj in bpy.data.objects:
+        if obj.type != "MESH":
+            continue
+        used = set()
+        for vertex in obj.data.vertices:
+            for group in vertex.groups:
+                if group.weight > 0.0:
+                    used.add(group.group)
+        for group in obj.vertex_groups:
+            if group.index in used:
+                names.add(group.name)
+    return names
+
+
+def _action_fcurves(action):
+    """F-curves of an action, for both the legacy and the layered action API."""
+    curves = list(getattr(action, "fcurves", None) or [])
+    for layer in getattr(action, "layers", []) or []:
+        for strip in getattr(layer, "strips", []) or []:
+            for bag in getattr(strip, "channelbags", []) or []:
+                curves.extend((bag, curve) for curve in bag.fcurves)
+    return curves
+
+
+def _remove_bone_curves(bone_names):
+    for action in bpy.data.actions:
+        for entry in _action_fcurves(action):
+            owner, curve = entry if isinstance(entry, tuple) else (action, entry)
+            for name in bone_names:
+                if f'pose.bones["{name}"]' in curve.data_path:
+                    try:
+                        owner.fcurves.remove(curve)
+                    except (RuntimeError, ReferenceError):
+                        pass
+                    break
+
+
+def drop_end_bones():
+    """Removes the leaf bones an FBX round trip adds to every chain.
+
+    Blender's FBX exporter appends `Head_end` and friends (`add_leaf_bones`,
+    default on), and the importer brings them back as real bones — so a model
+    that went through FBX carries a bone the rig never declared and raises
+    `BONES_EXTRA` every time. A bone is dropped only when all three hold: its
+    name ends in `_end`/`.end`, it has no children, and no vertex is weighted to
+    it. A deforming bone that happens to be named `*_end` is kept.
+    """
+    weighted = _weighted_group_names()
+    dropped = []
+    for arm in [obj for obj in bpy.data.objects if obj.type == "ARMATURE"]:
+        doomed = [
+            bone.name
+            for bone in arm.data.bones
+            if bone.name.lower().endswith(END_BONE_SUFFIXES)
+            and len(bone.children) == 0
+            and bone.name not in weighted
+        ]
+        if not doomed:
+            continue
+        bpy.context.view_layer.objects.active = arm
+        for obj in bpy.context.view_layer.objects:
+            obj.select_set(obj == arm)
+        bpy.ops.object.mode_set(mode="EDIT")
+        for name in doomed:
+            edit_bone = arm.data.edit_bones.get(name)
+            if edit_bone is not None:
+                arm.data.edit_bones.remove(edit_bone)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        _remove_bone_curves(doomed)
+        dropped.extend({"armature": arm.name, "bone": name} for name in doomed)
+    return dropped
+
+
+def drop_leaf_empties():
+    """Removes empties that parent nothing — end markers some exporters write.
+
+    An empty with children is structure (an FBX root, a group) and stays.
+    """
+    dropped = []
+    for obj in list(bpy.data.objects):
+        if obj.type == "EMPTY" and len(obj.children) == 0:
+            dropped.append({"name": obj.name, "type": obj.type, "reason": "пустышка без потомков"})
+            bpy.data.objects.remove(obj, do_unlink=True)
+    return dropped
+
+
+def normalise_action_names():
+    """`Rig|Rig|Idle_Breathe` -> `Idle_Breathe` (11 §11.7).
+
+    The FBX importer prefixes every action with the armature's name, once per
+    round trip. The clip name reaches the catalog as `clips[].name` and is what
+    the phone looks a clip up by, so it is fixed here — in the file — rather
+    than on the wire, where it would stop matching the GLB.
+
+    Returns `[{from, to}]` for what was renamed.
+    """
+    renamed = []
+    for action in list(bpy.data.actions):
+        if "|" not in action.name:
+            continue
+        target = action.name.split("|")[-1].strip()
+        if not target:
+            continue
+        original = action.name
+        action.name = target
+        renamed.append({"from": original, "to": action.name})
+    return renamed
+
+
 def pack_images():
     """Packs every image that can be packed, and names the ones that cannot.
 

@@ -51,6 +51,7 @@ const DRAFT_PATHS = 'functions/src/lib/draft-paths.ts';
 const VALIDATION = 'shared/src/validation-rules.ts';
 const GLTF_METADATA = 'workers/converter/src/gltf-metadata.ts';
 const SHARED_DOMAIN = 'shared/src/domain.ts';
+const COMMON_PY = 'workers/converter/blender/_common.py';
 const UPLOAD_CHECKS = 'web/src/lib/upload-checks.ts';
 const STATUS_LABELS = 'web/src/lib/status-labels.ts';
 
@@ -917,6 +918,57 @@ const MUTATIONS = [
     find: "  if (validation.status === 'pending' && !hasSource) return 'файл не загружен';",
     replace: '',
     expectFail: ['does not say «ожидает» for a draft whose file never arrived'],
+  },
+  // --- T2 (night 2026-09-22): what an FBX round trip adds, and what it loses.
+  {
+    id: 'fbx-end-bones-kept',
+    filter: 'blender-integration',
+    guarantee: 'the leaf *_end bone an FBX export adds is dropped (04 §4.4)',
+    workspace: '@holo/converter',
+    file: NORMALIZE_PY,
+    find: '        result["dropped_bones"] = drop_end_bones()',
+    replace: '        result["dropped_bones"] = []',
+    expectFail: ['drops the leaf bone FBX adds to every chain', 'reports the dropped bone beside'],
+  },
+  {
+    id: 'weighted-end-bone-dropped',
+    filter: 'blender-integration',
+    guarantee: 'a bone named *_end that deforms the mesh is kept',
+    workspace: '@holo/converter',
+    file: COMMON_PY,
+    find: '            and bone.name not in weighted\n',
+    replace: '\n',
+    expectFail: ['keeps a leaf bone named *_end that actually deforms the mesh'],
+  },
+  {
+    id: 'fbx-clip-prefixes-kept',
+    filter: 'blender-integration',
+    guarantee: 'clip names reach the catalog without Rig|Rig| prefixes (11 §11.7)',
+    workspace: '@holo/converter',
+    file: NORMALIZE_PY,
+    find: '        result["renamed_actions"] = normalise_action_names()',
+    replace: '        result["renamed_actions"] = []',
+    expectFail: ['names clips without the armature prefixes FBX adds'],
+  },
+  {
+    id: 'fbx-textures-not-relinked',
+    filter: 'blender-integration',
+    guarantee: 'an FBX texture that travelled in the .zip is found by file name (11 §11.6)',
+    workspace: '@holo/converter',
+    file: NORMALIZE_PY,
+    find: '        result["relinked_images"] = relink_images(params.get("search_root"))',
+    replace: '        result["relinked_images"] = []',
+    expectFail: ['finds a texture that travelled in the .zip'],
+  },
+  {
+    id: 'no-textures-silent',
+    filter: 'blender-integration',
+    guarantee: 'a model with no texture at all is flagged TEXTURES_NONE, not passed silently',
+    workspace: '@holo/converter',
+    file: VALIDATION,
+    find: '    if (glb.textureCount === 0) {',
+    replace: '    if (false) {',
+    expectFail: ['warns TEXTURES_NONE when the FBX uses no texture at all'],
   },
 ];
 

@@ -2,11 +2,12 @@
 
 Params:
   input_path, input_extension, output_path, mode ("model" | "animation"),
-  result_path
+  result_path, search_root (optional: where to look for unresolved textures)
 
 Result:
   { ok, blender_version, missing_images[], actions[], mesh_count,
-    armature_count, error? }
+    armature_count, dropped_objects[], dropped_bones[], renamed_actions[],
+    relinked_images[], error? }
 """
 
 import traceback
@@ -20,11 +21,15 @@ from _common import (  # noqa: E402
     action_names,
     armatures,
     delete_objects,
+    drop_end_bones,
+    drop_leaf_empties,
     drop_non_runtime_objects,
     import_source,
     meshes,
+    normalise_action_names,
     pack_images,
     read_params,
+    relink_images,
     reset_scene,
     write_result,
 )
@@ -67,7 +72,24 @@ def main():
         # widgets and the reference geometry are all in there, all hidden, and
         # all exported by default. Left in, they arrive as a second model inside
         # the first (11 §11.3).
-        result["dropped_objects"] = drop_non_runtime_objects()
+        result["dropped_objects"] = drop_non_runtime_objects() + drop_leaf_empties()
+
+        # What an FBX round trip adds (11 §11.2): a leaf bone per chain and
+        # the armature's name in front of every action.
+        result["dropped_bones"] = drop_end_bones()
+        result["dropped_objects"] += [
+            {
+                "name": f'{entry["armature"]}/{entry["bone"]}',
+                "type": "BONE",
+                "reason": "концевая кость без веса (добавляет экспорт FBX)",
+            }
+            for entry in result["dropped_bones"]
+        ]
+        result["renamed_actions"] = normalise_action_names()
+
+        # Textures the importer could not find beside the model, found anywhere
+        # in the uploaded archive by file name (11 §11.6).
+        result["relinked_images"] = relink_images(params.get("search_root"))
 
         # 11 §11.3 step 3. A texture that cannot be packed does not abort the
         # job — it is reported, and the model is produced anyway, so the
