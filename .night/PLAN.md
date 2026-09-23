@@ -6,7 +6,7 @@ The first `todo`/`in_progress` task is the next one to take.
 | Task | Status | Notes |
 |---|---|---|
 | T0 Preflight | done | branch, STATUS.md commit, toolchain, emulators, health, tests, red-proof |
-| T1 Status honesty | todo | conversion failure → validation.error; intake rejects .obj / bare .gltf; audit every "pending" |
+| T1 Status honesty | done | conversion failure → validation.error; intake rejects .obj / bare .gltf; audit every "pending" |
 | T2 FBX defects | todo | drop `*_end`/leaf empties; clip names last `\|` segment; textures from .zip, TEXTURES_NONE |
 | T3 Hidden geometry for all sources | todo | strip hidden in canonical-GLB normalisation |
 | T4 Format matrix as a test | todo | fixture per format, live service, textures/rig/clips/tris |

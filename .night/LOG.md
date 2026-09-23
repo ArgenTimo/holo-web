@@ -25,3 +25,20 @@
     no canonical GLB does — including after a failed job.
 
 T0 → done.
+
+## Iteration 1 (cont.) — T1 status honesty → done (`0fc35a3`)
+
+- Final job failure → `validation.status=error` with the job's code/message,
+  written in the job's own transaction; retry keeps `pending`; superseded
+  upload untouched; earlier issues kept. Same on lease-expiry failure.
+- `.obj` / bare `.gltf` refused in the browser before `setDoc` and again in
+  the trigger; `.obj` inside `.zip` refused by the converter
+  (`SOURCE_FORMAT_UNSUPPORTED`, «нужна модель со скелетом»).
+- "pending" audit: set at draft creation (true: upload coming), on intake of a
+  source (true: job queued), on extract-clip record creation (true: job
+  queued). Now false cases fixed: final job failure; draft whose upload never
+  finished (label «файл не загружен»); viewer placeholder after failure.
+  Remaining honest-but-unhelpful case: worker not running → stays pending
+  (true, something *is* waiting). Surfaced for T6.
+- `storage.rules` deliberately left accepting obj/gltf — see decision 0020.
+- Tests: 429 passed, 4 skipped. red-proof: 10 new mutations, 10 red.
