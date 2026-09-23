@@ -61,3 +61,14 @@ T0 → done.
   «Перегенерировать» with reconvert (`npm run regenerate`). Not run on the
   owner's data.
 - 5 new mutations, 5 red (9.5 min — each runs the Blender suite).
+
+## Iteration 1 (cont.) — T3 hidden geometry → done (`1d75ad3`)
+
+- Measured: default exports of a .blend with a hidden high-poly deliver it
+  visible in .glb, .fbx and .usdz (960 tris each). USD also turns a
+  bone-parented mesh into a plain child of the rig's root.
+- Rule: in a model with a skinned mesh, drop meshes neither skinned nor in the
+  skinned armature's hierarchy (decision 0021). Same character → 74 triangles
+  from .blend/.glb/.fbx/.usdz.
+- Cost recorded in 0021: an unparented static accessory is dropped (and listed).
+- Converter suite: 99 passed, 2 skipped. 2 mutations, both red.
