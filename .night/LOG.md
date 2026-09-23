@@ -42,3 +42,22 @@ T0 → done.
   (true, something *is* waiting). Surfaced for T6.
 - `storage.rules` deliberately left accepting obj/gltf — see decision 0020.
 - Tests: 429 passed, 4 skipped. red-proof: 10 new mutations, 10 red.
+
+## Iteration 1 (cont.) — T2 FBX defects → done (`1f81f1f`)
+
+- Reproduced all three with a generated FBX before fixing: `Head_end`;
+  `Rig|Rig|Idle_Breathe`; texture lost when the zip has `model/x.fbx` +
+  `textures/skin.png` (importer searches only below the FBX's folder).
+  A texture in a *subfolder of the FBX's folder* was found even before.
+- Fixes in `normalize.py`/`_common.py`: drop weightless childless `*_end`
+  bones and childless empties; rename actions to last `|` segment in the file
+  (wire and GLB stay equal — renaming only on the wire would have broken the
+  phone's clip lookup); relink unresolved images by basename across the
+  unpacked archive (unique match only).
+- red-proof found a hole in my own test: the weighted `Tail_end` fixture was
+  an FBX, whose export adds `Tail_end_end`, so the child rule kept the bone
+  and the weight rule was untested. Rebuilt as a `.blend`; now red.
+- Existing records converted before this keep their old names/bones until
+  «Перегенерировать» with reconvert (`npm run regenerate`). Not run on the
+  owner's data.
+- 5 new mutations, 5 red (9.5 min — each runs the Blender suite).
