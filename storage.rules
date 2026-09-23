@@ -1,0 +1,50 @@
+rules_version = '2';
+
+// 07 §7.1 — clients upload into drafts/ and never read from Storage directly;
+// every byte the mobile app receives is streamed by the API (02 §2.4 rule 3).
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function mb(n) {
+      return n * 1024 * 1024;
+    }
+
+    // 04 §4.2. The operator uploads exactly two things: a source in one of the
+    // accepted formats (11 §11.2) and a thumbnail captured in the viewer
+    // (04 §4.8). The canonical GLB and the output formats are written by the
+    // converter through the Admin SDK, so a client writing them is refused.
+    function isSource(fileName) {
+      return fileName.matches('source[.](blend|fbx|glb|gltf|obj|usdz|zip)');
+    }
+
+    function withinLimit(fileName) {
+      return (isSource(fileName)            && request.resource.size <= mb(200))
+          || (fileName == 'thumbnail.png'   && request.resource.size <= mb(2));
+    }
+
+    match /drafts/models/{modelId}/{uploadId}/{fileName} {
+      // The viewer loads the canonical GLB the converter produced (11 §11.8).
+      allow read: if signedIn();
+      allow write: if signedIn() && withinLimit(fileName);
+    }
+
+    match /drafts/animations/{animationId}/{uploadId}/{fileName} {
+      allow read: if signedIn();
+      allow write: if signedIn() && withinLimit(fileName);
+    }
+
+    // published/ is written only by the publish callable through the Admin SDK,
+    // and is never read by a client: the API streams those bytes (02 §2.4).
+    match /published/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

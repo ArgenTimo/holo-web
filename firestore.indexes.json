@@ -1,0 +1,41 @@
+{
+  "indexes": [
+    {
+      "//": "The detail screen shows a record's conversion jobs newest first (06 §6.3a).",
+      "collectionGroup": "conversionJobs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entityId", "order": "ASCENDING" },
+        { "fieldPath": "queuedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "//": "The worker claims the oldest queued job (11 §11.5).",
+      "collectionGroup": "conversionJobs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "queuedAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "//": "The catalog reads published entities only (05 §5.2).",
+      "collectionGroup": "models",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "publishedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "//": "The catalog, and the per-rig command uniqueness check (03 §3.5).",
+      "collectionGroup": "animations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "rigId", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

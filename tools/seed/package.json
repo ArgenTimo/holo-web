@@ -1,0 +1,20 @@
+{
+  "name": "@holo/seed",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Creates the operator account and a sample rig in the emulators.",
+  "main": "lib/seed.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "seed": "tsc -p tsconfig.json && node lib/seed.js"
+  },
+  "dependencies": {
+    "@holo/shared": "*",
+    "firebase-admin": "^13.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.9",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,572 @@
+import { useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+
+import type {
+  AnimationDoc,
+  ConversionJobDoc,
+  EntityKind,
+  FileRef,
+  ModelDoc,
+  ModelMetadata,
+  RigDoc,
+} from '@holo/shared';
+
+import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ErrorBoundary } from '../components/ErrorBoundary';
+import { EntityProperties } from '../components/EntityProperties';
+import { ExtractClips } from '../components/ExtractClips';
+import { StatusCard } from '../components/NextStep';
+import { PublishPanel } from '../components/PublishPanel';
+import { OUTPUT_FORMATS } from '../lib/config';
+import { deleteEntity, regenerateOutputs,  } from '../lib/callables';
+import { describeCallableError } from '../lib/errors';
+import { useAnimations, useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
+import { humanStatus, type FixTarget } from '../lib/human-status';
+import { useStorageUrl } from '../lib/storage-urls';
+import { uploadThumbnail } from '../lib/thumbnail';
+import { useToast } from '../lib/toast';
+import { replaceSource } from '../lib/upload';
+import { Viewer } from '../viewer/Viewer';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
+}
+
+function FileRow({
+  label,
+  file,
+  note,
+  muted,
+}: {
+  label: string;
+  file: FileRef | undefined;
+  note?: string;
+  muted?: boolean;
+}) {
+  return (
+    <tr className={muted ? 'row-muted' : undefined}>
+      <td>{label}</td>
+      {file ? (
+        <>
+          <td>{formatBytes(file.sizeBytes)}</td>
+          <td>
+            <code className="hash" title={file.contentHash}>
+              {file.contentHash.replace('sha256:', '').slice(0, 10)}…
+            </code>
+          </td>
+        </>
+      ) : (
+        <td className="muted" colSpan={2}>
+          —
+        </td>
+      )}
+      <td className="muted small">{note ?? ''}</td>
+    </tr>
+  );
+}
+
+function ConversionSection({ job }: { job: ConversionJobDoc | undefined }) {
+  if (!job) {
+    return (
+      <section id="conversion">
+        <h3>Конвертация</h3>
+        <p className="muted">Ещё не запускалась.</p>
+      </section>
+    );
+  }
+
+  const dropped = job.droppedObjects ?? [];
+
+  return (
+    <section id="conversion">
+      <h3>Конвертация</h3>
+
+      <div className={job.status === 'failed' ? 'panel panel-failed' : 'panel'}>
+        <div className="row wrap">
+          <ConversionBadge job={job} />
+          {job.status === 'done' && <span className="badge badge-ok">готово</span>}
+          {job.blenderVersion && <span className="muted small">Blender {job.blenderVersion}</span>}
+          {job.attempt > 1 && <span className="muted small">попытка {job.attempt}</span>}
+        </div>
+
+        {job.error && (
+          <p className="error">
+            <strong>{job.error.code}</strong> — {job.error.message}
+          </p>
+        )}
+
+        {dropped.length > 0 && (
+          <div className="note">
+            <strong>Из сцены исключено объектов: {dropped.length}</strong>
+            <div className="muted small">
+              Скрытое в файле не попадает в рантайм — иначе хай-поли исходник и виджеты рига
+              приехали бы второй моделью внутри первой.
+            </div>
+            <ul className="dropped">
+              {dropped.slice(0, 12).map((object) => (
+                <li key={object.name}>
+                  <code>{object.name}</code>{' '}
+                  <span className="muted small">
+                    {object.type.toLowerCase()} · {object.reason}
+                  </span>
+                </li>
+              ))}
+              {dropped.length > 12 && (
+                <li className="muted small">и ещё {dropped.length - 12}</li>
+              )}
+            </ul>
+          </div>
+        )}
+
+        {job.log?.stderr && (
+          <details>
+            <summary>Лог Blender</summary>
+            <pre className="log">{job.log.stderr.slice(-4000)}</pre>
+          </details>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function MetadataSection({
+  metadata,
+  kind,
+}: {
+  metadata: ModelDoc['metadata'] | AnimationDoc['metadata'];
+  kind: EntityKind;
+}) {
+  if (metadata === null) {
+    return (
+      <section>
+        <h3>Что в файле</h3>
+        <p className="muted">Появится после конвертации.</p>
+      </section>
+    );
+  }
+
+  const model = metadata as ModelMetadata;
+  const animation = metadata as AnimationDoc['metadata'];
+
+  return (
+    <section>
+      <h3>Что в файле</h3>
+      <dl className="facts">
+        {kind === 'models' && (
+          <>
+            <dt>Треугольников</dt>
+            <dd>{model.triangleCount.toLocaleString('ru-RU')}</dd>
+            <dt>Высота</dt>
+            <dd>{model.heightM.toFixed(2)} м</dd>
+            <dt>Текстуры</dt>
+            <dd>{model.textureMaxSize ? `до ${model.textureMaxSize}px` : 'нет'}</dd>
+          </>
+        )}
+        <dt>Костей</dt>
+        <dd title={(metadata as ModelMetadata).boneNames.join(', ')}>
+          {(metadata as ModelMetadata).boneNames.length}
+        </dd>
+        <dt>Клипов</dt>
+        <dd>
+          {kind === 'models' ? (
+            model.clipNames.length > 0 ? (
+              <ul className="clip-list">
+                {model.clipNames.map((name) => (
+                  <li key={name}>
+                    <code>{name}</code>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              'нет'
+            )
+          ) : (animation?.clips ?? []).length > 0 ? (
+            <ul className="clip-list">
+              {(animation?.clips ?? []).map((clip) => (
+                <li key={clip.name}>
+                  <code>{clip.name}</code>{' '}
+                  <span className="muted small mono">{clip.durationS.toFixed(2)} с</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            'нет'
+          )}
+        </dd>
+      </dl>
+    </section>
+  );
+}
+
+/** 06 §6.1 — the model and animation detail screens. */
+export function EntityDetail({ kind }: { kind: EntityKind }) {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const entity = useEntity<ModelDoc | AnimationDoc>(kind, id);
+  const jobs = useConversionJobs(id);
+  const rigs: RigDoc[] = useRigs() ?? [];
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [replacing, setReplacing] = useState<number | null>(null);
+  const [working, setWorking] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  const canonicalUrl = useStorageUrl(entity?.draftFiles?.canonical?.path);
+
+  const allModels = useModels() ?? [];
+  const compatibleModels =
+    kind === 'animations' && entity?.rigId
+      ? allModels.filter((model) => model.rigId === entity.rigId && model.draftFiles.canonical)
+      : [];
+  const [hostModelId, setHostModelId] = useState<string>('');
+  const hostModel = compatibleModels.find((model) => model.id === hostModelId);
+  const hostUrl = useStorageUrl(hostModel?.draftFiles.canonical?.path);
+
+  // The model screen's half of «проверить анимацию на модели»: any animation
+  // on the same rig, played on this model (T6).
+  const allAnimations = useAnimations() ?? [];
+  const compatibleAnimations =
+    kind === 'models' && entity?.rigId
+      ? allAnimations.filter((animation) => animation.rigId === entity.rigId && animation.draftFiles.canonical)
+      : [];
+  const [guestAnimationId, setGuestAnimationId] = useState<string>('');
+  const guestAnimation = compatibleAnimations.find((animation) => animation.id === guestAnimationId);
+  const guestUrl = useStorageUrl(guestAnimation?.draftFiles.canonical?.path);
+
+  if (entity === undefined) return <main className="page muted">Загрузка…</main>;
+  if (entity === null) {
+    return (
+      <main className="page">
+        <p className="muted">Запись не найдена.</p>
+        <Link to="/">← В библиотеку</Link>
+      </main>
+    );
+  }
+
+  const latestJob = jobs[0];
+  const isModel = kind === 'models';
+  const status = humanStatus(kind, entity, latestJob, OUTPUT_FORMATS);
+  const canDelete = entity.status === 'draft' && entity.version === 0;
+
+  async function onReplace(file: File | null) {
+    if (!file || !id) return;
+    setReplacing(0);
+    try {
+      await replaceSource(kind, id, file, setReplacing);
+      toast.success('Файл заменён — конвертация запущена.');
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setReplacing(null);
+    }
+  }
+
+  /** The status card's fix: open what does it, and bring it into view. */
+  function onFix(target: FixTarget) {
+    if (target === 'upload') {
+      inputRef.current?.click();
+      return;
+    }
+    if (target === 'properties' || target === 'more') setMoreOpen(true);
+    const id_ = target === 'more' ? 'more' : target;
+    requestAnimationFrame(() =>
+      document.getElementById(id_)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    );
+  }
+
+  async function runAction(label: string, action: () => Promise<unknown>, done?: string) {
+    setWorking(label);
+    try {
+      await action();
+      if (done) toast.success(done);
+    } catch (caught) {
+      toast.error(describeCallableError(caught));
+    } finally {
+      setWorking(null);
+    }
+  }
+
+  return (
+    <main className="page">
+      <nav className="crumbs">
+        <Link to="/">Библиотека</Link>
+        <span>/</span>
+        <span>{isModel ? 'Модели' : 'Анимации'}</span>
+      </nav>
+
+      <div className="row wrap title-row">
+        <h2>{entity.name}</h2>
+        {entity.version > 0 && <span className="muted small">версия {entity.version}</span>}
+      </div>
+
+      <StatusCard status={status} onFix={onFix} />
+
+      <section id="viewer">
+        <h3>{isModel ? 'Посмотреть модель' : 'Проверить анимацию на модели'}</h3>
+
+        {kind === 'models' && (
+          <div className="row wrap viewer-host">
+            <label htmlFor="guest">Проверить анимацию</label>
+            <select
+              id="guest"
+              value={guestAnimationId}
+              onChange={(e) => setGuestAnimationId(e.target.value)}
+              disabled={compatibleAnimations.length === 0}
+            >
+              <option value="">без анимации</option>
+              {compatibleAnimations.map((animation) => (
+                <option key={animation.id} value={animation.id}>
+                  {animation.name}
+                </option>
+              ))}
+            </select>
+            <span className="muted small">
+              {!entity.rigId
+                ? 'Сначала выберите риг — в «Подробностях».'
+                : compatibleAnimations.length === 0
+                  ? 'Анимаций на этом риге пока нет.'
+                  : 'Только анимации того же рига.'}
+            </span>
+          </div>
+        )}
+
+        {kind === 'animations' && (
+          <div className="row wrap viewer-host">
+            <label htmlFor="host">Проиграть на модели</label>
+            <select id="host" value={hostModelId} onChange={(e) => setHostModelId(e.target.value)}>
+              <option value="">только файл анимации</option>
+              {compatibleModels.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.name}
+                </option>
+              ))}
+            </select>
+            <span className="muted small">
+              {!entity.rigId
+                ? 'Риг не выбран — совместимость неизвестна.'
+                : compatibleModels.length === 0
+                  ? 'Моделей на этом риге пока нет.'
+                  : 'Только модели с тем же ригом.'}
+            </span>
+          </div>
+        )}
+
+        <ErrorBoundary label="Просмотр">
+          <Viewer
+            modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
+            {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
+            {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
+            placeholder={
+              // «Ждём» only while something is actually coming (11 §11.5): a
+              // failed conversion leaves the record at `error`, not `pending`.
+              entity.validation.status === 'error'
+                ? 'Модель не получилась — причина ниже, в разделе «Проверка»'
+                : entity.draftFiles.source
+                  ? 'Ждём конвертацию — превью строится по каноническому GLB'
+                  : 'Файл не загружен'
+            }
+            {...(isModel && entity.currentUploadId
+              ? {
+                  onThumbnail: async (blob: Blob) => {
+                    await uploadThumbnail(kind, entity.id, entity.currentUploadId as string, blob);
+                    toast.success('Превью снято.');
+                  },
+                }
+              : {})}
+          />
+        </ErrorBoundary>
+      </section>
+
+      <PublishPanel kind={kind} entity={entity} />
+
+      <details
+        id="more"
+        className="more"
+        open={moreOpen}
+        onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}
+      >
+        <summary>Подробности и дополнительные действия</summary>
+
+        <div className="row wrap badges">
+          <StatusBadge status={entity.status} />
+          <ValidationBadge validation={entity.validation} hasSource={Boolean(entity.draftFiles.source)} />
+          <code className="muted small">{entity.id}</code>
+        </div>
+
+        <EntityProperties kind={kind} entity={entity} rigs={rigs} />
+
+        <section id="validation">
+          <h3>Проверка</h3>
+          {entity.validation.issues.length === 0 ? (
+            <p className="muted">
+              {entity.validation.status === 'pending'
+                ? 'Ещё не проверялось — ждём конвертации.'
+                : 'Замечаний нет.'}
+            </p>
+          ) : (
+            <ul className="issues">
+              {entity.validation.issues.map((issue, index) => (
+                <li key={`${issue.code}-${index}`} className={`issue issue-${issue.severity}`}>
+                  <div className="issue-head">
+                    <code>{issue.code}</code>
+                    <span className={`badge badge-${issue.severity}`}>
+                      {issue.severity === 'error' ? 'блокирует публикацию' : 'предупреждение'}
+                    </span>
+                  </div>
+                  {issue.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <ConversionSection job={latestJob} />
+
+        <MetadataSection metadata={entity.metadata} kind={kind} />
+
+        <section id="files">
+          <h3>Файлы</h3>
+          <table className="files">
+            <thead>
+              <tr>
+                <th>Файл</th>
+                <th>Размер</th>
+                <th>Хеш</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <FileRow
+                label="исходник"
+                file={entity.draftFiles.source}
+                note="хранится, в API не отдаётся"
+                muted
+              />
+              <FileRow
+                label="канонический GLB"
+                file={entity.draftFiles.canonical}
+                note="из него строятся превью, метаданные и все форматы"
+              />
+              {OUTPUT_FORMATS.map((format) => (
+                <FileRow
+                  key={format}
+                  label={`выход · ${format}`}
+                  file={entity.draftFiles.outputs[format]}
+                  note={
+                    entity.draftFiles.outputs[format]
+                      ? format === 'usdz'
+                        ? 'не проверено на устройстве'
+                        : 'уходит на телефон'
+                      : 'не хватает для публикации'
+                  }
+                />
+              ))}
+              {isModel && (
+                <FileRow
+                  label="превью"
+                  file={entity.draftFiles.thumbnail}
+                  note={entity.draftFiles.thumbnail ? '' : 'снимите во вьюере выше'}
+                />
+              )}
+            </tbody>
+          </table>
+
+          <div className="row wrap">
+            <button type="button" className="secondary" onClick={() => inputRef.current?.click()}>
+              {replacing === null ? 'Заменить файл' : `Загрузка ${Math.round(replacing * 100)}%`}
+            </button>
+            <input
+              ref={inputRef}
+              type="file"
+              hidden
+              onChange={(e) => void onReplace(e.target.files?.[0] ?? null)}
+            />
+
+            <button
+              type="button"
+              className="secondary"
+              disabled={working !== null || !entity.draftFiles.source}
+              title="Прогнать исходник через Blender заново — например, после изменения конвертера"
+              onClick={() =>
+                void runAction(
+                  'reconvert',
+                  () => regenerateOutputs({ kind, entityId: entity.id, reconvert: true }),
+                  'Переконвертация поставлена в очередь.',
+                )
+              }
+            >
+              {working === 'reconvert' ? 'Ставлю в очередь…' : 'Переконвертировать из исходника'}
+            </button>
+
+            <button
+              type="button"
+              className="secondary"
+              disabled={working !== null || !entity.draftFiles.canonical}
+              title="Пересобрать выходные форматы из канонического GLB"
+              onClick={() =>
+                void runAction(
+                  'regen',
+                  () => regenerateOutputs({ kind, entityId: entity.id }),
+                  'Пересборка форматов поставлена в очередь.',
+                )
+              }
+            >
+              {working === 'regen' ? 'Ставлю в очередь…' : 'Пересобрать форматы'}
+            </button>
+          </div>
+        </section>
+
+        {isModel && (
+          <ExtractClips
+            modelId={entity.id}
+            clipNames={(entity as ModelDoc).metadata?.clipNames ?? []}
+          />
+        )}
+
+        {canDelete && (
+          <section className="danger-zone">
+            <h3>Удалить</h3>
+            <p className="muted small">
+              Удалять можно только то, что никогда не публиковалось. Опубликованные файлы не
+              удаляются никогда — телефон, который их скачал, не должен сломаться.
+            </p>
+            <button
+              type="button"
+              className="secondary danger-button"
+              disabled={working !== null}
+              onClick={() => setConfirmingDelete(true)}
+            >
+              Удалить «{entity.name}»
+            </button>
+
+            <ConfirmDialog
+              open={confirmingDelete}
+              title={`Удалить «${entity.name}»`}
+              confirmLabel="Удалить"
+              tone="danger"
+              busy={working === 'delete'}
+              onConfirm={() =>
+                void runAction('delete', async () => {
+                  await deleteEntity({ kind, entityId: entity.id });
+                  setConfirmingDelete(false);
+                  navigate('/');
+                }, 'Запись удалена.')
+              }
+              onCancel={() => setConfirmingDelete(false)}
+            >
+              <p>Запись будет удалена без возможности вернуть.</p>
+              <p className="muted small">
+                Загруженный файл останется в хранилище эмулятора — удаление записи по ошибке не
+                должно стоить исходника.
+              </p>
+            </ConfirmDialog>
+          </section>
+        )}
+      </details>
+    </main>
+  );
+}

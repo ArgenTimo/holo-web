@@ -216,3 +216,38 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---------------------------------------------------------------------------
+# holo-web (Node / Firebase)
+# ---------------------------------------------------------------------------
+node_modules/
+npm-debug.log*
+.env
+.env.local
+
+# Build output
+shared/dist/
+shared/lib/
+functions/lib/
+web/dist/
+*.tsbuildinfo
+
+# Firebase emulator state and logs
+.emulator-data/
+# A snapshot in progress, and the one it replaces (scripts/emulator-snapshot.mjs).
+.emulator-data.next/
+.emulator-data.prev/
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+database-debug.log*
+pubsub-debug.log*
+storage-debug.log*
+dataconnect-debug.log*
+
+# The Python-oriented rules above ignore any directory named lib/, build/ or
+# dist/ at any depth. Our TypeScript sources live in src/lib — keep them.
+!**/src/lib/
+!**/src/lib/**
+.red-proof-inflight.json

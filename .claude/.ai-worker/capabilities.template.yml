@@ -1,0 +1,55 @@
+# capabilities.yml — per-skill readiness, written by `project-bootstrap`.
+#
+# A skill reports its status at the top of its output rather than silently doing half its job.
+#
+#   ready             everything it needs is resolved
+#   needs_toolchain   a command it needs is null in the profile — it degrades and asks
+#   needs_credentials a credential it needs is not configured
+#   not_applicable    the project has no surface for it (e.g. e2e in a library)
+
+skills:
+  # lifecycle
+  project-bootstrap:               {status: ready}
+  ticket-intake:                   {status: ready}
+  ticket-plan:                     {status: ready}
+  decision-arbitration:            {status: ready}
+  implementation-loop:             {status: ready}
+  local-gate:                      {status: needs_toolchain, missing: []}
+  result-review:                   {status: ready}
+  correction-round:                {status: ready}
+  pr-lifecycle:                    {status: needs_credentials}
+  tracker-report:                  {status: needs_credentials}
+  ci-bootstrap:                    {status: ready}
+
+  # engineering discipline
+  requirement-traceability:        {status: ready}
+  integration-adapter-contract:    {status: ready}
+  api-change-discipline:           {status: ready}
+  schema-migration-safety:         {status: not_applicable}
+  observability-discipline:        {status: ready}
+  secret-handling:                 {status: ready}
+  worktree-workflow:               {status: ready}
+  documentation-discipline:        {status: ready}
+
+  # testing
+  requirements-based-tests:        {status: ready}
+  generated-test-review:           {status: ready}
+  fakes-over-mocks:                {status: ready}
+  flaky-test-management:           {status: ready}
+  test-data-management:            {status: ready}
+  test-impact-selection:           {status: needs_toolchain}
+  coverage-report-review:          {status: needs_toolchain}
+  property-based-testing:          {status: needs_toolchain}
+  combinatorial-test-design:       {status: ready}
+  http-service-virtualization:     {status: ready}
+
+  # verification and release
+  qa-gate:                         {status: ready}
+  pre-pr-checklist:                {status: ready}
+  post-change-smoke:               {status: not_applicable}
+  ui-regression-review:            {status: not_applicable}
+
+  # security and policy
+  diff-security-scan:              {status: ready}
+  static-analysis-security-triage: {status: needs_toolchain}
+  language-policy-guard:           {status: not_applicable}

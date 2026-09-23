@@ -1,0 +1,271 @@
+/**
+ * Callables that queue conversion work (11 §11.4, §11.7).
+ *
+ * Clients never write `conversionJobs` — `firestore.rules` refuses it — because
+ * a job says which file to run Blender on, and letting a client choose that is
+ * letting it choose what the worker reads. These callables decide it.
+ */
+
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
+
+import {
+  commandFromClipName,
+  newAnimationDoc,
+  newId,
+  type AnimationDoc,
+  type ConversionJobDoc,
+  type EntityKind,
+  type ModelDoc,
+  type RuntimeFormat,
+  type SourceFormat,
+} from '@holo/shared';
+
+import { collectionFor } from '../lib/collections';
+import { outputFormatsFromEnv } from '../lib/intake-store';
+
+const CONVERSION_JOBS = 'conversionJobs';
+
+/** 07 §7.1 — `publish`, `unpublish` and these require authentication. */
+function requireOperator(auth: { uid: string } | undefined): string {
+  if (!auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Требуется вход оператора.');
+  }
+  return auth.uid;
+}
+
+function queuedJob(
+  fields: Pick<
+    ConversionJobDoc,
+    'entityType' | 'entityId' | 'uploadId' | 'mode' | 'sourcePath' | 'sourceFormat' | 'targetFormats' | 'clipName'
+  >,
+  now: Timestamp,
+): Omit<ConversionJobDoc, 'id'> {
+  return {
+    ...fields,
+    status: 'queued',
+    attempt: 0,
+    workerId: null,
+    leaseExpiresAt: null,
+    blenderVersion: null,
+    log: null,
+    droppedObjects: null,
+    error: null,
+    queuedAt: now,
+    startedAt: null,
+    finishedAt: null,
+  };
+}
+
+interface RegenerateRequest {
+  /** One entity, or every entity when absent (11 §11.4). */
+  kind?: EntityKind;
+  entityId?: string;
+  /**
+   * Re-run the whole normalisation from the stored source, rather than only
+   * re-deriving the outputs from the canonical GLB.
+   *
+   * Needed when the converter itself changes: a record converted by an older
+   * version carries a canonical GLB that the current one would not produce.
+   */
+  reconvert?: boolean;
+}
+
+/**
+ * «Перегенерировать выходные форматы» (11 §11.4).
+ *
+ * Re-derives the outputs from the stored canonical GLB, so widening
+ * `OUTPUT_FORMATS` does not mean re-uploading anything.
+ */
+export const regenerateOutputs = onCall<RegenerateRequest>(
+  { timeoutSeconds: 120 },
+  async (request) => {
+    requireOperator(request.auth);
+
+    const db = getFirestore();
+    const formats: RuntimeFormat[] = outputFormatsFromEnv();
+    const now = Timestamp.now();
+
+    const targets: { kind: EntityKind; id: string; doc: ModelDoc | AnimationDoc }[] = [];
+
+    async function collect(kind: EntityKind, id?: string): Promise<void> {
+      if (id) {
+        const snapshot = await db.collection(collectionFor(kind)).doc(id).get();
+        if (!snapshot.exists) throw new HttpsError('not-found', `Нет такой записи: ${id}`);
+        targets.push({ kind, id, doc: snapshot.data() as ModelDoc });
+        return;
+      }
+      const all = await db.collection(collectionFor(kind)).get();
+      for (const doc of all.docs) {
+        targets.push({ kind, id: doc.id, doc: doc.data() as ModelDoc });
+      }
+    }
+
+    if (request.data?.entityId) {
+      if (!request.data.kind) {
+        throw new HttpsError('invalid-argument', 'entityId без kind.');
+      }
+      await collect(request.data.kind, request.data.entityId);
+    } else if (request.data?.kind) {
+      await collect(request.data.kind);
+    } else {
+      await collect('models');
+      await collect('animations');
+    }
+
+    const batch = db.batch();
+    const queued: string[] = [];
+    const skipped: { id: string; reason: string }[] = [];
+
+    const reconvert = request.data?.reconvert === true;
+
+    for (const target of targets) {
+      const uploadId = target.doc.currentUploadId;
+      const canonical = target.doc.draftFiles?.canonical;
+      const source = target.doc.draftFiles?.source;
+
+      const input = reconvert ? source : canonical;
+
+      if (!input || !uploadId) {
+        skipped.push({
+          id: target.id,
+          reason: reconvert ? 'нет исходника' : 'нет канонического GLB',
+        });
+        continue;
+      }
+
+      const sourceFormat = reconvert
+        ? ((input.path.split('.').pop() ?? 'glb') as SourceFormat)
+        : ('glb' as SourceFormat);
+
+      const jobId = newId('jobs');
+      batch.set(
+        db.collection(CONVERSION_JOBS).doc(jobId),
+        queuedJob(
+          {
+            entityType: target.kind,
+            entityId: target.id,
+            uploadId,
+            // `normalize` re-runs Blender on the source; `regenerate_outputs`
+            // only re-derives from the canonical GLB (11 §11.4).
+            mode: reconvert ? 'normalize' : 'regenerate_outputs',
+            sourcePath: input.path,
+            sourceFormat,
+            targetFormats: formats,
+            clipName: null,
+          },
+          now,
+        ),
+      );
+      queued.push(jobId);
+    }
+
+    await batch.commit();
+
+    return { queued: queued.length, skipped, formats, reconvert };
+  },
+);
+
+interface ExtractClipsRequest {
+  modelId: string;
+  /** Clip names to turn into animation records, as shown in the UI. */
+  clips: { clipName: string; command: string; name?: string }[];
+}
+
+/**
+ * «Извлечь клипы как анимации» (11 §11.7).
+ *
+ * Creates an animation record per selected clip and queues a job that exports
+ * that one action to its own GLB. This is what turns one file from an artist
+ * into a full set of commands for the phone.
+ */
+export const extractClips = onCall<ExtractClipsRequest>(
+  { timeoutSeconds: 120 },
+  async (request) => {
+    requireOperator(request.auth);
+
+    const { modelId, clips } = request.data ?? {};
+    if (!modelId || !Array.isArray(clips) || clips.length === 0) {
+      throw new HttpsError('invalid-argument', 'Нужны modelId и непустой список клипов.');
+    }
+
+    const db = getFirestore();
+    const modelSnapshot = await db.collection('models').doc(modelId).get();
+    if (!modelSnapshot.exists) throw new HttpsError('not-found', `Нет модели ${modelId}`);
+
+    const model = modelSnapshot.data() as ModelDoc;
+    const canonical = model.draftFiles?.canonical;
+    if (!canonical) {
+      throw new HttpsError(
+        'failed-precondition',
+        'У модели нет канонического GLB — сначала дождитесь конвертации.',
+      );
+    }
+
+    const available = new Set(model.metadata?.clipNames ?? []);
+    const now = Timestamp.now();
+    const formats = outputFormatsFromEnv();
+    const batch = db.batch();
+    const created: { animationId: string; clipName: string; command: string }[] = [];
+
+    for (const clip of clips) {
+      if (!available.has(clip.clipName)) {
+        throw new HttpsError(
+          'invalid-argument',
+          `В модели нет клипа «${clip.clipName}». Есть: ${[...available].join(', ')}`,
+        );
+      }
+
+      // The UI pre-fills this and the operator may edit it; an empty or
+      // unusable one is refused rather than guessed (11 §11.7).
+      const command = clip.command || commandFromClipName(clip.clipName) || '';
+      if (command === '') {
+        throw new HttpsError(
+          'invalid-argument',
+          `Для клипа «${clip.clipName}» не задана команда.`,
+        );
+      }
+
+      const animationId = newId('animations');
+      const uploadId = newId('jobs');
+
+      batch.set(db.collection('animations').doc(animationId), {
+        ...newAnimationDoc(
+          {
+            name: clip.name || clip.clipName,
+            command,
+            rigId: model.rigId,
+          },
+          now,
+        ),
+        currentUploadId: uploadId,
+      });
+
+      batch.set(
+        db.collection(CONVERSION_JOBS).doc(newId('jobs')),
+        queuedJob(
+          {
+            entityType: 'animations',
+            entityId: animationId,
+            uploadId,
+            mode: 'extract_clip',
+            // The model's canonical GLB is the input.
+            sourcePath: canonical.path,
+            sourceFormat: 'glb',
+            targetFormats: formats,
+            clipName: clip.clipName,
+          },
+          now,
+        ),
+      );
+
+      created.push({ animationId, clipName: clip.clipName, command });
+    }
+
+    await batch.commit();
+
+    return { created };
+  },
+);
+
+export { FieldValue };

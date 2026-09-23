@@ -1,0 +1,387 @@
+/**
+ * What the worker does with a claimed job (11 §11.3, §11.4, §11.7).
+ *
+ * The shape is the same for all three modes: produce a canonical GLB, derive
+ * every output format from it, read metadata from it, validate, and write the
+ * draft record — but only if this upload is still the current one (03 §3.4).
+ */
+
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { Timestamp, type Firestore } from 'firebase-admin/firestore';
+
+import {
+  validateContent,
+  type ConversionJobDoc,
+  type EntityKind,
+  type FileRef,
+  type RigDoc,
+  type RuntimeFormat,
+  type ValidationCode,
+} from '@holo/shared';
+
+import { describeBlenderFailure, runBlender, type BlenderRun } from './blender';
+import type { ConverterConfig } from './config';
+import { inspectGlb, toAnimationMetadata, toModelMetadata } from './gltf-metadata';
+import { CONTENT_TYPES, downloadToFile, readStoredBytes, uploadFile } from './storage';
+import { ZipContentError, extractArchive, withWorkspace } from './workspace';
+
+export interface JobFailure {
+  code: ValidationCode;
+  message: string;
+  retryable: boolean;
+}
+
+export interface JobSuccess {
+  blenderVersion: string | null;
+  log: { stdout: string; stderr: string } | null;
+  /** Hidden objects left out of the canonical GLB (11 §11.3). */
+  droppedObjects?: { name: string; type: string; reason: string }[] | null;
+}
+
+export type JobResult = { ok: true; details: JobSuccess } | { ok: false; failure: JobFailure; details: JobSuccess };
+
+function collectionFor(kind: EntityKind): string {
+  return kind === 'models' ? 'models' : 'animations';
+}
+
+function canonicalFilename(kind: EntityKind): string {
+  return kind === 'models' ? 'model.glb' : 'animation.glb';
+}
+
+function outputFilename(kind: EntityKind, format: RuntimeFormat): string {
+  return `${kind === 'models' ? 'model' : 'animation'}.${format}`;
+}
+
+function draftPath(job: ConversionJobDoc, filename: string): string {
+  return `drafts/${job.entityType}/${job.entityId}/${job.uploadId}/${filename}`;
+}
+
+function toFileRef(uploaded: { path: string; sizeBytes: number; contentHash: string }, now: Timestamp): FileRef {
+  return { ...uploaded, uploadedAt: now };
+}
+
+function logOf(run: BlenderRun): { stdout: string; stderr: string } {
+  // The Python traceback says which call failed. Without it the job log has
+  // Blender's one-line message and nothing to locate it by.
+  const traceback = run.result?.['traceback'];
+  const stderr =
+    typeof traceback === 'string' && traceback !== ''
+      ? `${run.stderr}\n--- python traceback ---\n${traceback}`
+      : run.stderr;
+  return { stdout: run.stdout, stderr };
+}
+
+async function loadRig(db: Firestore, rigId: string | null | undefined): Promise<RigDoc | null> {
+  if (!rigId) return null;
+  const snapshot = await db.collection('rigs').doc(rigId).get();
+  return snapshot.exists ? ({ ...(snapshot.data() as RigDoc), id: snapshot.id }) : null;
+}
+
+export interface PipelineDeps {
+  db: Firestore;
+  config: ConverterConfig;
+}
+
+/**
+ * Produces every requested output format from a canonical GLB.
+ *
+ * `glb` is not re-exported: the canonical *is* the `glb` output, one path and
+ * one hash with two roles (11 §11.3).
+ */
+async function produceOutputs(
+  deps: PipelineDeps,
+  job: ConversionJobDoc,
+  canonicalLocal: string,
+  canonicalRef: FileRef,
+  workDir: string,
+  now: Timestamp,
+): Promise<{ outputs: Record<string, FileRef>; run: BlenderRun | null; failure?: JobFailure }> {
+  const outputs: Record<string, FileRef> = {};
+  let lastRun: BlenderRun | null = null;
+
+  for (const format of job.targetFormats) {
+    if (format === 'glb') {
+      outputs['glb'] = canonicalRef;
+      continue;
+    }
+
+    // Every output is derived from the canonical GLB, so its absence here is a
+    // bug in this file, not bad input. Say so with the directory listing
+    // rather than letting Blender report "Please select a file".
+    try {
+      await stat(canonicalLocal);
+    } catch {
+      const listing = await readdir(workDir).catch(() => ['<unreadable>']);
+      throw new Error(
+        `canonical GLB missing before producing ${format}: ${canonicalLocal}; ` +
+          `${workDir} contains [${listing.join(', ')}]`,
+      );
+    }
+
+    const localPath = join(workDir, outputFilename(job.entityType, format));
+    const run = await runBlender({
+      blenderBin: deps.config.blenderBin,
+      scriptsDir: deps.config.blenderScriptsDir,
+      script: 'export_usdz.py',
+      params: { input_path: canonicalLocal, output_path: localPath },
+      timeoutS: deps.config.timeoutS,
+    });
+    lastRun = run;
+
+    if (!run.ok) {
+      return {
+        outputs,
+        run,
+        failure: {
+          code: 'CONVERSION_FAILED',
+          message: `Не удалось получить формат ${format}: ${describeBlenderFailure(run)}`,
+          retryable: run.timedOut || run.result === null,
+        },
+      };
+    }
+
+    const uploaded = await uploadFile(
+      localPath,
+      draftPath(job, outputFilename(job.entityType, format)),
+      CONTENT_TYPES[format] ?? 'application/octet-stream',
+    );
+    outputs[format] = toFileRef(uploaded, now);
+  }
+
+  return { outputs, run: lastRun };
+}
+
+/**
+ * Writes the result onto the draft — and only if this upload is still the one
+ * the record points at (03 §3.4).
+ */
+async function writeDraft(
+  db: Firestore,
+  job: ConversionJobDoc,
+  fields: Record<string, unknown>,
+): Promise<boolean> {
+  const ref = db.collection(collectionFor(job.entityType)).doc(job.entityId);
+
+  return db.runTransaction(async (tx) => {
+    const snapshot = await tx.get(ref);
+    if (!snapshot.exists) return false;
+    if (snapshot.get('currentUploadId') !== job.uploadId) return false;
+
+    tx.update(ref, { ...fields, updatedAt: Timestamp.now() });
+    return true;
+  });
+}
+
+async function finishWithCanonical(
+  deps: PipelineDeps,
+  job: ConversionJobDoc,
+  canonicalLocal: string,
+  workDir: string,
+  missingTextures: string[],
+  normalizeRun: BlenderRun | null,
+): Promise<JobResult> {
+  const now = Timestamp.now();
+  const blenderVersion =
+    (normalizeRun?.result?.['blender_version'] as string | undefined) ?? null;
+  const droppedObjects = Array.isArray(normalizeRun?.result?.['dropped_objects'])
+    ? (normalizeRun.result['dropped_objects'] as JobSuccess['droppedObjects'])
+    : null;
+
+  const canonicalUploaded = await uploadFile(
+    canonicalLocal,
+    draftPath(job, canonicalFilename(job.entityType)),
+    CONTENT_TYPES['glb'] as string,
+  );
+  const canonicalRef = toFileRef(canonicalUploaded, now);
+
+  const produced = await produceOutputs(deps, job, canonicalLocal, canonicalRef, workDir, now);
+  if (produced.failure) {
+    return {
+      ok: false,
+      failure: produced.failure,
+      details: { blenderVersion, log: produced.run ? logOf(produced.run) : null },
+    };
+  }
+
+  const bytes = await readStoredBytes(canonicalRef.path);
+  const inspection = await inspectGlb(bytes);
+
+  const entitySnapshot = await deps.db
+    .collection(collectionFor(job.entityType))
+    .doc(job.entityId)
+    .get();
+  const rig = await loadRig(deps.db, entitySnapshot.get('rigId') as string | null);
+
+  const validation = validateContent(
+    { kind: job.entityType, rig, inspection, missingTextures },
+    now,
+  );
+
+  const metadata = inspection.ok
+    ? job.entityType === 'models'
+      ? toModelMetadata(inspection.inspection)
+      : toAnimationMetadata(inspection.inspection)
+    : null;
+
+  const written = await writeDraft(deps.db, job, {
+    'draftFiles.canonical': canonicalRef,
+    'draftFiles.outputs': produced.outputs,
+    metadata,
+    validation,
+  });
+
+  const log = normalizeRun ? logOf(normalizeRun) : null;
+
+  if (!written) {
+    // Not a failure of the job: a newer upload took over while this one ran,
+    // and the newer one has a job of its own (03 §3.4).
+    console.log(`[converter] ${job.id}: upload ${job.uploadId} superseded; wrote nothing`);
+  }
+
+  return { ok: true, details: { blenderVersion, log, droppedObjects } };
+}
+
+/** `.blend`, `.fbx`, … -> canonical GLB -> outputs (11 §11.3). */
+export async function runNormalizeJob(
+  deps: PipelineDeps,
+  job: ConversionJobDoc,
+): Promise<JobResult> {
+  return withWorkspace(async (dir) => {
+    const sourceLocal = join(dir, `source.${job.sourceFormat}`);
+    await downloadToFile(job.sourcePath, sourceLocal);
+
+    let modelPath = sourceLocal;
+    let modelExtension: string = job.sourceFormat;
+    // Where an unresolved texture is looked for by file name (11 §11.6).
+    let searchRoot = dir;
+
+    if (job.sourceFormat === 'zip') {
+      const unpackDir = join(dir, 'unpacked');
+      try {
+        const archive = await extractArchive(await readStoredBytes(job.sourcePath), unpackDir);
+        modelPath = archive.modelPath;
+        modelExtension = archive.modelExtension;
+        searchRoot = unpackDir;
+      } catch (error) {
+        if (error instanceof ZipContentError) {
+          return {
+            ok: false,
+            // A zip with two models will have two models next time too.
+            failure: { code: error.code, message: error.message, retryable: false },
+            details: { blenderVersion: null, log: null },
+          };
+        }
+        throw error;
+      }
+    }
+
+    const canonicalLocal = join(dir, canonicalFilename(job.entityType));
+    const run = await runBlender({
+      blenderBin: deps.config.blenderBin,
+      scriptsDir: deps.config.blenderScriptsDir,
+      script: 'normalize.py',
+      params: {
+        input_path: modelPath,
+        input_extension: modelExtension,
+        output_path: canonicalLocal,
+        mode: job.entityType === 'models' ? 'model' : 'animation',
+        search_root: searchRoot,
+      },
+      timeoutS: deps.config.timeoutS,
+    });
+
+    if (!run.ok) {
+      return {
+        ok: false,
+        failure: {
+          code: 'CONVERSION_FAILED',
+          message: describeBlenderFailure(run),
+          // A timeout or a vanished result may go differently next time; a
+          // file Blender refused to read will not.
+          retryable: run.timedOut || run.result === null,
+        },
+        details: {
+          blenderVersion: (run.result?.['blender_version'] as string | undefined) ?? null,
+          log: logOf(run),
+        },
+      };
+    }
+
+    const missingTextures = Array.isArray(run.result?.['missing_images'])
+      ? (run.result['missing_images'] as string[])
+      : [];
+
+    return finishWithCanonical(deps, job, canonicalLocal, dir, missingTextures, run);
+  });
+}
+
+/** Re-derives the output formats from the stored canonical GLB (11 §11.4). */
+export async function runRegenerateJob(
+  deps: PipelineDeps,
+  job: ConversionJobDoc,
+): Promise<JobResult> {
+  return withWorkspace(async (dir) => {
+    const canonicalLocal = join(dir, canonicalFilename(job.entityType));
+    await downloadToFile(job.sourcePath, canonicalLocal);
+
+    return finishWithCanonical(deps, job, canonicalLocal, dir, [], null);
+  });
+}
+
+/** One clip of a model's canonical GLB becomes an animation's own GLB (11 §11.7). */
+export async function runExtractClipJob(
+  deps: PipelineDeps,
+  job: ConversionJobDoc,
+): Promise<JobResult> {
+  return withWorkspace(async (dir) => {
+    const sourceLocal = join(dir, 'source.glb');
+    await downloadToFile(job.sourcePath, sourceLocal);
+
+    const canonicalLocal = join(dir, canonicalFilename(job.entityType));
+    const run = await runBlender({
+      blenderBin: deps.config.blenderBin,
+      scriptsDir: deps.config.blenderScriptsDir,
+      script: 'extract_clip.py',
+      params: {
+        input_path: sourceLocal,
+        output_path: canonicalLocal,
+        clip_name: job.clipName,
+      },
+      timeoutS: deps.config.timeoutS,
+    });
+
+    if (!run.ok) {
+      const available = run.result?.['available_clips'];
+      return {
+        ok: false,
+        failure: {
+          code: 'NO_CLIPS',
+          message: `Не удалось извлечь клип «${job.clipName}»${
+            Array.isArray(available) ? `. В файле есть: ${(available as string[]).join(', ')}` : ''
+          }. ${describeBlenderFailure(run)}`,
+          // A clip that is not in the file will not be there next time.
+          retryable: run.timedOut || run.result === null,
+        },
+        details: {
+          blenderVersion: (run.result?.['blender_version'] as string | undefined) ?? null,
+          log: logOf(run),
+        },
+      };
+    }
+
+    return finishWithCanonical(deps, job, canonicalLocal, dir, [], run);
+  });
+}
+
+export async function runJob(deps: PipelineDeps, job: ConversionJobDoc): Promise<JobResult> {
+  switch (job.mode) {
+    case 'normalize':
+      return runNormalizeJob(deps, job);
+    case 'regenerate_outputs':
+      return runRegenerateJob(deps, job);
+    case 'extract_clip':
+      return runExtractClipJob(deps, job);
+  }
+}
