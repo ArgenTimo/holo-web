@@ -50,6 +50,9 @@ const INTAKE_STORE = 'functions/src/lib/intake-store.ts';
 const DRAFT_PATHS = 'functions/src/lib/draft-paths.ts';
 const VALIDATION = 'shared/src/validation-rules.ts';
 const GLTF_METADATA = 'workers/converter/src/gltf-metadata.ts';
+const SHARED_DOMAIN = 'shared/src/domain.ts';
+const UPLOAD_CHECKS = 'web/src/lib/upload-checks.ts';
+const STATUS_LABELS = 'web/src/lib/status-labels.ts';
 
 /**
  * @typedef {object} Mutation
@@ -812,6 +815,108 @@ const MUTATIONS = [
     find: "export type RuntimeFormat = 'glb' | 'usdz';",
     replace: "export type RuntimeFormat = 'glb' | 'usdz' | 'blend';",
     expectFail: ['offers no way to describe a .blend file', 'matches what the current types generate'],
+  },
+  // --- T1 (night 2026-09-22): no status may claim something that is not true.
+  {
+    id: 'intake-accepts-dead-ends',
+    guarantee: '.obj and a bare .gltf are refused at intake, not queued into a dead end (11 §11.2)',
+    workspace: '@holo/functions',
+    file: INTAKE,
+    find: '  const rejection = uploadRejection(extension);',
+    replace: '  const rejection = null;',
+    expectFail: ['rejects .obj with a reason', 'rejects a bare .gltf'],
+  },
+  {
+    id: 'browser-accepts-dead-ends',
+    guarantee: 'the browser refuses .obj and a bare .gltf before a draft exists (11 §11.2)',
+    workspace: '@holo/web',
+    file: UPLOAD_CHECKS,
+    find: '  if (rejection) return rejection;',
+    replace: '',
+    expectFail: ['refuses .obj because a model needs a skeleton', 'refuses a bare .gltf'],
+  },
+  {
+    id: 'picker-offers-dead-ends',
+    guarantee: 'the file picker does not offer .obj or .gltf (11 §11.2)',
+    workspace: '@holo/web',
+    file: SHARED_DOMAIN,
+    find: "export const UPLOAD_FORMATS = ['blend', 'fbx', 'glb', 'usdz', 'zip'] as const;",
+    replace: "export const UPLOAD_FORMATS = ['blend', 'fbx', 'glb', 'gltf', 'obj', 'usdz', 'zip'] as const;",
+    expectFail: ['does not offer .obj or .gltf in the file picker'],
+  },
+  {
+    id: 'obj-through-a-zip',
+    filter: 'workspace',
+    guarantee: 'an .obj cannot get in by being zipped (11 §11.2)',
+    workspace: '@holo/converter',
+    file: WORKSPACE,
+    find: "  if (only.extension === 'obj') {",
+    replace: '  if (false) {',
+    expectFail: ['refuses an .obj inside as unsupported'],
+  },
+  {
+    id: 'failed-job-leaves-pending',
+    filter: 'queue',
+    guarantee: 'a conversion that failed for good marks the record error, not pending (rule 7)',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: '    const target = shouldRetry ? null : await failureTarget(tx, db, job);',
+    replace: '    const target = shouldRetry ? null : (await failureTarget(tx, db, job), null);',
+    expectFail: ['turns «pending» into an error', 'keeps the issues an earlier check found'],
+  },
+  {
+    id: 'dead-worker-leaves-pending',
+    filter: 'queue',
+    guarantee: 'a job failed by lease expiry marks the record error too',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: '        const target = await failureTarget(tx, db, job);',
+    replace: '        const target = null;',
+    expectFail: ['marks the record when a dead worker spends the last attempt'],
+  },
+  {
+    id: 'retry-marked-as-error',
+    filter: 'queue',
+    guarantee: 'a job that will be retried leaves the record pending — it is still coming',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: '    const target = shouldRetry ? null : await failureTarget(tx, db, job);',
+    replace: '    const target = await failureTarget(tx, db, job);',
+    expectFail: ['leaves the record pending while a retry is still coming'],
+  },
+  {
+    id: 'failure-overwrites-newer-upload',
+    filter: 'queue',
+    guarantee: 'a failed job writes nothing onto a record a newer upload took over (03 §3.4)',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: "  if (!snapshot.exists || snapshot.get('currentUploadId') !== job.uploadId) return null;",
+    replace: '  if (!snapshot.exists) return null;',
+    expectFail: ['writes nothing onto a record that a newer upload has taken over'],
+  },
+  {
+    id: 'failure-drops-earlier-issues',
+    filter: 'queue',
+    guarantee: 'a failed regeneration keeps what the earlier check found',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: '  const kept: ValidationIssue[] = (previous?.issues ?? []).filter((issue) => issue.code !== error.code);',
+    replace: '  const kept: ValidationIssue[] = [];',
+    expectFail: ['keeps the issues an earlier check found'],
+  },
+  {
+    id: 'pending-without-a-file',
+    guarantee: '«ожидает проверки» is never shown for a draft whose file never arrived',
+    workspace: '@holo/web',
+    file: STATUS_LABELS,
+    find: "  if (validation.status === 'pending' && !hasSource) return 'файл не загружен';",
+    replace: '',
+    expectFail: ['does not say «ожидает» for a draft whose file never arrived'],
   },
 ];
 

@@ -1,5 +1,7 @@
 import type { ConversionJobDoc, EntityStatus, Validation } from '@holo/shared';
 
+import { validationLabel } from '../lib/status-labels';
+
 /** 06 §6.1 — `черновик` / `опубликовано` / `снято`. */
 const STATUS_LABELS: Record<EntityStatus, string> = {
   draft: 'черновик',
@@ -11,14 +13,13 @@ export function StatusBadge({ status }: { status: EntityStatus }) {
   return <span className={`badge badge-${status}`}>{STATUS_LABELS[status]}</span>;
 }
 
-const VALIDATION_LABELS: Record<Validation['status'], string> = {
-  ok: 'проверено',
-  warn: 'замечания',
-  error: 'ошибки',
-  pending: 'ожидает проверки',
-};
-
-export function ValidationBadge({ validation }: { validation: Validation }) {
+export function ValidationBadge({
+  validation,
+  hasSource,
+}: {
+  validation: Validation;
+  hasSource: boolean;
+}) {
   const errors = validation.issues.filter((i) => i.severity === 'error').length;
   const warnings = validation.issues.length - errors;
   const detail =
@@ -26,7 +27,7 @@ export function ValidationBadge({ validation }: { validation: Validation }) {
 
   return (
     <span className={`badge badge-${validation.status}`}>
-      {VALIDATION_LABELS[validation.status]}
+      {validationLabel(validation, hasSource)}
       {detail}
     </span>
   );

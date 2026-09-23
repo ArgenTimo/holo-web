@@ -174,7 +174,7 @@ type AnimationPublishedSnapshot = {
 ## 3.4 Storage layout
 
 ```
-drafts/models/{modelId}/{uploadId}/source.{blend|fbx|glb|gltf|obj|usdz|zip}
+drafts/models/{modelId}/{uploadId}/source.{blend|fbx|glb|usdz|zip}
 drafts/models/{modelId}/{uploadId}/{model.glb | model.usdz | thumbnail.png}
 drafts/animations/{animationId}/{uploadId}/source.{…}
 drafts/animations/{animationId}/{uploadId}/{animation.glb | animation.usdz}

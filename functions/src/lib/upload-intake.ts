@@ -8,6 +8,7 @@
 
 import {
   FILE_SIZE_LIMITS,
+  uploadRejection,
   type SourceFormat,
   type ValidationCode,
 } from '@holo/shared';
@@ -67,12 +68,15 @@ export function decideIntake(path: string, sizeBytes: number): IntakeDecision {
     return { action: 'ignore', reason: `not a source upload: ${location.filename}` };
   }
 
-  if (!isAcceptedSourceFormat(extension)) {
+  // The web UI refuses these before a draft exists; this is the backstop for
+  // a client that did not ask it (11 §11.2).
+  const rejection = uploadRejection(extension);
+  if (rejection !== null || !isAcceptedSourceFormat(extension)) {
     return {
       action: 'reject',
       location,
       code: 'SOURCE_FORMAT_UNSUPPORTED',
-      message: `Формат «.${extension}» не поддерживается. Принимаются: blend, fbx, glb, gltf, obj, usdz, zip.`,
+      message: rejection ?? `Формат «.${extension}» не поддерживается.`,
     };
   }
 

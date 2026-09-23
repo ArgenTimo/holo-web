@@ -7,7 +7,7 @@
 
 import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
 
-import type { ConversionJobDoc, ValidationCode } from '@holo/shared';
+import type { ConversionJobDoc, Validation, ValidationCode, ValidationIssue } from '@holo/shared';
 
 export const CONVERSION_JOBS = 'conversionJobs';
 
@@ -19,6 +19,43 @@ export interface ClaimOptions {
 
 function withId(snapshot: FirebaseFirestore.DocumentSnapshot): ConversionJobDoc {
   return { ...(snapshot.data() as ConversionJobDoc), id: snapshot.id };
+}
+
+/**
+ * Reads the record a failed job belongs to, inside the transaction that will
+ * mark it — or `null` when a newer upload has taken over, which then has a job
+ * of its own and must not be overwritten (03 §3.4).
+ */
+async function failureTarget(
+  tx: FirebaseFirestore.Transaction,
+  db: Firestore,
+  job: Pick<ConversionJobDoc, 'entityType' | 'entityId' | 'uploadId'>,
+): Promise<{ ref: FirebaseFirestore.DocumentReference; validation: Validation | undefined } | null> {
+  const ref = db.collection(job.entityType).doc(job.entityId);
+  const snapshot = await tx.get(ref);
+  if (!snapshot.exists || snapshot.get('currentUploadId') !== job.uploadId) return null;
+  return { ref, validation: snapshot.get('validation') as Validation | undefined };
+}
+
+/**
+ * The record's validation once its conversion has definitively failed.
+ *
+ * A job that will not run again leaves nothing to wait for, so the record must
+ * stop saying «ожидает проверки»: that would be a claim about the state that is
+ * false. Issues from an earlier successful check are kept — a failed
+ * regeneration does not make the canonical GLB any less valid.
+ */
+export function failedValidation(
+  previous: Validation | undefined,
+  error: { code: ValidationCode; message: string },
+  now: Timestamp,
+): Validation {
+  const kept: ValidationIssue[] = (previous?.issues ?? []).filter((issue) => issue.code !== error.code);
+  return {
+    status: 'error',
+    issues: [...kept, { code: error.code, severity: 'error', message: error.message }],
+    checkedAt: now,
+  };
 }
 
 /**
@@ -50,16 +87,24 @@ export async function reclaimExpiredLeases(
       if (job.leaseExpiresAt && job.leaseExpiresAt.toMillis() >= now.toMillis()) return;
 
       if (job.attempt >= options.maxAttempts) {
+        const error: { code: ValidationCode; message: string } = {
+          code: 'CONVERSION_FAILED',
+          message: `Конвертация не завершилась за ${options.maxAttempts} попытки — воркер не отвечал.`,
+        };
+        const target = await failureTarget(tx, db, job);
         tx.update(doc.ref, {
           status: 'failed',
           workerId: null,
           leaseExpiresAt: null,
           finishedAt: now,
-          error: {
-            code: 'CONVERSION_FAILED' satisfies ValidationCode,
-            message: `Конвертация не завершилась за ${options.maxAttempts} попытки — воркер не отвечал.`,
-          },
+          error,
         });
+        if (target) {
+          tx.update(target.ref, {
+            validation: failedValidation(target.validation, error, now),
+            updatedAt: now,
+          });
+        }
       } else {
         tx.update(doc.ref, {
           status: 'queued',
@@ -167,17 +212,32 @@ export async function failJob(
 ): Promise<'retry' | 'failed'> {
   const ref = db.collection(CONVERSION_JOBS).doc(job.id);
   const shouldRetry = details.retryable && job.attempt < maxAttempts;
+  const error = { code: details.code, message: details.message };
 
-  await ref.update({
-    status: shouldRetry ? 'queued' : 'failed',
-    workerId: null,
-    leaseExpiresAt: null,
-    startedAt: shouldRetry ? null : job.startedAt,
-    finishedAt: shouldRetry ? null : Timestamp.now(),
-    blenderVersion: details.blenderVersion,
-    log: details.log,
-    droppedObjects: details.droppedObjects ?? null,
-    error: { code: details.code, message: details.message },
+  await db.runTransaction(async (tx) => {
+    // A retry is still something to wait for; only a final failure is written
+    // onto the record.
+    const target = shouldRetry ? null : await failureTarget(tx, db, job);
+    const now = Timestamp.now();
+
+    tx.update(ref, {
+      status: shouldRetry ? 'queued' : 'failed',
+      workerId: null,
+      leaseExpiresAt: null,
+      startedAt: shouldRetry ? null : job.startedAt,
+      finishedAt: shouldRetry ? null : now,
+      blenderVersion: details.blenderVersion,
+      log: details.log,
+      droppedObjects: details.droppedObjects ?? null,
+      error,
+    });
+
+    if (target) {
+      tx.update(target.ref, {
+        validation: failedValidation(target.validation, error, now),
+        updatedAt: now,
+      });
+    }
   });
 
   return shouldRetry ? 'retry' : 'failed';

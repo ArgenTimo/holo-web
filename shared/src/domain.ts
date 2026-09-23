@@ -45,6 +45,34 @@ export function isSourceFormat(value: string): value is SourceFormat {
   return (SOURCE_FORMATS as readonly string[]).includes(value);
 }
 
+/**
+ * What the operator may upload *on its own* (11 §11.2).
+ *
+ * Narrower than {@link SOURCE_FORMATS}, which is what the converter can open:
+ * a bare `.gltf` cannot work — its `.bin` and textures were never sent — and an
+ * `.obj` has no skeleton, so no model made from it can ever be published. Both
+ * are refused before a draft exists, rather than accepted into a dead end.
+ * Inside a `.zip`, a `.gltf` is fine: its neighbours travel with it.
+ */
+export const UPLOAD_FORMATS = ['blend', 'fbx', 'glb', 'usdz', 'zip'] as const;
+export type UploadFormat = (typeof UPLOAD_FORMATS)[number];
+
+/** Why an upload with this extension is refused, or `null` when it is accepted. */
+export function uploadRejection(extension: string): string | null {
+  const normalised = extension.toLowerCase();
+  if ((UPLOAD_FORMATS as readonly string[]).includes(normalised)) return null;
+
+  if (normalised === 'obj') return OBJ_REJECTION;
+  if (normalised === 'gltf') {
+    return 'Одиночный .gltf не загрузить: он ссылается на файлы рядом с собой. Загрузите .zip вместе с .bin и текстурами.';
+  }
+  return `Формат «.${normalised || '—'}» не поддерживается. Принимаются: ${UPLOAD_FORMATS.join(', ')}.`;
+}
+
+/** Shared with the converter, which meets `.obj` inside a `.zip`. */
+export const OBJ_REJECTION =
+  'Файл .obj не содержит скелета, а нужна модель со скелетом. Загрузите .blend, .fbx, .glb, .usdz или .zip.';
+
 /** Runtime formats an entity can be published in; a subset of `OUTPUT_FORMATS`. */
 export type OutputFiles = Partial<Record<RuntimeFormat, FileRef>>;
 

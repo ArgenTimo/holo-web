@@ -12,8 +12,6 @@ import { ref, uploadBytesResumable } from 'firebase/storage';
 import { Timestamp } from 'firebase/firestore';
 
 import {
-  FILE_SIZE_LIMITS,
-  isSourceFormat,
   newAnimationDoc,
   newId,
   newModelDoc,
@@ -22,28 +20,9 @@ import {
 } from '@holo/shared';
 
 import { db, storage } from './firebase';
+import { describeFileProblem, extensionOf } from './upload-checks';
 
-export const ACCEPTED_EXTENSIONS = ['blend', 'fbx', 'glb', 'gltf', 'obj', 'usdz', 'zip'];
-
-export function extensionOf(fileName: string): string {
-  const dot = fileName.lastIndexOf('.');
-  return dot === -1 ? '' : fileName.slice(dot + 1).toLowerCase();
-}
-
-export function describeFileProblem(file: File): string | null {
-  const extension = extensionOf(file.name);
-
-  if (!isSourceFormat(extension)) {
-    return `Формат «.${extension || '—'}» не поддерживается. Принимаются: ${ACCEPTED_EXTENSIONS.join(', ')}.`;
-  }
-  if (file.size > FILE_SIZE_LIMITS.source) {
-    return `Файл ${Math.round(file.size / 1024 / 1024)} МБ — больше ${FILE_SIZE_LIMITS.source / 1024 / 1024} МБ.`;
-  }
-  if (file.size === 0) {
-    return 'Файл пустой.';
-  }
-  return null;
-}
+export { ACCEPTED_EXTENSIONS, describeFileProblem, extensionOf } from './upload-checks';
 
 export interface UploadRequest {
   kind: EntityKind;

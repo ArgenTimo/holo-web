@@ -1,0 +1,37 @@
+/**
+ * 11 §11.2 — a file that can only lead to a dead end is refused in the browser,
+ * before the draft record exists, with a reason the operator can act on.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { ACCEPTED_EXTENSIONS, describeFileProblem } from '../src/lib/upload-checks';
+
+const file = (name: string, size = 1024) => ({ name, size });
+
+describe('describeFileProblem', () => {
+  it.each(['hero.blend', 'hero.fbx', 'hero.glb', 'hero.usdz', 'hero.zip', 'HERO.FBX'])(
+    'accepts %s',
+    (name) => {
+      expect(describeFileProblem(file(name))).toBeNull();
+    },
+  );
+
+  it('refuses .obj because a model needs a skeleton', () => {
+    expect(describeFileProblem(file('prop.obj'))).toContain('нужна модель со скелетом');
+  });
+
+  it('refuses a bare .gltf and names the .zip it should have been', () => {
+    const problem = describeFileProblem(file('hero.gltf'));
+    expect(problem).toContain('.zip');
+    expect(problem).toContain('.bin');
+  });
+
+  it('does not offer .obj or .gltf in the file picker', () => {
+    expect(ACCEPTED_EXTENSIONS).not.toContain('obj');
+    expect(ACCEPTED_EXTENSIONS).not.toContain('gltf');
+  });
+
+  it('still refuses an empty file', () => {
+    expect(describeFileProblem(file('hero.glb', 0))).toBe('Файл пустой.');
+  });
+});

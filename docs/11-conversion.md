@@ -50,10 +50,21 @@ Operator ── web UI ── upload ──► Storage drafts/{kind}/{id}/{uploa
 | `.blend` | `wm.open_mainfile` | Native. External texture paths are the usual failure — see §11.6 |
 | `.fbx` | `import_scene.fbx` | External textures almost always |
 | `.glb` | `import_scene.gltf` | Still normalised; no special case |
-| `.gltf` | `import_scene.gltf` | Sidecar `.bin` and textures must be in the same `.zip` |
-| `.obj` | `wm.obj_import` | No skinning, no animation. Static props only |
+| `.gltf` | `import_scene.gltf` | **Inside a `.zip` only.** On its own it is refused: its `.bin` and textures were never sent |
 | `.usdz` | `wm.usd_import` | Round-trips through the canonical GLB like everything else |
 | `.zip` | — | Unpacked to a temp directory; the model inside is opened from there |
+
+**Refused, with a reason, before any record exists:**
+
+| Upload | Message |
+|---|---|
+| `.obj` — alone or inside a `.zip` | «нужна модель со скелетом». An `.obj` has no skeleton, and `04` §4.4 makes `NO_SKIN` an error for every model, so it could never be published. Static props are *future* work: they need a `kind` without the skin requirement first |
+| `.gltf` on its own | «загрузите `.zip` вместе с `.bin` и текстурами». Measured: a bare `.gltf` always failed with `Missing resource` |
+
+The browser refuses these before it writes the draft record, so a refused file
+leaves nothing behind. The storage trigger refuses them again as a backstop for
+a client that did not ask — `storage.rules` deliberately does not, because the
+record is written before the bytes and a refusal there would strand it.
 
 A `.zip` must contain exactly one file with a model extension from the list
 above. Zero or more than one is `ZIP_NO_MODEL`. Its purpose is to carry a model
@@ -142,6 +153,13 @@ Rules:
 - A job exceeding `CONVERSION_TIMEOUT_S` (default 300) is killed, and its lease
   expiry makes it eligible for exactly one retry.
 - `attempt > 2` means `failed`, with the Blender stderr in `log`.
+- **A job that has failed for good writes `validation.status = 'error'` onto its
+  record**, with the job's `error.code` and message as the issue, in the same
+  transaction that marks the job `failed` — and only if the upload is still
+  current. `pending` means something is on its way; after a final failure
+  nothing is, and saying «ожидает проверки» would be false. A failure that will
+  be retried leaves the record `pending`, because the retry is coming. Issues
+  from an earlier successful check are kept.
 - A newer upload for the same entity supersedes older queued jobs for it: the
   worker writes nothing when `uploadId` is no longer the draft's
   `currentUploadId`, exactly as the extraction trigger does (`03` §3.4).

@@ -27,8 +27,8 @@ replaceable.
 ## 1.3 In scope
 
 - Rigs: create, edit bone list, view
-- Models: upload `.blend`, `.fbx`, `.glb`, `.gltf`, `.obj`, `.usdz` or a `.zip`
-  carrying a model with its textures; server-side normalisation to a canonical
+- Models: upload `.blend`, `.fbx`, `.glb`, `.usdz`, or a `.zip` carrying a model
+  with its textures (a `.gltf` travels inside the `.zip`); server-side normalisation to a canonical
   GLB; extract metadata, validate against rig, preview in 3D with textures,
   capture thumbnail, publish, unpublish, update with versioning
 - Animations: upload any accepted format, extract clips, validate against rig,

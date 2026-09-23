@@ -52,10 +52,25 @@ describe('extractArchive', () => {
     expect(result.modelPath).toBe(join(dir, 'export/character.blend'));
   });
 
-  it.each(['blend', 'fbx', 'gltf', 'glb', 'obj', 'usdz'])('accepts a .%s inside', async (ext) => {
+  // A .gltf is refused on its own but fine here: its .bin travels with it.
+  it.each(['blend', 'fbx', 'gltf', 'glb', 'usdz'])('accepts a .%s inside', async (ext) => {
     const result = await extractArchive(zip({ [`m.${ext}`]: 'x' }), dir);
 
     expect(result.modelExtension).toBe(ext);
+  });
+
+  // An .obj refused at upload must not get in by being zipped (11 §11.2).
+  it('refuses an .obj inside as unsupported, saying a skeleton is needed', async () => {
+    const promise = extractArchive(zip({ 'prop.obj': 'v 0 0 0', 'prop.mtl': 'x' }), dir);
+
+    await expect(promise).rejects.toThrow(/нужна модель со скелетом/);
+    await expect(promise).rejects.toMatchObject({ code: 'SOURCE_FORMAT_UNSUPPORTED' });
+  });
+
+  it('reports an archive problem as ZIP_NO_MODEL', async () => {
+    await expect(extractArchive(zip({ 'readme.txt': 'hi' }), dir)).rejects.toMatchObject({
+      code: 'ZIP_NO_MODEL',
+    });
   });
 
   // 11 §11.2 — exactly one model. Zero or several is ZIP_NO_MODEL.

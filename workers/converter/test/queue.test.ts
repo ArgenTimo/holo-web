@@ -255,6 +255,112 @@ describe.skipIf(!running)('the conversion queue', () => {
       expect(job.error?.message).toContain('2 модели');
     });
   });
+
+  // A job that will not run again leaves nothing to wait for. The record must
+  // say so, or its card reads «ожидает проверки» for ever.
+  describe('the record a failed job belongs to', () => {
+    const FAILURE = {
+      code: 'CONVERSION_FAILED' as const,
+      message: 'Blender не смог открыть файл: Missing resource, m.bin',
+      blenderVersion: null,
+      log: null,
+      retryable: false,
+    };
+
+    async function draft(fields: Record<string, unknown> = {}): Promise<void> {
+      await db.collection('models').doc('mdl_x').set({
+        currentUploadId: 'up_1',
+        validation: { status: 'pending', issues: [], checkedAt: Timestamp.now() },
+        ...fields,
+      });
+    }
+
+    async function validation() {
+      return (await db.collection('models').doc('mdl_x').get()).get('validation');
+    }
+
+    beforeEach(async () => {
+      await clearCollection(db, 'models');
+    });
+
+    afterAll(async () => {
+      await clearCollection(db, 'models');
+    });
+
+    it('turns «pending» into an error carrying the code and the reason', async () => {
+      await draft();
+      await enqueue('job_1');
+      const claimed = await claimNextJob(db, OPTIONS);
+
+      await failJob(db, claimed as ConversionJobDoc, FAILURE, OPTIONS.maxAttempts);
+
+      const result = await validation();
+      expect(result.status).toBe('error');
+      expect(result.issues).toEqual([
+        { code: 'CONVERSION_FAILED', severity: 'error', message: FAILURE.message },
+      ]);
+    });
+
+    it('leaves the record pending while a retry is still coming', async () => {
+      await draft();
+      await enqueue('job_1');
+      const claimed = await claimNextJob(db, OPTIONS);
+
+      await failJob(db, claimed as ConversionJobDoc, { ...FAILURE, retryable: true }, OPTIONS.maxAttempts);
+
+      expect((await validation()).status).toBe('pending');
+    });
+
+    it('marks the record when a dead worker spends the last attempt', async () => {
+      await draft();
+      await enqueue('job_1');
+      for (let attempt = 0; attempt < OPTIONS.maxAttempts; attempt += 1) {
+        await claimNextJob(db, OPTIONS);
+        await db
+          .collection(CONVERSION_JOBS)
+          .doc('job_1')
+          .update({ leaseExpiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+        await reclaimExpiredLeases(db, OPTIONS);
+      }
+
+      const result = await validation();
+      expect(result.status).toBe('error');
+      expect(result.issues[0].code).toBe('CONVERSION_FAILED');
+    });
+
+    // 03 §3.4 — the newer upload has its own job and its own truth.
+    it('writes nothing onto a record that a newer upload has taken over', async () => {
+      await draft({ currentUploadId: 'up_2' });
+      await enqueue('job_1');
+      const claimed = await claimNextJob(db, OPTIONS);
+
+      await failJob(db, claimed as ConversionJobDoc, FAILURE, OPTIONS.maxAttempts);
+
+      expect((await validation()).status).toBe('pending');
+    });
+
+    // A failed regeneration does not make the canonical GLB less valid.
+    it('keeps the issues an earlier check found', async () => {
+      await draft({
+        validation: {
+          status: 'warn',
+          issues: [{ code: 'BONES_EXTRA', severity: 'warn', message: 'лишняя кость' }],
+          checkedAt: Timestamp.now(),
+        },
+      });
+      await enqueue('job_1');
+      const claimed = await claimNextJob(db, OPTIONS);
+
+      await failJob(db, claimed as ConversionJobDoc, FAILURE, OPTIONS.maxAttempts);
+
+      const result = await validation();
+      expect(result.status).toBe('error');
+      expect(result.issues.map((issue: { code: string }) => issue.code)).toEqual([
+        'BONES_EXTRA',
+        'CONVERSION_FAILED',
+      ]);
+    });
+  });
 });
 
 describe.skipIf(running)('the conversion queue (skipped)', () => {

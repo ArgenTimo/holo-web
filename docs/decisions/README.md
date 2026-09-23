@@ -27,3 +27,4 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0017](0017-converter-code-split.md) | Where the pipeline's code lives | S3.5 |
 | [0018](0018-red-proof-hardening.md) | red-proof survives being killed, and runs only what it must | S3.5 |
 | [0019](0019-published-versions-map.md) | Every published version stays servable | S5 |
+| [0020](0020-honest-statuses.md) | No status claims something that is not true | night T1 |

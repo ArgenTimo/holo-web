@@ -8,7 +8,7 @@ import { dirname, join, normalize, resolve, sep } from 'node:path';
 
 import { unzipSync } from 'fflate';
 
-import { isSourceFormat, type SourceFormat } from '@holo/shared';
+import { OBJ_REJECTION, isSourceFormat, type SourceFormat } from '@holo/shared';
 
 export interface JobWorkspace {
   dir: string;
@@ -48,7 +48,11 @@ export async function withWorkspace<T>(work: (dir: string) => Promise<T>): Promi
 }
 
 export class ZipContentError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** The validation code the failure is reported under (04 §4.4). */
+    readonly code: 'ZIP_NO_MODEL' | 'SOURCE_FORMAT_UNSUPPORTED' = 'ZIP_NO_MODEL',
+  ) {
     super(message);
     this.name = 'ZipContentError';
   }
@@ -142,5 +146,10 @@ export async function extractArchive(
   }
 
   const only = candidates[0] as { path: string; extension: SourceFormat };
+  // Refused on its own at upload; a .zip must not be the way around that. An
+  // .obj has no skeleton, so nothing made from it could ever be published.
+  if (only.extension === 'obj') {
+    throw new ZipContentError(OBJ_REJECTION, 'SOURCE_FORMAT_UNSUPPORTED');
+  }
   return { modelPath: only.path, modelExtension: only.extension, entries };
 }

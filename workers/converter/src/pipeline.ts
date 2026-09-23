@@ -266,7 +266,7 @@ export async function runNormalizeJob(
           return {
             ok: false,
             // A zip with two models will have two models next time too.
-            failure: { code: 'ZIP_NO_MODEL', message: error.message, retryable: false },
+            failure: { code: error.code, message: error.message, retryable: false },
             details: { blenderVersion: null, log: null },
           };
         }

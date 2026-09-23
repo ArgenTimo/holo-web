@@ -276,7 +276,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
       <div className="row wrap title-row">
         <h2>{entity.name}</h2>
         <StatusBadge status={entity.status} />
-        <ValidationBadge validation={entity.validation} />
+        <ValidationBadge validation={entity.validation} hasSource={Boolean(entity.draftFiles.source)} />
         {entity.version > 0 && <span className="muted small">версия {entity.version}</span>}
         <span className="spacer" />
         <code className="muted small">{entity.id}</code>
@@ -313,9 +313,13 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
             {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
             placeholder={
-              entity.draftFiles.source
-                ? 'Ждём конвертацию — превью строится по каноническому GLB'
-                : 'Файл не загружен'
+              // «Ждём» only while something is actually coming (11 §11.5): a
+              // failed conversion leaves the record at `error`, not `pending`.
+              entity.validation.status === 'error'
+                ? 'Модель не получилась — причина ниже, в разделе «Проверка»'
+                : entity.draftFiles.source
+                  ? 'Ждём конвертацию — превью строится по каноническому GLB'
+                  : 'Файл не загружен'
             }
             {...(isModel && entity.currentUploadId
               ? {

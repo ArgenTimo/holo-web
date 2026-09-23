@@ -9,8 +9,8 @@ depends_on: [data-model]
 
 ### On the way in
 
-`.blend`, `.fbx`, `.glb`, `.gltf`, `.obj`, `.usdz`, and `.zip` carrying a model
-with its textures. Every one of them is normalised by the converter into a
+`.blend`, `.fbx`, `.glb`, `.usdz`, and `.zip` carrying a model with its textures
+(a `.gltf` is accepted only inside a `.zip`; `.obj` is refused — `11` §11.2). Every one of them is normalised by the converter into a
 canonical GLB — see `11` §11.2 and §11.3. A GLB upload included: one path for
 all formats beats a special case.
 
@@ -91,7 +91,7 @@ the repository.
 | `NO_THUMBNAIL` | model | error | Thumbnail present (at publish time) |
 | `SOURCE_FORMAT_UNSUPPORTED` | all | error | The uploaded extension is in `11` §11.2 |
 | `ZIP_NO_MODEL` | all | error | A `.zip` contains exactly one model file |
-| `CONVERSION_FAILED` | all | error | Blender produced a canonical GLB. Message carries the tail of stderr |
+| `CONVERSION_FAILED` | all | error | Blender produced a canonical GLB. Message carries the tail of stderr. Written onto the record when the job fails for good (`11` §11.5) |
 | `TEXTURES_MISSING` | all | error | Every image reference resolved. Message names the missing file |
 | `TEXTURES_NONE` | model | warn | Some material references an image — see `11` §11.6 |
 | `OUTPUT_FORMAT_MISSING` | all | error | A file exists for every `OUTPUT_FORMATS` entry (at publish time) |

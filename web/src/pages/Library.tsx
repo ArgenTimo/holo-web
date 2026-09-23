@@ -92,7 +92,7 @@ function Card({
         <div className="row wrap badges">
           <StatusBadge status={entity.status} />
           <ConversionBadge job={job} />
-          <ValidationBadge validation={entity.validation} />
+          <ValidationBadge validation={entity.validation} hasSource={Boolean(entity.draftFiles.source)} />
           {ready && <span className="badge badge-ok">готово к публикации</span>}
         </div>
       </Link>
