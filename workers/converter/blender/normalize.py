@@ -21,6 +21,7 @@ from _common import (  # noqa: E402
     action_names,
     armatures,
     delete_objects,
+    drop_detached_meshes,
     drop_end_bones,
     drop_leaf_empties,
     drop_non_runtime_objects,
@@ -72,7 +73,12 @@ def main():
         # widgets and the reference geometry are all in there, all hidden, and
         # all exported by default. Left in, they arrive as a second model inside
         # the first (11 §11.3).
-        result["dropped_objects"] = drop_non_runtime_objects() + drop_leaf_empties()
+        result["dropped_objects"] = drop_non_runtime_objects()
+
+        # The same rule for every format (T3): an export has no "hidden", so
+        # what is not part of the character goes by structure instead.
+        result["dropped_objects"] += drop_detached_meshes()
+        result["dropped_objects"] += drop_leaf_empties()
 
         # What an FBX round trip adds (11 §11.2): a leaf bone per chain and
         # the armature's name in front of every action.

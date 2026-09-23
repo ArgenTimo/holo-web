@@ -643,6 +643,106 @@ describe.skipIf(!available)('normalize.py and an FBX’s textures (11 §11.6)', 
   }, 120_000);
 });
 
+/**
+ * One character, saved as a .blend and exported by Blender's own exporters with
+ * their default flags — the way an artist hands over "the same file" in
+ * another format. It carries what a working file carries: a hidden high-poly,
+ * rig widgets on an excluded collection, and a hat parented to the head bone.
+ */
+async function buildCharacterInEveryFormat(outDir: string): Promise<void> {
+  const script = join(dir, 'mkeveryformat.py');
+  await writeFile(
+    script,
+    `
+import bpy, os, sys
+d = sys.argv[sys.argv.index('--') + 1]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+arm_data = bpy.data.armatures.new("Rig"); arm = bpy.data.objects.new("Rig", arm_data)
+bpy.context.scene.collection.objects.link(arm)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode='EDIT')
+prev = None
+for name, h, t in (("Hips",(0,0,0),(0,0,0.8)),("Spine",(0,0,0.8),(0,0,1.3)),("Head",(0,0,1.3),(0,0,1.7))):
+    b = arm_data.edit_bones.new(name); b.head, b.tail = h, t
+    if prev: b.parent = prev; b.use_connect = True
+    prev = b
+bpy.ops.object.mode_set(mode='OBJECT')
+bpy.ops.mesh.primitive_cube_add(size=1.7, location=(0,0,0.85))
+mesh = bpy.context.active_object; mesh.name = "Body"
+mesh.modifiers.new("Armature", 'ARMATURE').object = arm
+mesh.parent = arm
+for n in ("Hips","Spine","Head"): mesh.vertex_groups.new(name=n)
+for v in mesh.data.vertices: mesh.vertex_groups["Hips"].add([v.index], 1.0, 'REPLACE')
+bpy.ops.mesh.primitive_cone_add(radius1=0.1, depth=0.3, location=(0,0.3,1.5))
+hat = bpy.context.active_object; hat.name = "Hat"
+hat.parent = arm; hat.parent_type = 'BONE'; hat.parent_bone = 'Head'
+bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=0.9, location=(0,0,0.85))
+high = bpy.context.active_object; high.name = "Body_HighPoly"; high.hide_set(True)
+wgt = bpy.data.collections.new("WGT-rig"); bpy.context.scene.collection.children.link(wgt)
+for i in range(3):
+    bpy.ops.mesh.primitive_circle_add(radius=0.2, location=(i, 0, 0))
+    w = bpy.context.active_object; w.name = f"WGT-rig_bone_{i}"
+    for c in list(w.users_collection): c.objects.unlink(w)
+    wgt.objects.link(w)
+bpy.context.view_layer.layer_collection.children["WGT-rig"].exclude = True
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(d, "character.blend"))
+bpy.ops.export_scene.gltf(filepath=os.path.join(d, "character.glb"))
+bpy.ops.export_scene.fbx(filepath=os.path.join(d, "character.fbx"))
+bpy.ops.wm.usd_export(filepath=os.path.join(d, "character.usdz"))
+`,
+  );
+
+  await new Promise<void>((settle, fail) => {
+    const child = spawn(BLENDER, ['-b', '--factory-startup', '--python', script, '--', outDir], {
+      stdio: 'ignore',
+    });
+    child.on('error', fail);
+    child.on('close', (code) => (code === 0 ? settle() : fail(new Error(`blender exited ${code}`))));
+  });
+}
+
+describe.skipIf(!available)('hidden geometry, whatever the input format (11 §11.3)', () => {
+  const FORMATS = ['blend', 'glb', 'fbx', 'usdz'] as const;
+  const results = new Map<string, { triangles: number; dropped: { name: string; reason: string }[] }>();
+
+  beforeAll(async () => {
+    const outDir = join(dir, 'every-format');
+    await mkdir(outDir, { recursive: true });
+    await buildCharacterInEveryFormat(outDir);
+
+    for (const format of FORMATS) {
+      const output = join(dir, `every-format-${format}.glb`);
+      const run_ = await run('normalize.py', {
+        input_path: join(outDir, `character.${format}`),
+        input_extension: format,
+        output_path: output,
+        mode: 'model',
+      });
+      if (!run_.ok) throw new Error(`${format}: ${JSON.stringify(run_.result)}`);
+      const inspection = await inspectGlb(new Uint8Array(await readFile(output)));
+      if (!inspection.ok) throw new Error(`${format}: canonical GLB did not parse`);
+      results.set(format, {
+        triangles: inspection.inspection.triangleCount,
+        dropped: run_.result?.['dropped_objects'] as { name: string; reason: string }[],
+      });
+    }
+  }, 300_000);
+
+  /**
+   * The measured bug: 44 triangles from the .blend, 2252 from its exports.
+   * Cube 12 + hat 62 = 74; the 960-triangle high-poly is in none of them.
+   */
+  it.each(FORMATS)('counts the same 74 triangles from .%s', (format) => {
+    expect(results.get(format)?.triangles).toBe(74);
+  });
+
+  it.each(['glb', 'fbx', 'usdz'])('drops the high-poly an export of .%s made visible, and says why', (format) => {
+    const dropped = results.get(format)?.dropped ?? [];
+    const highPoly = dropped.find((entry) => entry.reason === 'не привязан к скелету персонажа');
+    expect(highPoly).toBeDefined();
+  });
+});
+
 describe.skipIf(available)('Blender integration (skipped)', () => {
   it('needs Blender on PATH; it is a hard prerequisite (08 §8.1)', () => {
     expect(available).toBe(false);

@@ -228,6 +228,60 @@ def drop_end_bones():
     return dropped
 
 
+def _root(obj):
+    while obj.parent is not None:
+        obj = obj.parent
+    return obj
+
+
+def _skinning_armatures(mesh):
+    return [
+        modifier.object
+        for modifier in mesh.modifiers
+        if modifier.type == "ARMATURE" and modifier.object is not None
+    ]
+
+
+def drop_detached_meshes():
+    """Removes meshes that are not part of the character, whatever the format.
+
+    `drop_non_runtime_objects` can only act on what the file says is hidden,
+    and only a `.blend` says so: exported to `.glb`, `.fbx` or `.usdz`, the
+    hidden high-poly arrives as an ordinary visible mesh (measured 2026-09-22 —
+    the same file gave 44 triangles as a `.blend` and 2252 as its exports). The
+    triangle budget has to come out the same whatever the input format, so
+    this rule uses what every format keeps: whether a mesh belongs to the
+    skeleton.
+
+    A mesh is kept when it is skinned, or when it sits in the same hierarchy
+    as a skinned mesh's armature — a hat parented to the head bone, which USD
+    turns into a plain child of the rig's root. Everything else is dropped and
+    reported. Applies only when the file has a skinned mesh at all: without
+    one there is no character to belong to, and `NO_SKIN` says so.
+    """
+    skinned = [obj for obj in bpy.data.objects if obj.type == "MESH" and _skinning_armatures(obj)]
+    if not skinned:
+        return []
+
+    character_roots = set()
+    for mesh in skinned:
+        character_roots.add(_root(mesh).name)
+        for armature in _skinning_armatures(mesh):
+            character_roots.add(_root(armature).name)
+
+    dropped = []
+    for obj in list(bpy.data.objects):
+        if obj.type != "MESH" or obj in skinned:
+            continue
+        if _root(obj).name in character_roots:
+            continue
+        dropped.append(
+            {"name": obj.name, "type": obj.type, "reason": "не привязан к скелету персонажа"}
+        )
+        bpy.data.objects.remove(obj, do_unlink=True)
+    return dropped
+
+
 def drop_leaf_empties():
     """Removes empties that parent nothing — end markers some exporters write.
 

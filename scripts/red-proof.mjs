@@ -970,6 +970,27 @@ const MUTATIONS = [
     replace: '    if (false) {',
     expectFail: ['warns TEXTURES_NONE when the FBX uses no texture at all'],
   },
+  // --- T3 (night 2026-09-22): the triangle budget does not depend on the input format.
+  {
+    id: 'detached-meshes-kept',
+    filter: 'blender-integration',
+    guarantee: 'an export that made the hidden high-poly visible does not bring it back (11 §11.3)',
+    workspace: '@holo/converter',
+    file: NORMALIZE_PY,
+    find: '        result["dropped_objects"] += drop_detached_meshes()',
+    replace: '',
+    expectFail: ['counts the same 74 triangles from .glb', 'drops the high-poly an export of .fbx'],
+  },
+  {
+    id: 'bone-attached-mesh-dropped',
+    filter: 'blender-integration',
+    guarantee: 'a mesh attached to the skeleton (a hat on the head bone) is kept',
+    workspace: '@holo/converter',
+    file: COMMON_PY,
+    find: '        if _root(obj).name in character_roots:\n            continue\n',
+    replace: '',
+    expectFail: ['counts the same 74 triangles from .blend', 'counts the same 74 triangles from .usdz'],
+  },
 ];
 
 function runSuite(workspace, filter) {

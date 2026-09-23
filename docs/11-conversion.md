@@ -88,7 +88,12 @@ Normalisation, in order:
 1. Open or import the source into an empty scene.
 2. Set the scene to metres, scale length 1.0.
 3. Drop what is not runtime content: hidden objects (listed in the job as
-   `droppedObjects`), empties that parent nothing, and **leaf bones named
+   `droppedObjects`); **in a model with a skinned mesh, every mesh that is
+   neither skinned nor in the same hierarchy as the skinned mesh's armature**
+   (reason «не привязан к скелету персонажа») — because a `.glb`, `.fbx` or
+   `.usdz` export has no notion of "hidden" and delivers the high-poly as a
+   visible mesh, and the triangle budget must not depend on the input format
+   (decision 0021); empties that parent nothing, and **leaf bones named
    `*_end`/`.end` that no vertex is weighted to** — the bone an FBX export adds
    to every chain. Each dropped bone is listed in `droppedObjects` as type
    `BONE`.
