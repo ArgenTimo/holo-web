@@ -11,8 +11,8 @@ The first `todo`/`in_progress` task is the next one to take.
 | T3 Hidden geometry for all sources | done | strip hidden in canonical-GLB normalisation |
 | T4 Format matrix as a test | done | fixture per format, live service, textures/rig/clips/tris |
 | T5 Local stand safety | done | UI on 127.0.0.1; periodic export; OUTPUT_FORMATS mismatch → fail |
-| T6 UI simplification | in_progress | four actions; human-language errors |
-| T7 CI | todo | `ci/github-workflow.yml` (never `.github/`) |
+| T6 UI simplification | done | four actions; human-language errors |
+| T7 CI | in_progress | `ci/github-workflow.yml` (never `.github/`) |
 | T8 Docs + MORNING-REPORT | todo | then `.night/DONE` |
 
 ## Pre-decided (from the run brief)

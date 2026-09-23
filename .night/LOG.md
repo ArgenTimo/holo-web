@@ -108,3 +108,18 @@ T0 → done.
 - Matrix flaked once: `npm run matrix` rebuilds functions, the emulator
   reloads, the 1.5 s readiness probe failed. Now waits up to 30 s.
 - 7 mutations red. Tests 473 passed.
+
+## Iteration 1 (cont.) — T6 UI → done (`2d8206b`)
+
+- Four visible actions; one status in words (`human-status.ts`, 34 tests);
+  model screen can now play an animation from the same rig. Everything else
+  under «Подробности» / «Фильтры…» / «Телефон и настройки».
+- **Not seen in a browser.** Login needs a password typed into a form, which
+  this run does not do. `tsc` and `vite build` pass. [предположение] for looks.
+- Live check with a temporary worker and three temporary drafts (deleted
+  afterwards, plus a temporary Auth user, also deleted): .glb → ok;
+  .obj → error SOURCE_FORMAT_UNSUPPORTED; broken .zip → error ZIP_NO_MODEL
+  (before T1 this stayed «pending»). [проверено]
+- `npm run build:web` rebuilt `web/dist`, so the stand's Hosting (:5000) now
+  serves the new UI.
+- 3 mutations red.
