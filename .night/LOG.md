@@ -1,0 +1,27 @@
+# Night log — branch `night/2026-09-22`
+
+## Iteration 1 — T0 preflight
+
+- Branch `night/2026-09-22` created from `main` at `8e5b4f4`.
+- `docs/STATUS.md` committed as `ea61e27`.
+- Toolchain: Node 20.20.2 · OpenJDK 21.0.12 · Firebase CLI 15.30.2 · Blender 5.2.2 LTS.
+- Emulators were already running (owner's `npm run dev`, pid 603500); left
+  untouched — their state is the owner's data. Converter worker was **not**
+  running.
+- `npm run doctor`: all ok, one warning — catalog empty.
+- `GET http://127.0.0.1:5000/api/v1/health` → `{"ok":true,"catalog_version":3}`;
+  doctor also confirmed it over `PUBLIC_BASE_URL` (LAN address).
+- `npm test`: 409 passed, 4 skipped, 66 s.
+- `npm run red-proof`: **72 of 72 mutations shown red**, exit 0
+  (log kept locally in `.night/redproof-t0.log`, not committed).
+- Observations for later tasks:
+  - `storage.rules` still accepts `source.obj`/`source.gltf`; tightening it
+    would refuse the bytes *after* the web client has already created the
+    draft record (the record is written first, `web/src/lib/upload.ts`), which
+    would itself leave a lying "pending" draft. Rejection therefore belongs in
+    the browser before `setDoc`, with the storage trigger as the server-side
+    backstop.
+  - The viewer placeholder says «Ждём конвертацию» whenever a source exists and
+    no canonical GLB does — including after a failed job.
+
+T0 → done.
