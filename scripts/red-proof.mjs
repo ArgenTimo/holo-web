@@ -67,6 +67,8 @@ const STATUS_LABELS = 'web/src/lib/status-labels.ts';
  * @property {'emulator'} [requires] skipped, loudly, when the emulators are down
  * @property {string} [filter] vitest file filter, so a mutation runs only the
  *                             suites it can break
+ * @property {Record<string, string>} [env] extra environment for the suite —
+ *                             the format matrix runs only with HOLO_MATRIX=1
  */
 
 /** The rules tests skip without a Firestore emulator, so their mutations would
@@ -991,9 +993,60 @@ const MUTATIONS = [
     replace: '',
     expectFail: ['counts the same 74 triangles from .blend', 'counts the same 74 triangles from .usdz'],
   },
+  // --- T4 (night 2026-09-22): the format matrix, through the live service.
+  // Each run converts nine uploads (~1 min). The pipeline runs in the test's
+  // own process, so a converter mutation reaches it; the storage trigger runs
+  // in the Functions emulator from its build, so intake mutations cannot.
+  {
+    id: 'matrix-fbx-zip-textures-lost',
+    filter: 'format-matrix',
+    env: { HOLO_MATRIX: '1' },
+    guarantee: 'the matrix sees an FBX in a .zip arrive white',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: NORMALIZE_PY,
+    find: '        result["relinked_images"] = relink_images(params.get("search_root"))',
+    replace: '        result["relinked_images"] = []',
+    expectFail: ["'zip(fbx + textures/)' has the texture"],
+  },
+  {
+    id: 'matrix-hidden-geometry-back',
+    filter: 'format-matrix',
+    env: { HOLO_MATRIX: '1' },
+    guarantee: 'the matrix sees the triangle budget change with the input format',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: NORMALIZE_PY,
+    find: '        result["dropped_objects"] += drop_detached_meshes()',
+    replace: '',
+    expectFail: ["'glb' has 74 triangles", "'fbx' has 74 triangles"],
+  },
+  {
+    id: 'matrix-cannot-see-other-worker',
+    filter: 'format-matrix',
+    env: { HOLO_MATRIX: '1' },
+    guarantee: 'the matrix knows its own worker did the work, not a stale one',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: '        lastWorkerId: options.workerId,',
+    replace: '',
+    expectFail: ['was converted by this run’s worker'],
+  },
+  {
+    id: 'job-forgets-its-worker',
+    filter: 'queue',
+    guarantee: 'a finished job still says which worker claimed it',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: QUEUE,
+    find: '        lastWorkerId: options.workerId,',
+    replace: '',
+    expectFail: ['remembers which worker claimed it'],
+  },
 ];
 
-function runSuite(workspace, filter) {
+function runSuite(workspace, filter, env) {
   try {
     const stdout = execFileSync(
       'npm',
@@ -1007,7 +1060,13 @@ function runSuite(workspace, filter) {
         '--reporter=json',
         ...(filter ? [filter] : []),
       ],
-      { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 },
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...process.env, ...(env ?? {}) },
+      },
     );
     return parseReport(stdout);
   } catch (error) {
@@ -1201,7 +1260,7 @@ async function main() {
   for (const mutation of selected) {
     const key = `${mutation.workspace}::${filterFor(mutation) ?? ''}`;
     if (baselines.has(key)) continue;
-    const baseline = runSuite(mutation.workspace, filterFor(mutation));
+    const baseline = runSuite(mutation.workspace, filterFor(mutation), mutation.env);
     if (baseline.failed.length > 0) {
       console.error(`${key} is not green before mutating:`);
       for (const name of baseline.failed) console.error(`  - ${name}`);
@@ -1215,7 +1274,9 @@ async function main() {
   const problems = [];
 
   for (const mutation of selected) {
-    const result = withMutation(mutation, () => runSuite(mutation.workspace, filterFor(mutation)));
+    const result = withMutation(mutation, () =>
+      runSuite(mutation.workspace, filterFor(mutation), mutation.env),
+    );
 
     const unmatched = mutation.expectFail.filter(
       (needle) => !result.failed.some((name) => name.includes(needle)),

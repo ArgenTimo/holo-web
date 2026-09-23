@@ -148,6 +148,7 @@ export async function claimNextJob(
         status: 'running' as const,
         attempt: job.attempt + 1,
         workerId: options.workerId,
+        lastWorkerId: options.workerId,
         startedAt: now,
         leaseExpiresAt: Timestamp.fromMillis(now.toMillis() + options.leaseSeconds * 1000),
       };

@@ -28,6 +28,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run build:shared && npm run build:functions && npm run build:converter && npm run test --workspaces --if-present",
     "red-proof": "node scripts/red-proof.mjs",
+    "matrix": "npm run build:shared && npm run build:functions && npm run matrix --workspace @holo/converter",
     "build:converter": "npm run build --workspace @holo/converter",
     "converter": "npm run build:converter && npm run start --workspace @holo/converter",
     "regenerate": "node scripts/regenerate.mjs",

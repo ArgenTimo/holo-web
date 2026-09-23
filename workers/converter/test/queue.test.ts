@@ -84,6 +84,17 @@ describe.skipIf(!running)('the conversion queue', () => {
       expect(claimed?.leaseExpiresAt).not.toBeNull();
     });
 
+    // workerId is cleared when a job finishes; this is what says who did it.
+    it('remembers which worker claimed it, after the job is done', async () => {
+      await enqueue('job_1');
+      await claimNextJob(db, OPTIONS);
+      await completeJob(db, 'job_1', { blenderVersion: null, log: null });
+
+      const job = await read('job_1');
+      expect(job.workerId).toBeNull();
+      expect(job.lastWorkerId).toBe('worker-a');
+    });
+
     it('takes the oldest job first', async () => {
       await enqueue('job_new', Timestamp.fromMillis(2_000));
       await enqueue('job_old', Timestamp.fromMillis(1_000));

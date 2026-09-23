@@ -16,8 +16,7 @@ import { PROJECT_ID, STORAGE_BUCKET, newId, useEmulators } from '@holo/shared';
 
 import { blenderVersion } from './blender';
 import { loadConverterConfig } from './config';
-import { runJob } from './pipeline';
-import { claimNextJob, completeJob, failJob, reclaimExpiredLeases } from './queue';
+import { runWorkerLoop } from './worker-loop';
 
 async function main(): Promise<void> {
   useEmulators();
@@ -52,51 +51,7 @@ async function main(): Promise<void> {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 
-  const claimOptions = {
-    workerId,
-    leaseSeconds: config.leaseSeconds,
-    maxAttempts: config.maxAttempts,
-  };
-
-  while (!stopping) {
-    try {
-      await reclaimExpiredLeases(db, claimOptions);
-      const job = await claimNextJob(db, claimOptions);
-
-      if (!job) {
-        await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
-        continue;
-      }
-
-      console.log(
-        `[converter] ${job.id} ${job.mode} ${job.entityType}/${job.entityId} попытка ${job.attempt}`,
-      );
-      const started = Date.now();
-      const result = await runJob(deps, job);
-      const seconds = ((Date.now() - started) / 1000).toFixed(1);
-
-      if (result.ok) {
-        await completeJob(db, job.id, result.details);
-        console.log(`[converter] ${job.id} готово за ${seconds}s`);
-      } else {
-        const outcome = await failJob(
-          db,
-          job,
-          { ...result.failure, ...result.details },
-          config.maxAttempts,
-        );
-        console.warn(
-          `[converter] ${job.id} ${outcome === 'retry' ? 'повтор' : 'не удалось'} за ${seconds}s: ` +
-            `${result.failure.code} — ${result.failure.message}`,
-        );
-      }
-    } catch (error) {
-      // One bad job must not take the worker down: its lease will expire and
-      // it will be picked up again (11 §11.5).
-      console.error('[converter] цикл упал', error);
-      await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
-    }
-  }
+  await runWorkerLoop(deps, { workerId, shouldStop: () => stopping });
 
   console.log('[converter] остановлен');
   process.exit(0);

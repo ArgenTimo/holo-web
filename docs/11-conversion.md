@@ -377,3 +377,41 @@ The `.usdz` extension on `filepath` is what selects the zipped package.
 
 **The limitation from §11.8 applies: only the armature's active action is
 exported.** The worker sets the action it wants active before calling this.
+
+## 11.11 The format matrix
+
+`npm run matrix` is the regression shield for everything above. One character
+is built in code (`workers/converter/test/support/build_character.py`) — rig
+`Hips/Spine/Head`, a skinned 12-triangle body with a 64 px texture, a hat on the
+head bone, actions `Idle_Breathe` and `Sit_Down`, and the hidden high-poly and
+rig widgets a working file carries — and handed over in every format below. Each
+goes through the **live service**: a draft record, an upload to the Storage
+emulator, the real storage trigger, the real worker loop.
+
+Prerequisites: `npm run dev` running. **Stop the stand's own converter first**
+(it starts with `npm run dev`): it would race the matrix for the jobs with
+whatever code it loaded at start. The matrix detects that — every job records
+`lastWorkerId` — and fails with that message rather than passing on someone
+else's work.
+
+It writes into `demo-holo-web` (the project the trigger serves), names every
+record «matrix · …», never publishes, and deletes its drafts, jobs and draft
+files afterwards. `HOLO_MATRIX_REPORT=<file>` writes the table.
+
+Result on 2026-09-22, Blender 5.2.2 LTS, `OUTPUT_FORMATS=glb,usdz` (53 checks,
+all green, ~45 s):
+
+| Upload | Intake | Check | Tris | Bones | Clips | Texture |
+|---|---|---|---|---|---|---|
+| `.blend` (packed) | accepted | ok | 74 | Head Hips Spine | Idle_Breathe, Sit_Down | 64 px |
+| `.glb` | accepted | ok | 74 | Head Hips Spine | Idle_Breathe, Sit_Down | 64 px |
+| `.fbx` (embedded textures) | accepted | ok | 74 | Head Hips Spine | Idle_Breathe, Sit_Down | 64 px |
+| `.usdz` | accepted | ok | 74 | Head Hips Spine | **Sit_Down only** (§11.8) | 64 px |
+| `.zip`: `model/*.fbx` + `textures/*.png` | accepted | ok | 74 | Head Hips Spine | Idle_Breathe, Sit_Down | 64 px |
+| `.zip`: `.gltf` + `.bin` + `.png` | accepted | ok | 74 | Head Hips Spine | Idle_Breathe, Sit_Down | 64 px |
+| `.zip`: `.blend` + `.png` (relative path) | accepted | ok | 74 | Head Hips Spine | Idle_Breathe, Sit_Down | 64 px |
+| `.obj` | **refused**, no job | error | — | — | — | — |
+| `.gltf` alone | **refused**, no job | error | — | — | — | — |
+
+The matrix is in `red-proof` (`matrix-*`): with the texture relink, the
+detached-mesh rule or the worker check removed, it goes red.

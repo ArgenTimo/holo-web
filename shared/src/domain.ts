@@ -293,6 +293,12 @@ export interface ConversionJobDoc {
   /** 1, then at most one retry. */
   attempt: number;
   workerId: string | null;
+  /**
+   * The worker that claimed the job last. Unlike `workerId`, kept after the
+   * job finishes, so a test can tell whether its own worker did the work or a
+   * stale one running elsewhere took it (T4).
+   */
+  lastWorkerId?: string;
   /** A running job whose lease has expired is eligible to be claimed again. */
   leaseExpiresAt: TimestampLike | null;
   blenderVersion: string | null;

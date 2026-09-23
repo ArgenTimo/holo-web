@@ -46,6 +46,7 @@ completely dead on the device.
 | `npm run seed` | Operator account and a sample rig. Idempotent |
 | `npm test` | Builds, then every suite. Emulator-backed tests skip without emulators |
 | `npm run red-proof` | Breaks the code on purpose and checks the right tests go red |
+| `npm run matrix` | Every upload format through the live service (`docs/11` §11.11). Needs `npm run dev`, with its converter stopped |
 | `npm run schema` | Regenerates the committed JSON Schema from the types |
 | `npm run lan-ip` | Prints the address the phone needs |
 | `npm run regenerate` | Re-derives the output formats for every record |
