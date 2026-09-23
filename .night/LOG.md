@@ -89,3 +89,22 @@ T0 → done.
   input keeps one clip (Sit_Down), as §11.8 says.
 - Matrix: 53 checks green, ~45 s. 4 mutations red.
 - `OUTPUT_FORMATS` on the running stand is `glb,usdz` (jobs asked for both).
+
+## Iteration 1 (cont.) — T5 local stand → done (`953f22f`)
+
+- `firebase.json`: ui → 127.0.0.1. **Not applied to the running stand** — the
+  owner's emulators (pid 603500) were not restarted; takes effect on next
+  `npm run dev`. [проверено тестом конфигурации; живьём — нет]
+- Snapshots: `scripts/emulator-snapshot.mjs`, wired into dev.sh/emulators.sh
+  and lib.sh (`--recover` before import). Live export against the running
+  emulators into a temp dir: complete [проверено]. The loop itself starts only
+  with the next `npm run dev` [не проверено живьём].
+- USDZ off via `resolveOutputFormats`; the running Functions emulator reloaded
+  and the matrix now gets `glb` only [проверено].
+- `.env` / `.env.example`: reading is denied by the session's permissions; not
+  touched. The owner's `.env` has `OUTPUT_FORMATS=glb,usdz` (inferred from the
+  jobs); it now resolves to `glb` with a warning.
+- Found a third reader of OUTPUT_FORMATS: the web build (`vite define`).
+- Matrix flaked once: `npm run matrix` rebuilds functions, the emulator
+  reloads, the 1.5 s readiness probe failed. Now waits up to 30 s.
+- 7 mutations red. Tests 473 passed.
