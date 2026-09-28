@@ -32,6 +32,9 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
   const rootRef = useRef<THREE.Object3D | null>(null);
 
   const [clips, setClips] = useState<LoadedClip[]>([]);
+  // A clip's key, not its name: a model's own `Walk_InPlace` and the separate
+  // animation being checked on it are both called that (2026-09-28), and by
+  // name the check silently played the model's copy.
   const [selected, setSelected] = useState<string | null>(null);
   const [playing, setPlaying] = useState(true);
   const [loop, setLoop] = useState(true);
@@ -138,7 +141,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
         setClips(loaded);
         // An animation being previewed is what the operator came to see.
         setSelected(
-          (loaded.find((c) => c.source === 'animation') ?? loaded[0])?.clip.name ?? null,
+          clipKey(loaded.find((c) => c.source === 'animation') ?? loaded[0]),
         );
         setProgress(null);
       })
@@ -164,7 +167,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
     setWarning(null);
     setDuration(0);
 
-    const entry = clips.find((c) => c.clip.name === selected);
+    const entry = clips.find((c) => clipKey(c) === selected);
     if (!entry) return;
 
     // 06 §6.2 — say it out loud before playing, because the failure itself is
@@ -269,7 +272,9 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
   const clipOptions = useMemo(
     () =>
       clips.map((c) => ({
+        key: clipKey(c) as string,
         name: c.clip.name,
+        source: c.source,
         label: `${c.clip.name}${c.source === 'animation' ? ' · анимация' : ''} · ${c.clip.duration.toFixed(2)} с`,
       })),
     [clips],
@@ -339,16 +344,20 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
         <>
           {/* Every clip in the file, in plain sight: the select below alone was
               missed — "Idle plays, where are the others?" (2026-09-28). */}
-          {clipOptions.length > 1 && (
+          {clipOptions.filter((o) => o.source === 'model').length > 1 && (
             <div className="clip-chips" role="group" aria-label="Анимации в файле">
-              <span className="muted small">Анимации в файле · {clipOptions.length}:</span>
-              {clipOptions.map((option) => (
+              <span className="muted small">
+                Анимации в файле · {clipOptions.filter((o) => o.source === 'model').length}:
+              </span>
+              {clipOptions
+                .filter((option) => option.source === 'model')
+                .map((option) => (
                 <button
-                  key={option.name}
+                  key={option.key}
                   type="button"
-                  className={option.name === selected ? 'ghost on' : 'ghost'}
+                  className={option.key === selected ? 'ghost on' : 'ghost'}
                   onClick={() => {
-                    setSelected(option.name);
+                    setSelected(option.key);
                     setPlaying(true);
                   }}
                   title={option.label}
@@ -375,7 +384,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
               aria-label="Клип"
             >
               {clipOptions.map((option) => (
-                <option key={option.name} value={option.name}>
+                <option key={option.key} value={option.key}>
                   {option.label}
                 </option>
               ))}
@@ -436,4 +445,9 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
       )}
     </div>
   );
+}
+
+/** `model:Idle`, `animation:Idle` — unique where names are not. */
+function clipKey(entry: LoadedClip | undefined): string | null {
+  return entry ? `${entry.source}:${entry.clip.name}` : null;
 }

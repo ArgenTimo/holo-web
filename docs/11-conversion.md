@@ -264,10 +264,17 @@ The usual source is one `.blend` holding a rig and twenty actions.
 - Normalisation already exports every action as a named clip of the canonical
   GLB (`export_animation_mode='ACTIONS'`). Verified: two actions produced two
   clips, `Sit_Down` and `Wave_Hand`, 2.000 s each.
-- The model detail screen offers **«Извлечь клипы как анимации»**. For each
-  selected clip it creates an animation record with the same rig and queues an
-  `extract_clip` job, which exports the armature and that one action to its own
-  GLB — no meshes.
+- **Every clip is extracted automatically** after a new upload of a model is
+  converted (`workers/converter/src/adopt.ts`, since 2026-09-28): an animation
+  draft per clip, on the model's rig, each with an `extract_clip` job that
+  exports the armature and that one action to its own GLB — no meshes. The
+  record is linked by `sourceModelId` + `sourceClipName`, so the next upload of
+  the model re-extracts into the same records (keeping an edited name and
+  command) instead of adding more. Re-deriving outputs never re-extracts.
+  The model page lists them under «Анимации из этой модели», with one button
+  to publish the ready ones; each plays on every model of the same rig.
+- **«Извлечь клипы как анимации»** stays, for re-extracting chosen clips with
+  chosen commands; it writes into the same linked records.
 - `command` is pre-filled from the clip name by a normalisation rule and stays
   editable:
 

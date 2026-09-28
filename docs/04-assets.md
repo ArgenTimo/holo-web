@@ -142,6 +142,18 @@ When a rig's `boneNames` is edited, every draft and published entity referencing
 it is re-validated. A change that makes a **published** entity fail
 `BONES_MISSING` is rejected with the list of affected entities.
 
+**A rigged file brings its rig** (since 2026-09-28, `shared/src/rig-match.ts`).
+After a new upload is converted, a record with no rig gets the rig whose bones
+are *exactly* its skeleton — the same skeleton, not merely one containing a
+rig's bones — or, for a skinned model with no such rig, a new rig «Скелет
+«…»» made from it. Its root is the top-level joint named like a root (`root`,
+`Hips`, `mixamorig:Hips`), else the one most joints hang from — Rigify leaves
+ten top-level joints. An animation gets the smallest rig holding every bone it
+moves; no rig is ever made from an animation, whose file names only the bones
+it moves. «Определить риг по скелету» (`adoptRig`) does the same on demand for
+a record with no rig or a wrong one, and moves a model's extracted animations
+with it.
+
 The same re-validation runs when a record is **given** a rig, and once more at
 publish against the rig as it is then (`recheckBones` in
 `shared/src/validation-rules.ts`). The converter checks bones only against the

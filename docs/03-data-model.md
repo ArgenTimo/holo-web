@@ -52,6 +52,7 @@ A rig is never deleted once any published entity references it.
 | `loop` | bool | |
 | `status`, `version`, `draftFiles`, `publishedFiles`, `publishedSnapshot`, `publishedVersions`, `validation`, `minAppVersion`, timestamps | as in models | `publishedSnapshot` is an `AnimationPublishedSnapshot` |
 | `metadata` | AnimationMetadata | Clip names, durations, bone names |
+| `sourceModelId`, `sourceClipName` | string \| null | The model and embedded clip this animation was extracted from (`11` §11.7); `null` for an animation uploaded as its own file |
 
 ### `conversionJobs/{jobId}`
 
