@@ -81,8 +81,20 @@ def drop_non_runtime_objects():
     hidden_by_collection = _objects_in_hidden_collections()
     dropped = []
 
+    # An armature is what an artist hides first — it clutters the viewport —
+    # and it is the one object the model cannot lose: the Neeloo robot came
+    # out static because its hidden armature was dropped (2026-09-28). And a
+    # hidden object that a visible one hangs from stays, or the visible one
+    # would fall off its parent.
+    def keep_anyway(obj):
+        if obj.type == "ARMATURE":
+            return True
+        return any(_is_shown(child) for child in obj.children_recursive)
+
     for obj in list(bpy.data.objects):
         reason = None
+        if keep_anyway(obj):
+            continue
 
         if obj.name in hidden_by_collection:
             reason = "коллекция скрыта или исключена"
@@ -103,6 +115,13 @@ def drop_non_runtime_objects():
         bpy.data.objects.remove(obj, do_unlink=True)
 
     return dropped
+
+
+def _is_shown(obj):
+    try:
+        return obj.visible_get() and not obj.hide_render
+    except RuntimeError:
+        return False
 
 
 def _find_by_basename(root, basename):
@@ -450,8 +469,12 @@ def pack_images():
     better answer than "conversion failed".
     """
     failed = []
+    used = images_in_use()
     for image in bpy.data.images:
         if image.source != "FILE" or image.packed_file is not None:
+            continue
+        # A world HDR, a leftover duplicate: nothing the model draws with.
+        if image.name not in used:
             continue
         try:
             image.pack()
@@ -566,6 +589,11 @@ def drop_trivial_actions(min_seconds=0.1):
     return dropped
 
 
+# Names exporters give a clip, not people: Mixamo's `mixamo.com`, FBX's
+# `Layer0` (what `Lisa|mixamo.com|Layer0` becomes), `Take 001`.
+_GENERIC_ACTION = _re.compile(r"^(mixamo\.com.*|layer0|take \d+|default take|animation|action)$", _re.IGNORECASE)
+
+
 def name_generic_actions(display_name):
     """A clip called only `mixamo.com` takes the record's name.
 
@@ -575,7 +603,7 @@ def name_generic_actions(display_name):
     if not display_name:
         return []
     clean = _re.sub(r"[^A-Za-z0-9_.-]+", "_", display_name).strip("_") or "clip"
-    generic = [a for a in bpy.data.actions if _re.match(r"^mixamo\.com", a.name)]
+    generic = [a for a in bpy.data.actions if _GENERIC_ACTION.match(a.name)]
     renamed = []
     for index, action in enumerate(generic):
         new = clean if index == 0 else f"{clean}_{index + 1}"
@@ -731,3 +759,206 @@ def downscale_textures(limit=TEXTURE_MAX_PX):
         image.scale(int(width * factor), int(height * factor))
         changed.append({"name": image.name, "from": [width, height], "to": list(image.size)})
     return changed
+
+
+def images_in_use():
+    """Names of images some mesh's material actually samples."""
+    names = set()
+    for obj in bpy.data.objects:
+        if obj.type != "MESH":
+            continue
+        for slot in obj.material_slots:
+            material = slot.material
+            if material and material.use_nodes and material.node_tree:
+                for node in material.node_tree.nodes:
+                    if node.type == "TEX_IMAGE" and node.image:
+                        names.add(node.image.name)
+    return names
+
+
+def _downstream_inputs(node, seen=None):
+    """Names of the BSDF inputs a node's outputs end up in."""
+    seen = seen if seen is not None else set()
+    if node.name in seen:
+        return set()
+    seen.add(node.name)
+    found = set()
+    for output in node.outputs:
+        for link in output.links:
+            target = link.to_node
+            if target.type == "BSDF_PRINCIPLED":
+                found.add(link.to_socket.name)
+            elif target.type == "VALTORGB":
+                # Through a colour ramp a texture is a mask: the ramp makes the
+                # colour (the Drow Archer's boots: AO -> ramp -> Base Color).
+                found.add("mask")
+            else:
+                found |= _downstream_inputs(target, seen)
+    return found
+
+
+def _resolvable(image):
+    if image.packed_file is not None or image.source != "FILE":
+        return True
+    path = bpy.path.abspath(image.filepath) if image.filepath else ""
+    return bool(path) and os.path.exists(path)
+
+
+def drop_missing_aux_textures():
+    """Removes texture nodes whose file is missing, unless they give colour.
+
+    The Drow Archer's boots AO, boots normal and jacket bump were never
+    shipped (2026-09-28). A missing normal or AO map makes the model a little
+    flatter, not wrong: the node goes, the model is converted, and the
+    operator gets a warning naming the files. A missing *base colour* keeps
+    its node — that one is TEXTURES_MISSING, an error: the model would be
+    white.
+    """
+    dropped = []
+    for material in bpy.data.materials:
+        if not material.use_nodes or material.node_tree is None:
+            continue
+        tree = material.node_tree
+        # Another texture that is there and gives colour: then a missing one
+        # mixed into it — the AO the Drow Archer's boots multiply in — is
+        # shading, not the colour itself.
+        colour_present = any(
+            node.type == "TEX_IMAGE"
+            and node.image is not None
+            and _resolvable(node.image)
+            and "Base Color" in _downstream_inputs(node)
+            for node in tree.nodes
+        )
+        for node in list(tree.nodes):
+            if node.type != "TEX_IMAGE" or node.image is None or _resolvable(node.image):
+                continue
+            inputs = _downstream_inputs(node)
+            if "Base Color" in inputs and not colour_present:
+                continue
+            dropped.append(
+                {
+                    "material": material.name,
+                    "image": bpy.path.basename(node.image.filepath or node.image.name),
+                    "input": ", ".join(sorted(inputs)) or "ни к чему не подключена",
+                }
+            )
+            tree.nodes.remove(node)
+    return dropped
+
+
+def _has_real_alpha(image):
+    """Whether any pixel of `image` is see-through. Four channels is not
+    enough: most PNGs carry an alpha channel that is 1 everywhere."""
+    if image is None or image.channels != 4 or image.alpha_mode == "NONE":
+        return False
+    try:
+        import numpy
+
+        pixels = numpy.empty(len(image.pixels), dtype=numpy.float32)
+        image.pixels.foreach_get(pixels)
+        return bool(pixels.size) and float(pixels[3::4].min()) < 0.98
+    except Exception:  # noqa: BLE001 — an image that cannot be read has no usable alpha
+        return False
+
+
+def fix_texture_alpha():
+    """Opacity wired from a texture's colour is not opacity.
+
+    FBX exports from DAZ and Mixamo carry a transparency map that Blender's
+    importer connects from the diffuse texture's *Color* to Alpha: the
+    model's opacity becomes its brightness, and the whole character is
+    see-through (Lisa, 2026-09-28). An Alpha fed by an image's Color output
+    is re-wired to that image's Alpha output when the image has an alpha
+    channel — eyelashes, hair cards — and cut, making the material opaque,
+    when it has none.
+    """
+    fixed = []
+    for material in bpy.data.materials:
+        if not material.use_nodes or material.node_tree is None:
+            continue
+        tree = material.node_tree
+        bsdf = next((node for node in tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            continue
+        alpha = bsdf.inputs["Alpha"]
+        for link in list(alpha.links):
+            source = link.from_node
+            if source.type != "TEX_IMAGE" or link.from_socket.name != "Color":
+                continue
+            image = source.image
+            has_alpha = _has_real_alpha(image)
+            tree.links.remove(link)
+            if has_alpha:
+                tree.links.new(alpha, source.outputs["Alpha"])
+                fixed.append({"material": material.name, "fix": "альфа из альфа-канала текстуры"})
+            else:
+                alpha.default_value = 1.0
+                fixed.append({"material": material.name, "fix": "непрозрачный: у текстуры нет альфа-канала"})
+        if not alpha.links and alpha.default_value >= 0.999:
+            if hasattr(material, "surface_render_method"):
+                material.surface_render_method = "DITHERED"
+            if hasattr(material, "blend_method"):
+                material.blend_method = "OPAQUE"
+    return fixed
+
+
+def bone_parents_to_skin():
+    """A mesh hung on a bone becomes a mesh skinned to it, fully.
+
+    Mechanical rigs — the Neeloo robot — parent each rigid part to a bone
+    instead of weighting it. glTF has no bone parenting for meshes that the
+    viewer and the phone treat as a skin, so the part is given a vertex
+    group of that bone at weight 1 and an armature modifier: it moves
+    exactly as before, and the file is a skinned character.
+    """
+    converted = []
+    for obj in list(bpy.data.objects):
+        if obj.type != "MESH" or obj.parent is None or obj.parent.type != "ARMATURE":
+            continue
+        if obj.parent_type != "BONE" or not obj.parent_bone:
+            continue
+        if any(m.type == "ARMATURE" for m in obj.modifiers):
+            continue
+        armature, bone = obj.parent, obj.parent_bone
+        world = obj.matrix_world.copy()
+        obj.parent_type = "OBJECT"
+        obj.parent_bone = ""
+        obj.matrix_world = world
+        group = obj.vertex_groups.get(bone) or obj.vertex_groups.new(name=bone)
+        group.add([v.index for v in obj.data.vertices], 1.0, "REPLACE")
+        modifier = obj.modifiers.new("Armature", "ARMATURE")
+        modifier.object = armature
+        converted.append({"mesh": obj.name, "bone": bone})
+    return converted
+
+
+def ground_to_floor():
+    """Stands the model on the floor: its lowest rest-pose point at z = 0.
+
+    A scan arrives centred on its middle and half of it below the viewer's
+    floor (the Hi3D girl, 2026-09-28). Moved by object location, which an
+    armature's animation does not touch.
+    """
+    saved = []
+    for arm in armatures():
+        saved.append((arm, arm.data.pose_position))
+        arm.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    low = None
+    for obj in meshes():
+        evaluated = obj.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        for vertex in mesh.vertices:
+            z = (obj.matrix_world @ vertex.co).z
+            low = z if low is None or z < low else low
+        evaluated.to_mesh_clear()
+    for arm, position in saved:
+        arm.data.pose_position = position
+    if low is None or abs(low) < 0.01:
+        return 0.0
+    for obj in bpy.data.objects:
+        if obj.parent is None:
+            obj.location.z -= low
+    bpy.context.view_layer.update()
+    return -low

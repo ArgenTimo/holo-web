@@ -19,6 +19,7 @@ import {
   type Document,
   type Node,
 } from '@gltf-transform/core';
+import { KHRONOS_EXTENSIONS } from '@gltf-transform/extensions';
 
 import { namedRootBone } from '@holo/shared';
 import type {
@@ -340,7 +341,10 @@ export async function inspectGlb(bytes: Uint8Array): Promise<GlbInspectionResult
 
   let doc: Document;
   try {
-    doc = await new NodeIO().readBinary(bytes);
+    // Blender writes KHR_texture_transform, KHR_materials_* and friends, some
+    // of them as required; a reader without them refuses the file (the Drow
+    // Archer, 2026-09-28: "Missing required extension").
+    doc = await new NodeIO().registerExtensions(KHRONOS_EXTENSIONS).readBinary(bytes);
   } catch (error) {
     return {
       ok: false,

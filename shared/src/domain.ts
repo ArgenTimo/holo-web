@@ -233,6 +233,11 @@ export interface ModelDoc {
   targetHeightM?: number | null;
   /** Keep the file's own scale, even when it looks wrong. */
   keepFileScale?: boolean;
+  /**
+   * Models: give a mesh without a skeleton the basic Mixamo rig on the next
+   * conversion (autorig.py, decision 0025).
+   */
+  autoRig?: boolean;
 }
 
 export interface AnimationDoc {
@@ -288,6 +293,11 @@ export interface AnimationDoc {
   targetHeightM?: number | null;
   /** Keep the file's own scale, even when it looks wrong. */
   keepFileScale?: boolean;
+  /**
+   * Models: give a mesh without a skeleton the basic Mixamo rig on the next
+   * conversion (autorig.py, decision 0025).
+   */
+  autoRig?: boolean;
 }
 
 /** `meta/catalog` — the counter behind the catalog `ETag` (03 §3.1). */

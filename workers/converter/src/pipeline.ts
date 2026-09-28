@@ -248,7 +248,19 @@ async function finishWithCanonical(
   );
 
   const validation = validateContent(
-    { kind: job.entityType, rig, inspection, missingTextures },
+    {
+      kind: job.entityType,
+      rig,
+      inspection,
+      missingTextures,
+      droppedTextures: Array.isArray(normalizeRun?.result?.['dropped_textures'])
+        ? [
+            ...new Set(
+              (normalizeRun.result['dropped_textures'] as { image: string }[]).map((entry) => entry.image),
+            ),
+          ]
+        : [],
+    },
     now,
   );
 
@@ -386,6 +398,8 @@ export async function runNormalizeJob(
         display_name: record?.name ?? null,
         target_height_m: record?.targetHeightM ?? null,
         keep_file_scale: record?.keepFileScale === true,
+        // «Добавить базовый риг» (autorig.py): models without a skeleton only.
+        auto_rig: job.entityType === 'models' && (record as ModelDoc | undefined)?.autoRig === true,
       },
       timeoutS: deps.config.timeoutS,
     });

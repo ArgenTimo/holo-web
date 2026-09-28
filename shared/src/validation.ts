@@ -26,6 +26,9 @@ export const VALIDATION_CODES = [
   'CONVERSION_FAILED',
   'TEXTURES_MISSING',
   'TEXTURES_NONE',
+  // A normal, AO or bump map the upload did not carry: dropped, the model
+  // converted without it (decision 0025).
+  'TEXTURES_PARTIAL',
   'OUTPUT_FORMAT_MISSING',
 ] as const;
 

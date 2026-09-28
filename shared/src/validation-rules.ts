@@ -44,6 +44,11 @@ export interface ContentValidationInput {
    * not there — so the converter has to carry them across.
    */
   missingTextures?: string[];
+  /**
+   * Maps that were missing and fed no base colour — normal, AO, bump — which
+   * the converter removed rather than fail the model over (drop_missing_aux_textures).
+   */
+  droppedTextures?: string[];
 }
 
 /**
@@ -136,6 +141,18 @@ export function validateContent(
         'error',
         `Не найдены файлы текстур: ${listNames(unresolved)}. ` +
           'Обычно значит, что при экспорте текстуры не были упакованы в файл.',
+      ),
+    );
+  }
+
+  const partial = input.droppedTextures ?? [];
+  if (partial.length > 0) {
+    issues.push(
+      issue(
+        'TEXTURES_PARTIAL',
+        'warn',
+        `Нет файлов вспомогательных текстур: ${listNames(partial)}. Модель собрана без них — ` +
+          'цвет на месте, но рельеф или затенение будут проще. Добавьте файлы в архив, если они есть.',
       ),
     );
   }

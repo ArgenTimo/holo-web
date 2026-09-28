@@ -21,7 +21,11 @@ from _common import (  # noqa: E402
     action_names,
     armatures,
     autolink_textures,
+    bone_parents_to_skin,
     decimate_static,
+    drop_missing_aux_textures,
+    fix_texture_alpha,
+    ground_to_floor,
     delete_objects,
     downscale_textures,
     drop_trivial_actions,
@@ -85,6 +89,10 @@ def main():
         # the first (11 §11.3).
         result["dropped_objects"] = drop_non_runtime_objects()
 
+        # Parts hung on bones are skinned to them, so they count as the
+        # character below and reach glTF as a skin.
+        result["bone_parented"] = bone_parents_to_skin()
+
         # The same rule for every format (T3): an export has no "hidden", so
         # what is not part of the character goes by structure instead.
         result["dropped_objects"] += drop_detached_meshes()
@@ -104,18 +112,21 @@ def main():
         result["renamed_actions"] = normalise_action_names()
         result["renamed_bones"] = normalise_bone_prefixes()
         if params.get("mode") == "animation":
-            # A Mixamo download's only clip is "mixamo.com"; it takes the name
-            # the operator gave the upload.
-            result["renamed_actions"] += name_generic_actions(params.get("display_name"))
             result["dropped_actions"] = []
         else:
             result["dropped_actions"] = drop_trivial_actions()
+        # A clip named "mixamo.com" or "Layer0" takes the name the operator
+        # gave the upload: "lisa", not "Layer0", in the catalog.
+        result["renamed_actions"] += name_generic_actions(params.get("display_name"))
 
         # Textures the importer could not find beside the model, found anywhere
         # in the uploaded archive by file name (11 §11.6).
         near = os.path.dirname(params["input_path"])
         result["relinked_images"] = relink_images(params.get("search_root"), near)
         result["autolinked_textures"] = autolink_textures(params.get("search_root"), near)
+
+        result["dropped_textures"] = drop_missing_aux_textures()
+        result["alpha_fixed"] = fix_texture_alpha()
 
         # 11 §11.3 step 3. A texture that cannot be packed does not abort the
         # job — it is reported, and the model is produced anyway, so the
@@ -126,6 +137,19 @@ def main():
             # 04 §4.7 animation mode: armature and actions only.
             delete_objects(meshes())
         else:
+            # A basic rig for a model without one, when the operator asked
+            # (autorig.py, decision 0025) — before the size, so the model is a
+            # humanoid by then and is sized as one.
+            has_skin = any(
+                any(m.type == "ARMATURE" and m.object for m in obj.modifiers) for obj in meshes()
+            )
+            if params.get("auto_rig") and not has_skin:
+                from autorig import add_basic_rig
+
+                # Reduced first: the rig then skins the mesh the phone gets,
+                # and bone heat on two million triangles takes minutes.
+                result["decimated"] = decimate_static()
+                result["autorig"] = add_basic_rig()
             # The size the phone shows it at (normalize.py docstring, 04 §4.4).
             height = rest_height()
             factor, reason = scale_factor(
@@ -141,7 +165,8 @@ def main():
                 "height_before_m": height,
                 "height_after_m": rest_height(),
             }
-            result["decimated"] = decimate_static()
+            result["grounded_m"] = ground_to_floor()
+            result["decimated"] = result.get("decimated") or decimate_static()
             result["downscaled_textures"] = downscale_textures()
 
         result["actions"] = action_names()

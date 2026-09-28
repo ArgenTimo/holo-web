@@ -1185,6 +1185,37 @@ const MUTATIONS = [
     replace: '    const existing = undefined as ReturnType<typeof byClip.get>;',
     expectFail: ["re-extracts into the same records on the next upload, keeping the operator's edits"],
   },
+  // --- 2026-09-28, decision 0025: the owner's second batch.
+  {
+    id: 'hidden-armature-dropped',
+    filter: 'normalize-fixes',
+    guarantee: 'an armature hidden in the viewport is kept, with the parts on its bones',
+    workspace: '@holo/converter',
+    file: 'workers/converter/blender/_common.py',
+    find: '        if obj.type == "ARMATURE":\n            return True',
+    replace: '        if False:\n            return True',
+    expectFail: ['keeps a hidden armature that deforms a mesh it is not the parent of'],
+  },
+  {
+    id: 'alpha-from-colour-kept',
+    filter: 'normalize-fixes',
+    guarantee: 'opacity wired from a texture colour is cut, not exported',
+    workspace: '@holo/converter',
+    file: 'workers/converter/blender/_common.py',
+    find: '            has_alpha = _has_real_alpha(image)\n            tree.links.remove(link)',
+    replace: '            has_alpha = _has_real_alpha(image)\n            continue',
+    expectFail: ["makes a material opaque when its opacity was wired from a texture's colour"],
+  },
+  {
+    id: 'model-left-below-floor',
+    filter: 'normalize-fixes',
+    guarantee: 'a model stands on the floor',
+    workspace: '@holo/converter',
+    file: 'workers/converter/blender/_common.py',
+    find: '            obj.location.z -= low',
+    replace: '            pass',
+    expectFail: ['stands a model on the floor'],
+  },
   // --- 2026-09-28: a worker rebuilt under itself stops taking jobs.
   {
     id: 'stale-code-unnoticed',
