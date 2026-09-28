@@ -30,6 +30,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Conversion jobs: the console shows their status, log and what was
+    // dropped, live (06 §6.1, §6.4). Only the functions and the worker write
+    // them, with admin privileges. Without this rule the UI's listener was
+    // refused and the operator never saw a job's state (2026-09-28).
+    match /conversionJobs/{jobId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
     // The audit trail is written server-side only.
     match /audit/{entryId} {
       allow read: if signedIn();

@@ -18,10 +18,12 @@ import {
   UnknownCapabilityError,
   assertKnownCapabilities,
   isValidCommand,
+  recheckBones,
   type AnimationCategory,
   type AnimationDoc,
   type EntityKind,
   type ModelDoc,
+  type RigDoc,
 } from '@holo/shared';
 
 import { collectionFor } from '../lib/collections';
@@ -76,11 +78,23 @@ export const saveEntity = onCall<SaveEntityRequest>({ timeoutSeconds: 60 }, asyn
   }
 
   if (data.rigId !== undefined) {
+    let rig: RigDoc | null = null;
     if (data.rigId !== null) {
-      const rig = await db.collection('rigs').doc(data.rigId).get();
-      if (!rig.exists) throw new HttpsError('invalid-argument', `Нет такого рига: ${data.rigId}`);
+      const rigSnapshot = await db.collection('rigs').doc(data.rigId).get();
+      if (!rigSnapshot.exists) throw new HttpsError('invalid-argument', `Нет такого рига: ${data.rigId}`);
+      rig = { ...(rigSnapshot.data() as RigDoc), id: rigSnapshot.id };
     }
     update['rigId'] = data.rigId;
+    // The file's bones against the rig it now has (04 §4.6): the converter
+    // checked them against the rig the record had then, usually none.
+    const current = snapshot.data() as ModelDoc | AnimationDoc;
+    update['validation'] = recheckBones(
+      current.validation,
+      kind,
+      rig,
+      current.metadata?.boneNames ?? null,
+      update['updatedAt'] as Timestamp,
+    );
   }
 
   if (data.minAppVersion !== undefined) {

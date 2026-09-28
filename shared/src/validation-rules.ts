@@ -224,13 +224,41 @@ export function validateContent(
     }
   }
 
-  const status = issues.some((i) => i.severity === 'error')
-    ? 'error'
-    : issues.length > 0
-      ? 'warn'
-      : 'ok';
+  return { status: statusOf(issues), issues, checkedAt: now };
+}
 
-  return { status, issues, checkedAt: now };
+function statusOf(issues: readonly ValidationIssue[]): Validation['status'] {
+  return issues.some((i) => i.severity === 'error') ? 'error' : issues.length > 0 ? 'warn' : 'ok';
+}
+
+const BONE_CODES: readonly ValidationCode[] = ['BONES_MISSING', 'BONES_EXTRA'];
+
+/**
+ * A validation with its bone checks redone against the record's rig as it is
+ * now (04 §4.6). Everything else in it stands: it came from the file, and the
+ * file has not changed.
+ *
+ * The bones are otherwise checked only when the converter runs, with whatever
+ * rig the record had then. A record converted before a rig was chosen — the
+ * usual order: upload, then pick the rig — kept `ok` after being given a rig
+ * whose bones it did not have, and the console called it ready to publish
+ * (found 2026-09-28 on a Rigify character given the 5-bone sample rig). Called
+ * when a record's rig changes, when a rig's bones change, and at publish.
+ *
+ * @param fileBones the file's bones (`metadata.boneNames`); `null` before the
+ *                  first conversion, when there is nothing to check yet.
+ */
+export function recheckBones(
+  validation: Validation,
+  kind: EntityKind,
+  rig: RigDoc | null,
+  fileBones: readonly string[] | null,
+  now: TimestampLike,
+): Validation {
+  if (validation.status === 'pending' || fileBones === null) return validation;
+  const kept = validation.issues.filter((i) => !BONE_CODES.includes(i.code));
+  const issues = rig ? [...kept, ...boneIssues(kind, rig, [...fileBones])] : kept;
+  return { status: statusOf(issues), issues, checkedAt: now };
 }
 
 /** A reason publishing is refused (04 §4.5). */

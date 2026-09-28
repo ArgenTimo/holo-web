@@ -17,11 +17,13 @@ import {
   planPublish,
   publishBlockers,
   publishedFileSetOf,
+  recheckBones,
   type AnimationDoc,
   type AuditDoc,
   type EntityKind,
   type ModelDoc,
   type PublishPlan,
+  type RigDoc,
 } from '@holo/shared';
 
 import { COLLECTIONS, collectionFor } from '../lib/collections';
@@ -93,11 +95,24 @@ export const publish = onCall<PublishRequest>({ timeoutSeconds: 300 }, async (re
       ? await publishedCommandsOnRig(db, doc.rigId)
       : new Map<string, string>();
 
+  // The last word on bones is the rig as it is now, not as it was when the
+  // file was converted: a record's stored validation can predate its rig
+  // (recheckBones). The phone trusts `rig_id` to mean the bones match.
+  const rigSnapshot = doc.rigId ? await db.collection('rigs').doc(doc.rigId).get() : null;
+  const rig = rigSnapshot?.exists ? ({ ...(rigSnapshot.data() as RigDoc), id: rigSnapshot.id }) : null;
+  const validation = recheckBones(
+    doc.validation,
+    kind,
+    rig,
+    doc.metadata?.boneNames ?? null,
+    Timestamp.now(),
+  );
+
   const blockers = publishBlockers({
     kind,
     files: doc.draftFiles,
     rigId: doc.rigId,
-    validation: doc.validation,
+    validation,
     requiredFormats,
     command: doc.command,
     publishedCommandsOnRig: commands,

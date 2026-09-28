@@ -60,6 +60,9 @@ in `11` §11.5 — `entityType`, `entityId`, `uploadId`, `mode`, `sourcePath`,
 `sourceFormat`, `targetFormats`, `clipName`, `status`, `attempt`, `workerId`,
 `leaseExpiresAt`, `blenderVersion`, `log`, `error` and timestamps.
 
+The operator console reads jobs, to show their state and log (`06` §6.4);
+only the functions and the worker write them (`firestore.rules`).
+
 A job is claimed in a transaction (`queued → running` plus a lease), so two
 workers cannot take the same one. A worker writes nothing back when `uploadId`
 is no longer the draft's `currentUploadId`.

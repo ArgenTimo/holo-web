@@ -13,6 +13,7 @@ import {
   newId,
   newRigDoc,
   parseBoneList,
+  recheckBones,
   rigEditImpact,
   type AnimationDoc,
   type ModelDoc,
@@ -100,13 +101,30 @@ export const saveRig = onCall<SaveRigRequest>({ timeoutSeconds: 60 }, async (req
     );
   }
 
-  await ref.update({
+  const nextRig: RigDoc = { ...rig, boneNames, rootBone: data.rootBone };
+  const batch = db.batch();
+  batch.update(ref, {
     name: data.name.trim(),
     description: data.description ?? rig.description,
     boneNames,
     rootBone: data.rootBone,
     updatedAt: now,
   });
+  // Every record on this rig gets its bone checks redone against the new
+  // bone list, in the same write (04 §4.6): `warns` below is what the
+  // operator is told, and this is what the records then say.
+  for (const [kind, result] of [
+    ['models', models],
+    ['animations', animations],
+  ] as const) {
+    for (const doc of result.docs) {
+      const entity = doc.data() as ModelDoc | AnimationDoc;
+      batch.update(doc.ref, {
+        validation: recheckBones(entity.validation, kind, nextRig, entity.metadata?.boneNames ?? null, now),
+      });
+    }
+  }
+  await batch.commit();
 
   return {
     rigId: rig.id,

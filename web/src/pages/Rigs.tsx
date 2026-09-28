@@ -134,10 +134,27 @@ function RigEditor({ rig, onClose }: { rig: RigDoc | null; onClose(): void }) {
   const [breaks, setBreaks] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
 
+  const models = useModels();
+  // Converted models, whose bones the service already knows: a Rigify
+  // character has hundreds, and exporting a .glb just to read them back is
+  // the step this saves.
+  const withBones = (models ?? []).filter((model) => (model.metadata?.boneNames.length ?? 0) > 0);
+
   const bones = parseBoneList(bonesText);
   const changedBones = rig ? JSON.stringify(bones) !== JSON.stringify(rig.boneNames) : true;
   const removed = rig ? rig.boneNames.filter((bone) => !bones.includes(bone)) : [];
   const added = rig ? bones.filter((bone) => !rig.boneNames.includes(bone)) : [];
+
+  function applyBones(imported: string[], from: string) {
+    setBonesText(imported.join('\n'));
+    if (rootBone === '' || !imported.includes(rootBone)) setRootBone(likelyRoot(imported));
+    toast.success(`Импортировано костей из «${from}»: ${imported.length}.`);
+  }
+
+  function importFromModel(modelId: string) {
+    const model = withBones.find((candidate) => candidate.id === modelId);
+    if (model?.metadata) applyBones(model.metadata.boneNames, model.name);
+  }
 
   async function importFromGlb(file: File | null) {
     if (!file) return;
@@ -147,9 +164,7 @@ function RigEditor({ rig, onClose }: { rig: RigDoc | null; onClose(): void }) {
         toast.error('В файле нет скелета — костей не найдено.');
         return;
       }
-      setBonesText(imported.join('\n'));
-      if (rootBone === '' || !imported.includes(rootBone)) setRootBone(imported[0] as string);
-      toast.success(`Импортировано костей: ${imported.length}.`);
+      applyBones(imported, file.name);
     } catch (caught) {
       toast.error(caught instanceof Error ? caught.message : String(caught));
     }
@@ -218,6 +233,20 @@ function RigEditor({ rig, onClose }: { rig: RigDoc | null; onClose(): void }) {
                 onChange={(e) => void importFromGlb(e.target.files?.[0] ?? null)}
               />
             </label>
+            {withBones.length > 0 && (
+              <select
+                aria-label="Взять кости из загруженной модели"
+                value=""
+                onChange={(e) => importFromModel(e.target.value)}
+              >
+                <option value="">из загруженной модели…</option>
+                {withBones.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.name} · {model.metadata?.boneNames.length} костей
+                  </option>
+                ))}
+              </select>
+            )}
             <span className="muted small">
               {bones.length} {bones.length === 1 ? 'кость' : 'костей'}, по одной в строке
             </span>
@@ -286,4 +315,18 @@ function RigEditor({ rig, onClose }: { rig: RigDoc | null; onClose(): void }) {
       </ConfirmDialog>
     </div>
   );
+}
+
+/**
+ * The root a rig most likely has. The bone list is in file order, which for a
+ * Rigify rig starts with `MCH-foot_ik.parent.L` — never the root; `root` and
+ * `Hips` are what the common rigs call it. Only a suggestion: the operator
+ * picks the root in the select below the list.
+ */
+function likelyRoot(bones: readonly string[]): string {
+  for (const name of ['root', 'hips', 'armature']) {
+    const found = bones.find((bone) => bone.toLowerCase() === name);
+    if (found) return found;
+  }
+  return bones[0] ?? '';
 }

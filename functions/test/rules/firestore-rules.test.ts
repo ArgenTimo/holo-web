@@ -80,7 +80,7 @@ describe.skipIf(!running)('firestore.rules', () => {
       await assertFails(setDoc(doc(anonymous(), collection, 'x'), { name: 'nope' }));
     });
 
-    it.each(['rigs', 'models', 'animations'])('cannot read %s', async (collection) => {
+    it.each(['rigs', 'models', 'animations', 'conversionJobs'])('cannot read %s', async (collection) => {
       await assertFails(getDoc(doc(anonymous(), collection, 'x')));
     });
 
@@ -113,6 +113,21 @@ describe.skipIf(!running)('firestore.rules', () => {
     // re-download the catalog, or hide a change by not bumping it.
     it('cannot write the catalog counter', async () => {
       await assertFails(setDoc(doc(operator(), 'meta', 'catalog'), { version: 99 }));
+    });
+
+    // 06 §6.4: the console shows each job's state and log as it happens.
+    it('can read conversion jobs', async () => {
+      await env.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), 'conversionJobs', 'job_x'), { status: 'running' });
+      });
+
+      await assertSucceeds(getDoc(doc(operator(), 'conversionJobs', 'job_x')));
+    });
+
+    // A client that could write a job could claim it, fail it, or queue work
+    // under formats the functions never asked for.
+    it('cannot write conversion jobs', async () => {
+      await assertFails(setDoc(doc(operator(), 'conversionJobs', 'job_x'), { status: 'queued' }));
     });
 
     // The audit trail is the only record of what the phone was served when.

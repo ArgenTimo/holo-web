@@ -142,6 +142,13 @@ When a rig's `boneNames` is edited, every draft and published entity referencing
 it is re-validated. A change that makes a **published** entity fail
 `BONES_MISSING` is rejected with the list of affected entities.
 
+The same re-validation runs when a record is **given** a rig, and once more at
+publish against the rig as it is then (`recheckBones` in
+`shared/src/validation-rules.ts`). The converter checks bones only against the
+rig a record has while it runs — usually none, since the rig is picked after
+the upload — and until 2026-09-28 that check was the only one: a Rigify
+character given the 5-bone sample rig stayed `ok` and was offered for publish.
+
 ## 4.7 `.blend` conversion — `tools/blend2glb`
 
 Cloud Functions cannot run Blender, so conversion happens in the worker

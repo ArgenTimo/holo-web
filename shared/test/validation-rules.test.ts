@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RigDoc, Validation } from '../src/domain';
-import { validateContent } from '../src/validation-rules';
+import { recheckBones, validateContent } from '../src/validation-rules';
 import {
   DEFAULT_BONES,
   T_CREATED,
@@ -290,5 +290,63 @@ describe('status', () => {
 
   it('records when the check ran', () => {
     expect(model().checkedAt).toBe(T_CREATED);
+  });
+});
+
+// 04 §4.6 — found 2026-09-28: a Rigify character converted with no rig was
+// then given the 5-bone sample rig, stayed `ok`, and was offered for publish.
+describe('recheckBones — the bone checks against the rig a record has now', () => {
+  const RIGIFY = ['root', 'hips', 'chest', 'neck', 'head', 'DEF-spine'];
+  const T_LATER = { seconds: 2, nanoseconds: 0 } as unknown as typeof T_CREATED;
+
+  it('catches a rig chosen after conversion whose bones the file does not have', () => {
+    const convertedWithoutRig = model({ boneNames: RIGIFY }, null);
+    expect(convertedWithoutRig.status).toBe('ok');
+
+    const rechecked = recheckBones(convertedWithoutRig, 'models', RIG, RIGIFY, T_LATER);
+
+    expect(rechecked.status).toBe('error');
+    // Missing the rig's bones is the error; the file's own bones beyond the
+    // rig are the usual warning beside it.
+    expect(codes(rechecked).sort()).toEqual(['BONES_EXTRA', 'BONES_MISSING']);
+    expect(rechecked.checkedAt).toBe(T_LATER);
+  });
+
+  it('clears the bone error when the rig is changed to one that matches', () => {
+    const wrong = model({ boneNames: RIGIFY }, aRig({ boneNames: ['Hips', 'Spine'] }));
+    expect(codes(wrong)).toContain('BONES_MISSING');
+
+    const rechecked = recheckBones(wrong, 'models', aRig({ boneNames: RIGIFY, rootBone: 'root' }), RIGIFY, T_LATER);
+
+    expect(rechecked.status).toBe('ok');
+    expect(rechecked.issues).toEqual([]);
+  });
+
+  it('drops the bone checks when the rig is removed, and keeps everything else', () => {
+    const both = model({ boneNames: RIGIFY, triangleCount: 999_999 }, RIG);
+    expect(codes(both).sort()).toEqual(['BONES_EXTRA', 'BONES_MISSING', 'TRI_HIGH']);
+
+    const rechecked = recheckBones(both, 'models', null, RIGIFY, T_LATER);
+
+    expect(codes(rechecked)).toEqual(['TRI_HIGH']);
+    expect(rechecked.status).toBe('warn');
+  });
+
+  it('applies the animation direction: bones outside the rig', () => {
+    const converted = animation({ boneNames: [...DEFAULT_BONES, 'Tail'] }, null);
+
+    expect(codes(recheckBones(converted, 'animations', RIG, [...DEFAULT_BONES, 'Tail'], T_LATER))).toEqual([
+      'BONES_MISSING',
+    ]);
+  });
+
+  // Before the first conversion there is nothing to check; the converter will
+  // check the file against whatever rig the record has when it runs.
+  it('leaves a pending validation, or one with no file bones yet, alone', () => {
+    const pending: Validation = { status: 'pending', issues: [], checkedAt: T_CREATED };
+    expect(recheckBones(pending, 'models', RIG, RIGIFY, T_LATER)).toBe(pending);
+
+    const converted = model({}, null);
+    expect(recheckBones(converted, 'models', RIG, null, T_LATER)).toBe(converted);
   });
 });

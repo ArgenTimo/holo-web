@@ -316,6 +316,16 @@ const MUTATIONS = [
     expectFail: ['cannot write to', 'cannot read', 'cannot read the catalog counter'],
   },
   {
+    id: 'rules-hide-conversion-jobs',
+    guarantee: 'the console can read conversion jobs, to show their state (06 §6.4)',
+    workspace: '@holo/functions',
+    requires: 'emulator',
+    file: FIRESTORE_RULES,
+    find: '    match /conversionJobs/{jobId} {\n      allow read: if signedIn();',
+    replace: '    match /conversionJobs/{jobId} {\n      allow read: if false;',
+    expectFail: ['can read conversion jobs'],
+  },
+  {
     id: 'rules-client-bumps-catalog',
     guarantee: 'only the publish transaction may change the catalog counter (03 §3.1)',
     workspace: '@holo/functions',
@@ -1132,6 +1142,20 @@ const MUTATIONS = [
     find: "      '/rigs',",
     replace: "      '/rigs-and-more',",
     expectFail: ['describes exactly the routes that are served'],
+  },
+  // --- 2026-09-28: a record's bones against the rig it has now.
+  {
+    id: 'bones-not-rechecked',
+    filter: 'validation-rules',
+    guarantee: 'choosing or editing a rig re-checks the file\'s bones against it (04 §4.6)',
+    workspace: '@holo/shared',
+    file: 'shared/src/validation-rules.ts',
+    find: '  const issues = rig ? [...kept, ...boneIssues(kind, rig, [...fileBones])] : kept;',
+    replace: '  const issues = validation.issues;',
+    expectFail: [
+      'catches a rig chosen after conversion whose bones the file does not have',
+      'clears the bone error when the rig is changed to one that matches',
+    ],
   },
   // --- Delivery formats (2026-09-28, decision 0023): fbx and obj join glb
   // and usdz; obj is for models only.
