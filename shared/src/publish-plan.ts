@@ -74,7 +74,7 @@ export function modelSnapshotOf(doc: ModelDoc): ModelPublishedSnapshot {
   return {
     name: doc.name,
     kind: doc.kind,
-    rigId: doc.rigId as string,
+    rigId: doc.rigId,
     capabilities: [...doc.capabilities],
     minAppVersion: doc.minAppVersion,
     defaultAnimationId: doc.defaultAnimationId,

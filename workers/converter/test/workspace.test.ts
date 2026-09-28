@@ -17,8 +17,17 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function zip(files: Record<string, string>): Uint8Array {
-  return zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
+function zip(files: Record<string, string | Uint8Array>): Uint8Array {
+  return zipSync(
+    Object.fromEntries(Object.entries(files).map(([k, v]) => [k, typeof v === 'string' ? strToU8(v) : v])),
+  );
+}
+
+/** Writes `bytes` as an uploaded `.zip` beside `dir`, and unpacks it into `dir`. */
+async function extract(bytes: Uint8Array, into: string, entry: string | null = null) {
+  const path = `${into}.upload.zip`;
+  await writeFile(path, bytes);
+  return extractArchive(path, 'zip', into, entry);
 }
 
 describe('extractArchive', () => {
@@ -31,7 +40,7 @@ describe('extractArchive', () => {
       'textures/hair.png': 'PNG-ish',
     });
 
-    const result = await extractArchive(archive, dir);
+    const result = await extract(archive, dir);
 
     expect(result.modelExtension).toBe('fbx');
     expect(result.modelPath).toBe(join(dir, 'character.fbx'));
@@ -44,8 +53,7 @@ describe('extractArchive', () => {
   });
 
   it('finds the model in a subfolder', async () => {
-    const result = await extractArchive(
-      zip({ 'export/character.blend': 'x', 'export/tex/skin.png': 'y' }),
+    const result = await extract(zip({ 'export/character.blend': 'x', 'export/tex/skin.png': 'y' }),
       dir,
     );
 
@@ -53,51 +61,69 @@ describe('extractArchive', () => {
   });
 
   // A .gltf is refused on its own but fine here: its .bin travels with it.
-  it.each(['blend', 'fbx', 'gltf', 'glb', 'usdz'])('accepts a .%s inside', async (ext) => {
-    const result = await extractArchive(zip({ [`m.${ext}`]: 'x' }), dir);
+  // An .obj is a static model (decision 0024).
+  it.each(['blend', 'fbx', 'gltf', 'glb', 'usdz', 'obj'])('accepts a .%s inside', async (ext) => {
+    const result = await extract(zip({ [`m.${ext}`]: 'x' }), dir);
 
     expect(result.modelExtension).toBe(ext);
   });
 
-  // An .obj refused at upload must not get in by being zipped (11 §11.2).
-  it('refuses an .obj inside as unsupported, saying a skeleton is needed', async () => {
-    const promise = extractArchive(zip({ 'prop.obj': 'v 0 0 0', 'prop.mtl': 'x' }), dir);
-
-    await expect(promise).rejects.toThrow(/нужна модель со скелетом/);
-    await expect(promise).rejects.toMatchObject({ code: 'SOURCE_FORMAT_UNSUPPORTED' });
-  });
-
   it('reports an archive problem as ZIP_NO_MODEL', async () => {
-    await expect(extractArchive(zip({ 'readme.txt': 'hi' }), dir)).rejects.toMatchObject({
+    await expect(extract(zip({ 'readme.txt': 'hi' }), dir)).rejects.toMatchObject({
       code: 'ZIP_NO_MODEL',
     });
   });
 
   // 11 §11.2 — exactly one model. Zero or several is ZIP_NO_MODEL.
   it('refuses an archive with no model', async () => {
-    await expect(extractArchive(zip({ 'readme.txt': 'hi', 'tex/a.png': 'x' }), dir)).rejects.toThrow(
+    await expect(extract(zip({ 'readme.txt': 'hi', 'tex/a.png': 'x' }), dir)).rejects.toThrow(
       ZipContentError,
     );
   });
 
-  it('refuses an archive with more than one model, and names them', async () => {
-    const promise = extractArchive(zip({ 'a.fbx': 'x', 'b.blend': 'y' }), dir);
+  // Several assets and none chosen is the upload page's question to ask.
+  it('refuses to guess among several models, and names them', async () => {
+    const promise = extract(zip({ 'a.fbx': 'x', 'b.blend': 'y' }), dir);
 
     await expect(promise).rejects.toThrow(ZipContentError);
-    await expect(promise).rejects.toThrow(/a\.fbx/);
+    await expect(promise).rejects.toThrow(/a, b/);
+  });
+
+  it('converts the model chosen on the upload page', async () => {
+    const result = await extract(zip({ 'a.fbx': 'x', 'b.blend': 'y' }), dir, 'b');
+    expect(result.modelPath).toBe(join(dir, 'b.blend'));
+    expect(result.groups.map((g) => g.name)).toEqual(['a', 'b']);
+  });
+
+  // One asset, one file per engine: the glTF is converted.
+  it('treats one character exported for several engines as one model', async () => {
+    const result = await extract(
+      zip({ 'Unity/Hero.fbx': 'x', 'Godot/Hero.gltf': 'y', 'Godot/Hero.bin': 'z' }),
+      dir,
+    );
+    expect(result.modelPath).toBe(join(dir, 'Godot/Hero.gltf'));
+  });
+
+  // The sci-fi girl pack: a .rar inside the .zip (unar); a .zip inside
+  // stands in for it here, through the same path.
+  it('opens an archive inside the archive', async () => {
+    const inner = zip({ 'girl.obj': 'v 0 0 0', 'girl.mtl': 'x', 'texture/body.jpg': 'j' });
+    const result = await extract(zip({ 'source/girl.zip': inner, 'textures/body.jpg': 'j' }), dir);
+
+    expect(result.modelPath).toBe(join(dir, 'source/girl.zip.unpacked/girl.obj'));
+    expect(result.modelExtension).toBe('obj');
   });
 
   it('refuses something that is not a zip at all', async () => {
     await expect(
-      extractArchive(new TextEncoder().encode('this is not a zip'), dir),
+      extract(new TextEncoder().encode('this is not a zip'), dir),
     ).rejects.toThrow(ZipContentError);
   });
 
   // macOS zips carry a __MACOSX shadow tree; counting its entries as models
   // would turn a perfectly good archive into "more than one model".
   it('ignores __MACOSX and dot-underscore droppings', async () => {
-    const result = await extractArchive(
-      zip({
+    const result = await extract(zip({
         'character.fbx': 'x',
         '__MACOSX/._character.fbx': 'junk',
         '._character.fbx': 'junk',
@@ -134,7 +160,7 @@ describe('zip-slip', () => {
     const outside = join(dir, '..', 'holo-zip-escape-probe');
     await rm(outside, { force: true });
 
-    await expect(extractArchive(zip({ '../holo-zip-escape-probe': 'pwned' }), dir)).rejects.toThrow(
+    await expect(extract(zip({ '../holo-zip-escape-probe': 'pwned' }), dir)).rejects.toThrow(
       ZipContentError,
     );
 

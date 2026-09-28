@@ -13,7 +13,7 @@ import { createFileHandler } from './api/files';
 import { asyncHandler } from './api/errors';
 import { catalogEtag, loadCatalog } from './lib/catalog-source';
 import { getConfig } from './lib/config';
-import { extractClips, regenerateOutputs } from './callable/conversion';
+import { extractClips, regenerateOutputs, shareSource } from './callable/conversion';
 import { publish, unpublish } from './callable/publish';
 import { deleteEntity, saveEntity } from './callable/entities';
 import { adoptRig, saveRig } from './callable/rigs';
@@ -29,7 +29,7 @@ export const onDraftUpload = onDraftObjectFinalized;
 
 // Clients never write conversionJobs directly (07 §7.1): a job names the file
 // the worker will run Blender on.
-export { extractClips, regenerateOutputs };
+export { extractClips, regenerateOutputs, shareSource };
 
 // 07 §7.1 — publish and unpublish require authentication.
 export { publish, unpublish };

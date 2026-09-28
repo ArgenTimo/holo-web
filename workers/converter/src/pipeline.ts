@@ -15,9 +15,11 @@ import {
   outputFilename,
   recheckBones,
   validateContent,
+  type AnimationDoc,
   type ConversionJobDoc,
   type EntityKind,
   type FileRef,
+  type ModelDoc,
   type RigDoc,
   type RuntimeFormat,
   type Validation,
@@ -250,9 +252,25 @@ async function finishWithCanonical(
     now,
   );
 
+  const scaleResult = normalizeRun?.result?.['scale'] as
+    | { factor: number; reason: string | null; height_before_m: number | null }
+    | undefined;
   const metadata = inspection.ok
     ? job.entityType === 'models'
-      ? toModelMetadata(inspection.inspection)
+      ? {
+          ...toModelMetadata(inspection.inspection),
+          // Only a new conversion knows; re-derived outputs keep the canonical
+          // GLB and say nothing new about its scale.
+          ...(scaleResult
+            ? {
+                scale: {
+                  factor: scaleResult.factor,
+                  reason: scaleResult.reason,
+                  heightBeforeM: scaleResult.height_before_m,
+                },
+              }
+            : {}),
+        }
       : toAnimationMetadata(inspection.inspection)
     : null;
 
@@ -315,13 +333,31 @@ export async function runNormalizeJob(
     // Where an unresolved texture is looked for by file name (11 §11.6).
     let searchRoot = dir;
 
-    if (job.sourceFormat === 'zip') {
+    // What the operator chose for this record: which asset of an archive,
+    // and what height (normalize.py). Read now, not when the job was queued,
+    // so a reconversion after changing either uses the new value.
+    const record = (
+      await deps.db.collection(collectionFor(job.entityType)).doc(job.entityId).get()
+    ).data() as (ModelDoc | AnimationDoc) | undefined;
+
+    if (job.sourceFormat === 'zip' || job.sourceFormat === 'rar' || job.sourceFormat === '7z') {
       const unpackDir = join(dir, 'unpacked');
       try {
-        const archive = await extractArchive(await readStoredBytes(job.sourcePath), unpackDir);
+        const archive = await extractArchive(
+          sourceLocal,
+          job.sourceFormat,
+          unpackDir,
+          record?.archiveEntry ?? null,
+        );
         modelPath = archive.modelPath;
         modelExtension = archive.modelExtension;
         searchRoot = unpackDir;
+        if (archive.groups.length > 1) {
+          console.log(
+            `[converter] ${job.id}: из архива взят «${modelPath.slice(unpackDir.length + 1)}»; ` +
+              `в нём ещё: ${archive.groups.map((g) => g.name).join(', ')}`,
+          );
+        }
       } catch (error) {
         if (error instanceof ZipContentError) {
           return {
@@ -346,6 +382,10 @@ export async function runNormalizeJob(
         output_path: canonicalLocal,
         mode: job.entityType === 'models' ? 'model' : 'animation',
         search_root: searchRoot,
+        // A clip called only "mixamo.com" is named after the record instead.
+        display_name: record?.name ?? null,
+        target_height_m: record?.targetHeightM ?? null,
+        keep_file_scale: record?.keepFileScale === true,
       },
       timeoutS: deps.config.timeoutS,
     });

@@ -8,6 +8,7 @@
 
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
 
 import {
   commandFromClipName,
@@ -288,3 +289,54 @@ export const extractClips = onCall<ExtractClipsRequest>(
 );
 
 export { FieldValue };
+
+interface ShareSourceRequest {
+  /** The record whose upload holds the archive. */
+  from: { kind: EntityKind; entityId: string };
+  /** Records to convert other assets of the same archive into. */
+  to: { kind: EntityKind; entityId: string }[];
+  /** The archive's extension: `zip`, `rar` or `7z`. */
+  extension: string;
+}
+
+/**
+ * One archive, several records (11 §11.2, archive.ts).
+ *
+ * The upload page sends an asset pack once, to the first record it creates,
+ * and asks for a copy under each other record's own upload. Each copy is an
+ * ordinary upload to the storage trigger — hashed, queued, converted — and
+ * the record's `archiveEntry` says which asset of the archive is its.
+ */
+export const shareSource = onCall<ShareSourceRequest>({ timeoutSeconds: 300 }, async (request) => {
+  requireOperator(request.auth);
+  const { from, to, extension } = request.data ?? ({} as ShareSourceRequest);
+  if (!from?.entityId || !Array.isArray(to) || to.length === 0) {
+    throw new HttpsError('invalid-argument', 'Нужны from и непустой to.');
+  }
+  if (!['zip', 'rar', '7z'].includes(extension)) {
+    throw new HttpsError('invalid-argument', `Копировать можно только архив, не «.${extension}».`);
+  }
+
+  const db = getFirestore();
+  const bucket = getStorage().bucket();
+
+  async function sourcePath(target: { kind: EntityKind; entityId: string }): Promise<string> {
+    const snapshot = await db.collection(collectionFor(target.kind)).doc(target.entityId).get();
+    const uploadId = snapshot.get('currentUploadId') as string | undefined;
+    if (!snapshot.exists || !uploadId) {
+      throw new HttpsError('not-found', `Нет черновика ${target.entityId}.`);
+    }
+    return `drafts/${target.kind}/${target.entityId}/${uploadId}/source.${extension}`;
+  }
+
+  const origin = bucket.file(await sourcePath(from));
+  const [exists] = await origin.exists();
+  if (!exists) throw new HttpsError('failed-precondition', 'Архив ещё не загружен.');
+
+  const copied: string[] = [];
+  for (const target of to) {
+    await origin.copy(bucket.file(await sourcePath(target)));
+    copied.push(target.entityId);
+  }
+  return { copied };
+});

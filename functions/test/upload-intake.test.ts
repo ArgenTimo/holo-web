@@ -66,13 +66,10 @@ describe('a source this service does not accept', () => {
 // Both would be accepted into a dead end: a bare .gltf always fails for want
 // of its .bin, and an .obj has no skeleton so nothing made of it publishes.
 describe('a source that can never become a publishable model', () => {
-  it('rejects .obj with a reason, and queues nothing', () => {
-    const decision = decideIntake('drafts/models/mdl_x/up_1/source.obj', 1 * MB);
-
-    expect(decision.action).toBe('reject');
-    if (decision.action !== 'reject') return;
-    expect(decision.code).toBe('SOURCE_FORMAT_UNSUPPORTED');
-    expect(decision.message).toContain('нужна модель со скелетом');
+  // Decision 0024: an .obj is a static model now, and so are .rar and .7z
+  // archives accepted (the owner's sci-fi girl pack: an .obj in a .rar).
+  it.each(['obj', 'rar', '7z'])('accepts .%s and queues a conversion', (extension) => {
+    expect(decideIntake(`drafts/models/mdl_x/up_1/source.${extension}`, 1 * MB).action).toBe('convert');
   });
 
   it('rejects a bare .gltf and says to send a .zip with the .bin and textures', () => {
@@ -85,12 +82,12 @@ describe('a source that can never become a publishable model', () => {
     expect(decision.message).toContain('.bin');
   });
 
-  it('does not offer .obj or .gltf in the list of accepted formats', () => {
+  it('does not offer a bare .gltf in the list of accepted formats', () => {
     const decision = decideIntake('drafts/models/mdl_x/up_1/source.stl', 1 * MB);
 
     if (decision.action !== 'reject') throw new Error('expected a rejection');
-    expect(decision.message).not.toContain('obj');
     expect(decision.message).not.toContain('gltf');
+    expect(decision.message).toContain('obj');
   });
 });
 

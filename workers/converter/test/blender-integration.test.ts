@@ -411,7 +411,8 @@ describe.skipIf(!available)('a .zip carrying a model and its textures (11 §11.2
       'skin_diffuse.png': new Uint8Array(await readFile(join(stagingDir, 'skin_diffuse.png'))),
     });
 
-    const extracted = await extractArchive(archive, zipDir);
+    await writeFile(`${zipDir}.zip`, archive);
+    const extracted = await extractArchive(`${zipDir}.zip`, 'zip', zipDir);
     expect(extracted.modelExtension).toBe('blend');
 
     const output = join(dir, 'from-zip.glb');
@@ -596,7 +597,8 @@ describe.skipIf(!available)('normalize.py and an FBX’s textures (11 §11.6)', 
     await rm(join(staging, 'textures'), { recursive: true });
 
     const unpacked = join(dir, 'fbx-unpacked');
-    const extracted = await extractArchive(archive, unpacked);
+    await writeFile(`${unpacked}.zip`, archive);
+    const extracted = await extractArchive(`${unpacked}.zip`, 'zip', unpacked);
     const { result, glb } = await normaliseFbx(extracted.modelPath, join(dir, 'fbx-zip.glb'), unpacked);
 
     expect(result.result?.['missing_images']).toEqual([]);
@@ -617,7 +619,8 @@ describe.skipIf(!available)('normalize.py and an FBX’s textures (11 §11.6)', 
     await rm(join(staging, 'textures'), { recursive: true });
 
     const unpacked = join(dir, 'fbx-unpacked-lost');
-    const extracted = await extractArchive(archive, unpacked);
+    await writeFile(`${unpacked}.zip`, archive);
+    const extracted = await extractArchive(`${unpacked}.zip`, 'zip', unpacked);
     const { result } = await normaliseFbx(extracted.modelPath, join(dir, 'fbx-lost.glb'), unpacked);
 
     const missing = result.result?.['missing_images'] as string[];

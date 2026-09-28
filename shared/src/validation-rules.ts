@@ -161,8 +161,15 @@ export function validateContent(
   const { inspection: glb } = inspection;
 
   if (kind === 'models' && !glb.hasSkin) {
+    // Decision 0024: a static model is a model — a statue, a prop, a scan.
+    // It just cannot be animated; the operator should know that.
     issues.push(
-      issue('NO_SKIN', 'error', 'В файле нет скиннованного меша — модель не привязана к скелету.'),
+      issue(
+        'NO_SKIN',
+        'warn',
+        'Статичная модель: в файле нет скелета, анимации к ней не применяются. ' +
+          'Если скелет должен быть — проверьте экспорт.',
+      ),
     );
   }
 
@@ -280,6 +287,11 @@ export interface PublishCheckInput {
   rigId: string | null;
   validation: Validation;
   requiredFormats: readonly RuntimeFormat[];
+  /**
+   * The converted file's bones (`metadata.boneNames`): an empty list marks a
+   * static model, which needs no rig. Absent or `null` before conversion.
+   */
+  fileBones?: readonly string[] | null;
   /** Animations only. */
   command?: string;
   /**
@@ -325,7 +337,9 @@ export function publishBlockers(input: PublishCheckInput): PublishBlocker[] {
     blockers.push({ code: 'NO_THUMBNAIL', message: 'Нет превью — снимите его во вьюере.' });
   }
 
-  if (!input.rigId) {
+  // A static model has no skeleton for a rig to name (decision 0024).
+  const isStaticModel = input.kind === 'models' && input.fileBones !== undefined && input.fileBones !== null && input.fileBones.length === 0;
+  if (!input.rigId && !isStaticModel) {
     blockers.push({ code: 'NO_RIG_ASSIGNED', message: 'Не выбран риг.' });
   }
 

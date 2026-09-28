@@ -92,6 +92,16 @@ describe('missing prerequisites (04 §4.5)', () => {
     );
   });
 
+  // Decision 0024: a static model has no skeleton for a rig to name.
+  it('does not ask a static model for a rig', () => {
+    expect(messages(aModelCheck({ rigId: null, fileBones: [] }))).toEqual([]);
+  });
+
+  it('still asks a model with a skeleton for one, and one not yet converted', () => {
+    expect(messages(aModelCheck({ rigId: null, fileBones: ['Hips'] }))).toEqual(['Не выбран риг.']);
+    expect(messages(aModelCheck({ rigId: null }))).toEqual(['Не выбран риг.']);
+  });
+
   it('blocks an animation with no command', () => {
     expect(messages(anAnimationCheck({ command: '' }))).toContain('Не задана команда.');
   });

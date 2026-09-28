@@ -658,7 +658,11 @@
             "type": "string"
           },
           "rig_id": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The skeleton this model is on; animations with the same `rig_id` play on it (05 §5.5 rule 6). `null` for a static model — no skeleton, no animation (decision 0024)."
           },
           "version": {
             "type": "number",

@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 import { useShortcuts, type Shortcut } from '../lib/shortcuts';
 import { describeBinding, reportClipBinding } from './clip-binding';
+import { retargetClip } from './retarget';
 import { REFERENCE_HEIGHT_M, createViewerScene, disposeSubtree, type ViewerScene } from './scene';
 
 export interface ViewerProps {
@@ -18,6 +19,18 @@ export interface ViewerProps {
 interface LoadedClip {
   clip: THREE.AnimationClip;
   source: 'model' | 'animation';
+  /** Set when moved from another skeleton (retarget.ts): bones matched of all. */
+  retargeted?: { mapped: number; total: number };
+}
+
+/** Share of a clip's tracks whose node the model has, by name. */
+function directCoverage(root: THREE.Object3D, clip: THREE.AnimationClip): number {
+  if (clip.tracks.length === 0) return 0;
+  const found = clip.tracks.filter((track) => {
+    const { nodeName } = THREE.PropertyBinding.parseTrackName(track.name);
+    return root.getObjectByName(nodeName) !== undefined;
+  }).length;
+  return found / clip.tracks.length;
 }
 
 const THUMBNAIL_PX = 1024;
@@ -134,7 +147,20 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
         if (animationUrl) {
           const animationGltf = await loader.loadAsync(animationUrl);
           if (cancelled) return;
-          for (const clip of animationGltf.animations) loaded.push({ clip, source: 'animation' });
+          for (const clip of animationGltf.animations) {
+            // Made on this skeleton: played as it is. Made on another: moved
+            // across by humanoid role — a preview; the phone never does this.
+            if (directCoverage(gltf.scene, clip) >= 0.5) {
+              loaded.push({ clip, source: 'animation' });
+              continue;
+            }
+            const moved = retargetClip(clip, animationGltf.scene, gltf.scene);
+            loaded.push({
+              clip: moved.clip,
+              source: 'animation',
+              retargeted: { mapped: moved.mapped, total: moved.total },
+            });
+          }
         }
 
         mixerRef.current = new THREE.AnimationMixer(gltf.scene);
@@ -275,7 +301,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
         key: clipKey(c) as string,
         name: c.clip.name,
         source: c.source,
-        label: `${c.clip.name}${c.source === 'animation' ? ' · анимация' : ''} · ${c.clip.duration.toFixed(2)} с`,
+        label: `${c.clip.name}${c.source === 'animation' ? (c.retargeted ? ' · перенос' : ' · анимация') : ''} · ${c.clip.duration.toFixed(2)} с`,
       })),
     [clips],
   );
@@ -339,6 +365,19 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
           {warning}
         </p>
       )}
+
+      {(() => {
+        const moved = clips.find((c) => clipKey(c) === selected)?.retargeted;
+        if (!moved) return null;
+        return (
+          <p className="muted small">
+            Анимация сделана на другом скелете и перенесена на этот по ролям костей: сопоставлено{' '}
+            {moved.mapped} из {moved.total}. Это только предпросмотр — в приложении анимация играет на
+            модели с тем же ригом.
+            {moved.mapped === 0 ? ' У этой модели нет скелета — анимировать нечего.' : ''}
+          </p>
+        );
+      })()}
 
       {hasClips && (
         <>

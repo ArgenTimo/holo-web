@@ -16,8 +16,9 @@ describe('describeFileProblem', () => {
     },
   );
 
-  it('refuses .obj because a model needs a skeleton', () => {
-    expect(describeFileProblem(file('prop.obj'))).toContain('нужна модель со скелетом');
+  // Decision 0024: a static model; and asset packs come as .rar and .7z too.
+  it.each(['prop.obj', 'pack.rar', 'pack.7z', 'pack.zip'])('accepts %s', (name) => {
+    expect(describeFileProblem(file(name))).toBeNull();
   });
 
   it('refuses a bare .gltf and names the .zip it should have been', () => {
@@ -26,9 +27,9 @@ describe('describeFileProblem', () => {
     expect(problem).toContain('.bin');
   });
 
-  it('does not offer .obj or .gltf in the file picker', () => {
-    expect(ACCEPTED_EXTENSIONS).not.toContain('obj');
+  it('does not offer a bare .gltf in the file picker', () => {
     expect(ACCEPTED_EXTENSIONS).not.toContain('gltf');
+    expect(ACCEPTED_EXTENSIONS).toEqual(expect.arrayContaining(['obj', 'rar', '7z']));
   });
 
   it('still refuses an empty file', () => {

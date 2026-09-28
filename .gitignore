@@ -257,3 +257,6 @@ firebase-export-*/
 !**/src/lib/
 !**/src/lib/**
 .red-proof-inflight.json
+
+# The owner's asset packs for trying uploads: large, and not ours to publish.
+_data/

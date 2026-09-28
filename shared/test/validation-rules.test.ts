@@ -114,11 +114,13 @@ describe('TEXTURES_MISSING (11 §11.6)', () => {
 });
 
 describe('NO_SKIN', () => {
-  it('fires on a model with no skinned mesh', () => {
+  // Decision 0024: a static model is allowed — it cannot be animated, and
+  // the operator is told so.
+  it('warns on a model with no skinned mesh: a static model', () => {
     const validation = model({ hasSkin: false });
 
     expect(codes(validation)).toContain('NO_SKIN');
-    expect(validation.status).toBe('error');
+    expect(validation.status).toBe('warn');
   });
 
   it('does not fire on a skinned model', () => {
@@ -277,10 +279,10 @@ describe('TEXTURES_NONE (11 §11.6)', () => {
 
 describe('status', () => {
   it('is error when any issue is an error, even alongside warnings', () => {
-    const validation = model({ hasSkin: false, textureCount: 0, heightM: 0.02 });
+    const validation = model({ textureCount: 0, heightM: 0.02 }, RIG, ['skin.png']);
 
     expect(validation.status).toBe('error');
-    expect(codes(validation)).toContain('NO_SKIN');
+    expect(codes(validation)).toContain('TEXTURES_MISSING');
     expect(codes(validation)).toContain('TEXTURES_NONE');
   });
 

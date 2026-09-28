@@ -20,6 +20,7 @@ import {
   newId,
   newRigDoc,
   rigFromBones,
+  standardSkeletonFor,
   type AnimationDoc,
   type EntityKind,
   type GlbInspection,
@@ -64,8 +65,19 @@ export async function chooseRig(
   }
   if (!inspection || inspection.boneNames.length === 0) return { rig: null, adopt: null };
 
-  const match = findRigFor(kind, inspection.boneNames, await allRigs(db));
+  const rigs = await allRigs(db);
+  const match = findRigFor(kind, inspection.boneNames, rigs);
   if (match) return { rig: match, adopt: { rigId: match.id, created: null } };
+
+  // Mixamo, UE5: one rig per standard skeleton, whatever extra bones a
+  // character brings (standard-skeletons.ts).
+  const standard = standardSkeletonFor(kind, inspection.boneNames);
+  if (standard) {
+    const existing = rigs.find((rig) => rig.id === standard.rigId);
+    if (existing) return { rig: existing, adopt: { rigId: existing.id, created: null } };
+    const created = newRigDoc(standard.rig, Timestamp.now());
+    return { rig: { ...created, id: standard.rigId }, adopt: { rigId: standard.rigId, created } };
+  }
 
   if (kind !== 'models' || !inspection.hasSkin) return { rig: null, adopt: null };
 

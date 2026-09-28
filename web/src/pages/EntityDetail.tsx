@@ -17,6 +17,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { EntityProperties } from '../components/EntityProperties';
 import { EmbeddedAnimations } from '../components/EmbeddedAnimations';
+import { ModelScale } from '../components/ModelScale';
 import { ExtractClips } from '../components/ExtractClips';
 import { StatusCard } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
@@ -220,10 +221,11 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const canonicalUrl = useStorageUrl(entity?.draftFiles?.canonical?.path);
 
   const allModels = useModels() ?? [];
-  const compatibleModels =
-    kind === 'animations' && entity?.rigId
-      ? allModels.filter((model) => model.rigId === entity.rigId && model.draftFiles.canonical)
-      : [];
+  // Every converted model: the same rig plays the file as it is, another
+  // skeleton gets it moved across (retarget.ts) — a preview only.
+  const compatibleModels = kind === 'animations' ? allModels.filter((model) => model.draftFiles.canonical) : [];
+  const sameRigModels = compatibleModels.filter((model) => entity?.rigId && model.rigId === entity.rigId);
+  const otherModels = compatibleModels.filter((model) => !(entity?.rigId && model.rigId === entity.rigId));
   const [hostModelId, setHostModelId] = useState<string>('');
   const hostModel = compatibleModels.find((model) => model.id === hostModelId);
   const hostUrl = useStorageUrl(hostModel?.draftFiles.canonical?.path);
@@ -232,9 +234,13 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   // on the same rig, played on this model (T6).
   const allAnimations = useAnimations() ?? [];
   const compatibleAnimations =
-    kind === 'models' && entity?.rigId
-      ? allAnimations.filter((animation) => animation.rigId === entity.rigId && animation.draftFiles.canonical)
-      : [];
+    kind === 'models' ? allAnimations.filter((animation) => animation.draftFiles.canonical) : [];
+  const sameRigAnimations = compatibleAnimations.filter(
+    (animation) => entity?.rigId && animation.rigId === entity.rigId,
+  );
+  const otherAnimations = compatibleAnimations.filter(
+    (animation) => !(entity?.rigId && animation.rigId === entity.rigId),
+  );
   const embeddedAnimations =
     kind === 'models' && id ? allAnimations.filter((animation) => animation.sourceModelId === id) : [];
   const [guestAnimationId, setGuestAnimationId] = useState<string>('');
@@ -342,18 +348,29 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
               disabled={compatibleAnimations.length === 0}
             >
               <option value="">без анимации</option>
-              {compatibleAnimations.map((animation) => (
-                <option key={animation.id} value={animation.id}>
-                  {animation.name}
-                </option>
-              ))}
+              {sameRigAnimations.length > 0 && (
+                <optgroup label={`Риг «${rig?.name ?? entity.rigId}» — как в приложении`}>
+                  {sameRigAnimations.map((animation) => (
+                    <option key={animation.id} value={animation.id}>
+                      {animation.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {otherAnimations.length > 0 && (
+                <optgroup label="Другие скелеты — перенос, только предпросмотр">
+                  {otherAnimations.map((animation) => (
+                    <option key={animation.id} value={animation.id}>
+                      {animation.name} · {rigs.find((r) => r.id === animation.rigId)?.name ?? 'без рига'}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
             <span className="muted small">
-              {!entity.rigId
-                ? 'Нужен риг — это скелет, по которому модели и анимации подходят друг другу.'
-                : compatibleAnimations.length === 0
-                  ? `Анимаций на риге «${rig?.name ?? entity.rigId}» пока нет.`
-                  : `Все анимации рига «${rig?.name ?? entity.rigId}»: ${compatibleAnimations.length}.`}
+              {compatibleAnimations.length === 0
+                ? 'Анимаций пока нет.'
+                : `Своего рига: ${sameRigAnimations.length}, других скелетов: ${otherAnimations.length}.`}
             </span>
           </div>
         )}
@@ -378,18 +395,27 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             <label htmlFor="host">Проиграть на модели</label>
             <select id="host" value={hostModelId} onChange={(e) => setHostModelId(e.target.value)}>
               <option value="">только файл анимации</option>
-              {compatibleModels.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name}
-                </option>
-              ))}
+              {sameRigModels.length > 0 && (
+                <optgroup label="Тот же риг — как в приложении">
+                  {sameRigModels.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {otherModels.length > 0 && (
+                <optgroup label="Другие скелеты — перенос, только предпросмотр">
+                  {otherModels.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name} · {rigs.find((r) => r.id === model.rigId)?.name ?? 'без скелета'}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
             <span className="muted small">
-              {!entity.rigId
-                ? 'Риг не выбран — совместимость неизвестна.'
-                : compatibleModels.length === 0
-                  ? 'Моделей на этом риге пока нет.'
-                  : 'Только модели с тем же ригом.'}
+              Тот же риг: {sameRigModels.length}, другие скелеты: {otherModels.length}.
             </span>
           </div>
         )}
@@ -423,6 +449,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
       <PublishPanel kind={kind} entity={entity} />
 
       {isModel && <EmbeddedAnimations model={entity as ModelDoc} animations={embeddedAnimations} />}
+
+      {isModel && entity.metadata && <ModelScale model={entity as ModelDoc} />}
 
       <details
         id="more"

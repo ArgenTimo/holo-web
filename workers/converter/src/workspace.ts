@@ -2,13 +2,22 @@
  * The temporary directory a job works in, and unpacking a `.zip` (11 §11.2).
  */
 
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize, resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
 
 import { unzipSync, zipSync } from 'fflate';
 
-import { OBJ_REJECTION, isSourceFormat, type SourceFormat } from '@holo/shared';
+import {
+  MODEL_FILE_FORMATS,
+  groupModelFiles,
+  isNestedArchive,
+  pickArchiveFile,
+  type ArchiveGroup,
+  type SourceFormat,
+} from '@holo/shared';
 
 export interface JobWorkspace {
   dir: string;
@@ -58,14 +67,6 @@ export class ZipContentError extends Error {
   }
 }
 
-/** Model extensions, in the order a `.zip` is searched for one. */
-const MODEL_EXTENSIONS: SourceFormat[] = ['blend', 'fbx', 'gltf', 'glb', 'obj', 'usdz'];
-
-function extensionOf(name: string): string {
-  const dot = name.lastIndexOf('.');
-  return dot === -1 ? '' : name.slice(dot + 1).toLowerCase();
-}
-
 /**
  * Refuses a path that would escape the extraction directory.
  *
@@ -81,77 +82,142 @@ export function isSafeArchivePath(entryName: string): boolean {
 }
 
 export interface ExtractedArchive {
-  /** Path of the one model file found inside. */
+  /** Path of the model file picked. */
   modelPath: string;
   modelExtension: SourceFormat;
-  /** Every file written, for the log. */
+  /** Every file written, relative to the extraction directory, for the log. */
   entries: string[];
+  /** Every asset found, so a log can say what else the archive held. */
+  groups: ArchiveGroup[];
 }
 
+const execFileAsync = promisify(execFile);
+
 /**
- * Unpacks a `.zip` and finds the single model inside it.
- *
- * The point of accepting a `.zip` at all is that the model's relative texture
- * paths resolve once its neighbours are on disk beside it (11 §11.6), so the
- * whole archive is written out, not just the model.
+ * Unpacks a `.rar`, `.7z` or `.zip` with `unar`, or `7z` where `unar` is
+ * missing. `7z` from p7zip cannot open RAR5 ("Unsupported Method" on the
+ * sci-fi girl pack, 2026-09-28); `unar` can.
  */
-export async function extractArchive(
-  zipBytes: Uint8Array,
-  intoDir: string,
-): Promise<ExtractedArchive> {
+async function unpackWithTool(archive: string, intoDir: string): Promise<void> {
+  await mkdir(intoDir, { recursive: true });
+  try {
+    await execFileAsync('unar', ['-quiet', '-force-overwrite', '-no-directory', '-output-directory', intoDir, archive], {
+      timeout: 300_000,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw new ZipContentError(`Архив не распаковывается: ${archive.split(sep).pop()} (${String((error as Error).message).split('\n')[0]})`);
+    }
+    try {
+      await execFileAsync('7z', ['x', '-y', `-o${intoDir}`, archive], { timeout: 300_000, maxBuffer: 16 * 1024 * 1024 });
+    } catch (fallback) {
+      if ((fallback as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new ZipContentError('Не найден распаковщик: установите unar (sudo apt install unar), 08 §8.1.');
+      }
+      throw new ZipContentError(`Архив не распаковывается: ${archive.split(sep).pop()}`);
+    }
+  }
+}
+
+async function unpackZip(archive: string, intoDir: string): Promise<void> {
   let files: Record<string, Uint8Array>;
   try {
-    files = unzipSync(zipBytes);
+    files = unzipSync(new Uint8Array(await readFile(archive)));
   } catch (error) {
     throw new ZipContentError(
       `Архив не читается: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-
-  const entries: string[] = [];
-  const candidates: { path: string; extension: SourceFormat }[] = [];
-
   for (const [name, bytes] of Object.entries(files)) {
     // Directory entries carry no bytes.
     if (name.endsWith('/')) continue;
     if (!isSafeArchivePath(name)) {
       throw new ZipContentError(`Архив содержит небезопасный путь: ${name}`);
     }
-    // Editor and archiver droppings, which would otherwise be counted as
-    // candidate models or overwrite something.
-    if (name.split('/').some((part) => part === '__MACOSX' || part.startsWith('._'))) continue;
-
     const target = resolve(intoDir, name);
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, bytes);
-    entries.push(name);
+  }
+}
 
-    const extension = extensionOf(name);
-    if (isSourceFormat(extension) && MODEL_EXTENSIONS.includes(extension)) {
-      candidates.push({ path: target, extension });
+/** Every regular file under `dir`, relative, `/`-separated; refuses links. */
+async function listFiles(dir: string, prefix = ''): Promise<string[]> {
+  const out: string[] = [];
+  for (const entry of await readdir(join(dir, prefix), { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isSymbolicLink()) {
+      // A link inside an archive can point anywhere on this machine; the
+      // tools resolve it on extraction, so it is refused here (07 §7.2).
+      throw new ZipContentError(`Архив содержит ссылку на файл вне архива: ${rel}`);
+    }
+    if (entry.isDirectory()) out.push(...(await listFiles(dir, rel)));
+    else if (entry.isFile()) out.push(rel);
+  }
+  return out;
+}
+
+/** How deep archives inside archives are opened: a pack in a pack in a pack. */
+const NESTING_LIMIT = 3;
+
+/**
+ * Unpacks an uploaded archive — `.zip`, `.rar` or `.7z` — and every archive
+ * inside it, groups the model files by asset (`groupModelFiles`), and picks
+ * the one to convert: `entry`, which the web client sets when the operator
+ * chose from several (a group key or a file path), or the only asset there is.
+ *
+ * The whole archive is written out, not just the model, so the model's
+ * relative texture paths resolve beside it (11 §11.6).
+ */
+export async function extractArchive(
+  archivePath: string,
+  format: SourceFormat,
+  intoDir: string,
+  entry: string | null = null,
+): Promise<ExtractedArchive> {
+  if (format === 'zip') await unpackZip(archivePath, intoDir);
+  else await unpackWithTool(archivePath, intoDir);
+
+  const expanded = new Set<string>();
+  for (let depth = 0; depth < NESTING_LIMIT; depth += 1) {
+    const nested = (await listFiles(intoDir)).filter((rel) => isNestedArchive(rel) && !expanded.has(rel));
+    if (nested.length === 0) break;
+    for (const rel of nested) {
+      expanded.add(rel);
+      // Beside the archive, in a folder of its own: `girl.rar.rar` ->
+      // `girl.rar.rar.unpacked/…`, so its textures sit next to its model.
+      await unpackWithTool(join(intoDir, rel), join(intoDir, `${rel}.unpacked`));
     }
   }
 
-  if (candidates.length === 0) {
+  const entries = (await listFiles(intoDir)).filter(
+    (rel) => !rel.split('/').some((part) => part === '__MACOSX' || part.startsWith('._')),
+  );
+  const groups = groupModelFiles(entries);
+
+  if (groups.length === 0) {
     throw new ZipContentError(
-      `В архиве нет модели. Ожидается ровно один файл: ${MODEL_EXTENSIONS.map((e) => `.${e}`).join(', ')}.`,
-    );
-  }
-  if (candidates.length > 1) {
-    throw new ZipContentError(
-      `В архиве ${candidates.length} моделей — должна быть ровно одна: ${candidates
-        .map((c) => c.path.slice(intoDir.length + 1))
-        .join(', ')}.`,
+      `В архиве нет модели: ни одного файла ${MODEL_FILE_FORMATS.map((e) => `.${e}`).join(', ')}.`,
     );
   }
 
-  const only = candidates[0] as { path: string; extension: SourceFormat };
-  // Refused on its own at upload; a .zip must not be the way around that. An
-  // .obj has no skeleton, so nothing made from it could ever be published.
-  if (only.extension === 'obj') {
-    throw new ZipContentError(OBJ_REJECTION, 'SOURCE_FORMAT_UNSUPPORTED');
+  const picked = pickArchiveFile(groups, entry);
+  if (!picked) {
+    const names = groups.map((group) => group.name).join(', ');
+    throw new ZipContentError(
+      entry
+        ? `В архиве нет «${entry}». Есть: ${names}.`
+        : `В архиве ${groups.length} моделей: ${names}. Загрузите архив через страницу «Загрузить» — ` +
+            'она предложит выбрать, какие из них добавить.',
+    );
   }
-  return { modelPath: only.path, modelExtension: only.extension, entries };
+
+  return {
+    modelPath: join(intoDir, picked.path),
+    modelExtension: picked.format,
+    entries,
+    groups,
+  };
 }
 
 /**

@@ -55,6 +55,10 @@ interface SaveEntityRequest {
   command?: string;
   category?: AnimationCategory;
   loop?: boolean;
+  /** Models: height to scale to, in metres; `null` for automatic (normalize.py). */
+  targetHeightM?: number | null;
+  /** Models: keep the file's own scale. */
+  keepFileScale?: boolean;
 }
 
 export const saveEntity = onCall<SaveEntityRequest>({ timeoutSeconds: 60 }, async (request) => {
@@ -108,6 +112,14 @@ export const saveEntity = onCall<SaveEntityRequest>({ timeoutSeconds: 60 }, asyn
   }
 
   if (kind === 'models') {
+    if (data.targetHeightM !== undefined) {
+      if (data.targetHeightM !== null && !(data.targetHeightM >= 0.05 && data.targetHeightM <= 20)) {
+        throw new HttpsError('invalid-argument', 'Рост — от 0.05 до 20 м, или пусто для автоматического.');
+      }
+      update['targetHeightM'] = data.targetHeightM;
+    }
+    if (data.keepFileScale !== undefined) update['keepFileScale'] = data.keepFileScale === true;
+
     if (data.capabilities !== undefined) {
       try {
         // 03 §3.6 — the registry is closed on write.

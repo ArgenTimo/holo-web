@@ -20,7 +20,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import (  # noqa: E402
     action_names,
     armatures,
+    autolink_textures,
+    decimate_static,
     delete_objects,
+    downscale_textures,
+    drop_trivial_actions,
+    is_humanoid,
+    name_generic_actions,
+    normalise_bone_prefixes,
+    rest_height,
+    scale_factor,
+    scale_scene,
     drop_detached_meshes,
     drop_end_bones,
     drop_leaf_empties,
@@ -92,10 +102,20 @@ def main():
             for entry in result["dropped_bones"]
         ]
         result["renamed_actions"] = normalise_action_names()
+        result["renamed_bones"] = normalise_bone_prefixes()
+        if params.get("mode") == "animation":
+            # A Mixamo download's only clip is "mixamo.com"; it takes the name
+            # the operator gave the upload.
+            result["renamed_actions"] += name_generic_actions(params.get("display_name"))
+            result["dropped_actions"] = []
+        else:
+            result["dropped_actions"] = drop_trivial_actions()
 
         # Textures the importer could not find beside the model, found anywhere
         # in the uploaded archive by file name (11 §11.6).
-        result["relinked_images"] = relink_images(params.get("search_root"))
+        near = os.path.dirname(params["input_path"])
+        result["relinked_images"] = relink_images(params.get("search_root"), near)
+        result["autolinked_textures"] = autolink_textures(params.get("search_root"), near)
 
         # 11 §11.3 step 3. A texture that cannot be packed does not abort the
         # job — it is reported, and the model is produced anyway, so the
@@ -105,6 +125,24 @@ def main():
         if params.get("mode") == "animation":
             # 04 §4.7 animation mode: armature and actions only.
             delete_objects(meshes())
+        else:
+            # The size the phone shows it at (normalize.py docstring, 04 §4.4).
+            height = rest_height()
+            factor, reason = scale_factor(
+                height,
+                is_humanoid(),
+                params.get("target_height_m"),
+                bool(params.get("keep_file_scale")),
+            )
+            scale_scene(factor)
+            result["scale"] = {
+                "factor": factor,
+                "reason": reason,
+                "height_before_m": height,
+                "height_after_m": rest_height(),
+            }
+            result["decimated"] = decimate_static()
+            result["downscaled_textures"] = downscale_textures()
 
         result["actions"] = action_names()
         result["mesh_count"] = len(meshes())

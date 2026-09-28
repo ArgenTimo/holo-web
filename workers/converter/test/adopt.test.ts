@@ -9,7 +9,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { newRigDoc, type AnimationDoc, type GlbInspection } from '@holo/shared';
+import { STANDARD_SKELETONS, newRigDoc, type AnimationDoc, type GlbInspection } from '@holo/shared';
 
 import { chooseRig, extractEmbeddedClips } from '../src/adopt';
 import { CONVERSION_JOBS } from '../src/queue';
@@ -79,6 +79,19 @@ describe.skipIf(!running)('adopt', () => {
 
       expect(choice.adopt).toBeNull();
       expect(choice.rig?.id).toBe('rig_chosen');
+    });
+
+    it('puts a character on the standard skeleton its bones make, and makes that rig once', async () => {
+      const mixamo = STANDARD_SKELETONS.find((s) => s.rigId === 'rig_std_mixamo')!;
+      const medea = inspection({ boneNames: [...mixamo.rig.boneNames, 'mixamorig:LeftEye'], rootBone: 'mixamorig:Hips' });
+
+      const first = await chooseRig(db, 'models', 'Medea', null, medea);
+      expect(first.adopt).toMatchObject({ rigId: 'rig_std_mixamo' });
+      expect(first.adopt?.created?.name).toBe('Mixamo');
+
+      await db.collection('rigs').doc('rig_std_mixamo').set(first.adopt!.created!);
+      const second = await chooseRig(db, 'models', 'Pirate', null, medea);
+      expect(second.adopt).toEqual({ rigId: 'rig_std_mixamo', created: null });
     });
 
     // An animation file names only the bones it moves: not a skeleton.

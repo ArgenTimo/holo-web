@@ -38,7 +38,7 @@ export interface FileRef {
 }
 
 /** What the operator may upload (11 §11.2). */
-export const SOURCE_FORMATS = ['blend', 'fbx', 'glb', 'gltf', 'obj', 'usdz', 'zip'] as const;
+export const SOURCE_FORMATS = ['blend', 'fbx', 'glb', 'gltf', 'obj', 'usdz', 'zip', 'rar', '7z'] as const;
 export type SourceFormat = (typeof SOURCE_FORMATS)[number];
 
 export function isSourceFormat(value: string): value is SourceFormat {
@@ -48,13 +48,14 @@ export function isSourceFormat(value: string): value is SourceFormat {
 /**
  * What the operator may upload *on its own* (11 §11.2).
  *
- * Narrower than {@link SOURCE_FORMATS}, which is what the converter can open:
- * a bare `.gltf` cannot work — its `.bin` and textures were never sent — and an
- * `.obj` has no skeleton, so no model made from it can ever be published. Both
- * are refused before a draft exists, rather than accepted into a dead end.
- * Inside a `.zip`, a `.gltf` is fine: its neighbours travel with it.
+ * Narrower than {@link SOURCE_FORMATS} by one: a bare `.gltf` cannot work — its
+ * `.bin` and textures were never sent — so it is refused before a draft
+ * exists, rather than accepted into a dead end. Inside an archive it is fine.
+ * `.obj` is a static model (decision 0024): no skeleton, no animation; its
+ * `.mtl` and textures travel only in an archive. `.rar` and `.7z` are unpacked
+ * like `.zip` (`unar`).
  */
-export const UPLOAD_FORMATS = ['blend', 'fbx', 'glb', 'usdz', 'zip'] as const;
+export const UPLOAD_FORMATS = ['blend', 'fbx', 'glb', 'usdz', 'obj', 'zip', 'rar', '7z'] as const;
 export type UploadFormat = (typeof UPLOAD_FORMATS)[number];
 
 /** Why an upload with this extension is refused, or `null` when it is accepted. */
@@ -62,16 +63,12 @@ export function uploadRejection(extension: string): string | null {
   const normalised = extension.toLowerCase();
   if ((UPLOAD_FORMATS as readonly string[]).includes(normalised)) return null;
 
-  if (normalised === 'obj') return OBJ_REJECTION;
   if (normalised === 'gltf') {
     return 'Одиночный .gltf не загрузить: он ссылается на файлы рядом с собой. Загрузите .zip вместе с .bin и текстурами.';
   }
   return `Формат «.${normalised || '—'}» не поддерживается. Принимаются: ${UPLOAD_FORMATS.join(', ')}.`;
 }
 
-/** Shared with the converter, which meets `.obj` inside a `.zip`. */
-export const OBJ_REJECTION =
-  'Файл .obj не содержит скелета, а нужна модель со скелетом. Загрузите .blend, .fbx, .glb, .usdz или .zip.';
 
 /** Runtime formats an entity can be published in; a subset of `OUTPUT_FORMATS`. */
 export type OutputFiles = Partial<Record<RuntimeFormat, FileRef>>;
@@ -109,6 +106,12 @@ export interface ModelMetadata {
   textureMaxSize: number | null;
   /** The skeleton's root joint; absent on records converted before 2026-09-28. */
   rootBone?: string | null;
+  /**
+   * How the converter scaled the file, and why (normalize.py): ×10.6 because
+   * "персонаж 0.17 м приведён к 1.75 м". `factor` 1 and `reason` `null` when
+   * nothing was changed.
+   */
+  scale?: { factor: number; reason: string | null; heightBeforeM: number | null } | null;
 }
 
 export interface AnimationClipMetadata {
@@ -147,7 +150,8 @@ export interface Validation {
 export interface ModelPublishedSnapshot {
   name: string;
   kind: ModelKind;
-  rigId: string;
+  /** `null` for a static model (decision 0024). */
+  rigId: string | null;
   capabilities: string[];
   minAppVersion: string;
   defaultAnimationId: string | null;
@@ -215,6 +219,20 @@ export interface ModelDoc {
    * trigger writes nothing if the id no longer matches (03 §3.4).
    */
   currentUploadId: string | null;
+  /**
+   * The asset to convert when the source is an archive holding several
+   * (`archive.ts`): a group key or a file path inside it. Set by the upload
+   * page; `null` when the archive holds one asset.
+   */
+  archiveEntry?: string | null;
+  /**
+   * Height to scale the character to, in metres; `null` for automatic
+   * (normalize.py: a humanoid outside 1.2–2.3 m becomes 1.75 m, anything else
+   * off by a power of ten is put back in metres).
+   */
+  targetHeightM?: number | null;
+  /** Keep the file's own scale, even when it looks wrong. */
+  keepFileScale?: boolean;
 }
 
 export interface AnimationDoc {
@@ -256,6 +274,20 @@ export interface AnimationDoc {
   updatedAt: TimestampLike;
   publishedAt: TimestampLike | null;
   currentUploadId: string | null;
+  /**
+   * The asset to convert when the source is an archive holding several
+   * (`archive.ts`): a group key or a file path inside it. Set by the upload
+   * page; `null` when the archive holds one asset.
+   */
+  archiveEntry?: string | null;
+  /**
+   * Height to scale the character to, in metres; `null` for automatic
+   * (normalize.py: a humanoid outside 1.2–2.3 m becomes 1.75 m, anything else
+   * off by a power of ten is put back in metres).
+   */
+  targetHeightM?: number | null;
+  /** Keep the file's own scale, even when it looks wrong. */
+  keepFileScale?: boolean;
 }
 
 /** `meta/catalog` — the counter behind the catalog `ETag` (03 §3.1). */

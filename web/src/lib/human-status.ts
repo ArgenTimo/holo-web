@@ -135,6 +135,7 @@ export function humanStatus(
     kind,
     files: entity.draftFiles,
     rigId: entity.rigId,
+    fileBones: entity.metadata?.boneNames ?? null,
     validation: entity.validation,
     requiredFormats: outputFormats,
     ...(kind === 'animations' ? { command: (entity as AnimationDoc).command } : {}),

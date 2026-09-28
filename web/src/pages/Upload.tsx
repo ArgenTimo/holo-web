@@ -1,13 +1,31 @@
 import { useCallback, useRef, useState, type DragEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { commandFromClipName, type EntityKind } from '@holo/shared';
+import { commandFromClipName, groupModelFiles, isNestedArchive, type EntityKind } from '@holo/shared';
 
 import { useRigs } from '../lib/entities';
 import { useToast } from '../lib/toast';
-import { ACCEPTED_EXTENSIONS, createDraftAndUpload, describeFileProblem, extensionOf } from '../lib/upload';
+import {
+  ACCEPTED_EXTENSIONS,
+  createDraftAndUpload,
+  describeFileProblem,
+  extensionOf,
+  uploadArchiveAssets,
+} from '../lib/upload';
+import { listZipEntries } from '../lib/zip-listing';
 
 type ItemState = 'ready' | 'uploading' | 'done' | 'failed';
+
+/** One asset of an archive holding several (archive.ts). */
+interface AssetChoice {
+  key: string;
+  name: string;
+  kind: EntityKind;
+  include: boolean;
+  /** `fbx, gltf` — what the archive carries it as; the first is converted. */
+  formats: string;
+  folder: string;
+}
 
 interface QueueItem {
   id: string;
@@ -18,6 +36,52 @@ interface QueueItem {
   progress: number;
   problem: string | null;
   entityId?: string;
+  /** Set for an archive with more than one asset: the operator picks. */
+  assets?: AssetChoice[];
+  /** What the page could tell about an archive without unpacking it. */
+  note?: string;
+  entityIds?: { kind: EntityKind; id: string; name: string }[];
+}
+
+const ANIMATION_NAME = /anim|clip|pose|idle|walk|run|sit|dance/i;
+
+/**
+ * What a `.zip` holds, grouped by asset. A `.rar` or `.7z` cannot be listed in
+ * the browser; the converter unpacks it and takes its only asset.
+ */
+async function inspectArchive(file: File): Promise<Partial<Pick<QueueItem, 'assets' | 'note' | 'problem'>>> {
+  if (extensionOf(file.name) !== 'zip') {
+    return { note: 'Архив распакуется на сервере; в нём должна быть одна модель.' };
+  }
+  let names: string[];
+  try {
+    names = await listZipEntries(file);
+  } catch (caught) {
+    return { problem: caught instanceof Error ? caught.message : String(caught) };
+  }
+  const groups = groupModelFiles(names);
+  const nested = names.filter((name) => isNestedArchive(name));
+  if (groups.length === 0 && nested.length === 0) {
+    return { problem: 'В архиве нет модели: ни .fbx, .glb, .gltf, .blend, .usdz, .obj, ни архива внутри.' };
+  }
+  if (groups.length === 0) {
+    return { note: `Внутри архив ${nested[0]?.split('/').pop()} — его разберёт сервер.` };
+  }
+  if (groups.length === 1) {
+    const only = groups[0]!;
+    return { note: `Модель: ${only.preferred.path.split('/').pop()}` };
+  }
+  return {
+    note: `В архиве моделей: ${groups.length}. Отметьте, какие добавить.`,
+    assets: groups.map((group) => ({
+      key: group.key,
+      name: group.name,
+      kind: ANIMATION_NAME.test(group.name) ? 'animations' : 'models',
+      include: !group.looksLikeAttachment,
+      formats: [...new Set(group.files.map((f) => f.format))].join(', '),
+      folder: group.preferred.path.split('/').slice(0, -1).join('/'),
+    })),
+  };
 }
 
 let nextId = 1;
@@ -51,14 +115,38 @@ export function Upload() {
         // The file name is almost always the right name; it stays editable.
         name: file.name.replace(/\.[^.]+$/, ''),
         // An animation is usually named like one; the operator can change it.
-        kind: /anim|clip|pose|idle|walk|run|sit/i.test(file.name) ? 'animations' : 'models',
+        kind: ANIMATION_NAME.test(file.name) ? 'animations' : 'models',
         state: problem ? 'failed' : 'ready',
         progress: 0,
         problem,
       });
     }
     setItems((current) => [...current, ...added]);
+
+    // An archive is looked into before it is sent (archive.ts).
+    for (const item of added) {
+      if (item.problem || !['zip', 'rar', '7z'].includes(extensionOf(item.file.name))) continue;
+      void inspectArchive(item.file).then((found) =>
+        setItems((current) =>
+          current.map((existing) =>
+            existing.id === item.id
+              ? { ...existing, ...found, state: found.problem ? 'failed' : existing.state }
+              : existing,
+          ),
+        ),
+      );
+    }
   }, []);
+
+  function patchAsset(itemId: string, key: string, change: Partial<AssetChoice>) {
+    setItems((current) =>
+      current.map((item) =>
+        item.id === itemId && item.assets
+          ? { ...item, assets: item.assets.map((a) => (a.key === key ? { ...a, ...change } : a)) }
+          : item,
+      ),
+    );
+  }
 
   function patch(id: string, change: Partial<QueueItem>) {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...change } : item)));
@@ -77,6 +165,26 @@ export function Upload() {
     for (const item of pending) {
       patch(item.id, { state: 'uploading', progress: 0 });
       try {
+        if (item.assets) {
+          const chosen = item.assets.filter((asset) => asset.include);
+          if (chosen.length === 0) throw new Error('Не отмечено ни одной модели из архива.');
+          const created = await uploadArchiveAssets(
+            item.file,
+            chosen.map((asset) => ({ kind: asset.kind, name: asset.name.trim() || asset.key, entry: asset.key })),
+            rigId === '' ? null : rigId,
+            (fraction) => patch(item.id, { progress: fraction }),
+          );
+          patch(item.id, {
+            state: 'done',
+            progress: 1,
+            entityIds: created.map((result, index) => ({
+              kind: (chosen[index] as AssetChoice).kind,
+              id: result.entityId,
+              name: (chosen[index] as AssetChoice).name,
+            })),
+          });
+          continue;
+        }
         const { entityId } = await createDraftAndUpload({
           kind: item.kind,
           name: item.name.trim() || item.file.name,
@@ -126,7 +234,8 @@ export function Upload() {
         <strong>Перетащите файлы сюда</strong>
         <span className="muted small">{ACCEPTED_EXTENSIONS.map((e) => `.${e}`).join(' · ')}</span>
         <span className="muted small">
-          <code>.zip</code> — модель вместе с внешними текстурами
+          <code>.zip</code>, <code>.rar</code>, <code>.7z</code> — модель с текстурами или целый пак: из
+          него можно выбрать несколько моделей
         </span>
         <input
           ref={inputRef}
@@ -171,25 +280,78 @@ export function Upload() {
                     .{extensionOf(item.file.name)} · {(item.file.size / 1024 / 1024).toFixed(1)} МБ
                   </div>
                   {item.problem && <div className="error small">{item.problem}</div>}
+                  {item.note && !item.problem && <div className="muted small">{item.note}</div>}
+                  {item.assets && (
+                    <ul className="archive-assets">
+                      {item.assets.map((asset) => (
+                        <li key={asset.key} className="row wrap">
+                          <label className="choice">
+                            <input
+                              type="checkbox"
+                              checked={asset.include}
+                              disabled={item.state !== 'ready'}
+                              onChange={(e) => patchAsset(item.id, asset.key, { include: e.target.checked })}
+                            />
+                          </label>
+                          <input
+                            value={asset.name}
+                            disabled={item.state !== 'ready' || !asset.include}
+                            onChange={(e) => patchAsset(item.id, asset.key, { name: e.target.value })}
+                            aria-label={`Название для ${asset.key}`}
+                          />
+                          <select
+                            value={asset.kind}
+                            disabled={item.state !== 'ready' || !asset.include}
+                            onChange={(e) => patchAsset(item.id, asset.key, { kind: e.target.value as EntityKind })}
+                            aria-label={`Тип для ${asset.key}`}
+                          >
+                            <option value="models">модель</option>
+                            <option value="animations">анимация</option>
+                          </select>
+                          <span className="muted small" title={asset.folder}>
+                            {asset.formats} · {asset.folder || 'корень архива'}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {item.entityIds && (
+                    <div className="small">
+                      {item.entityIds.map((created) => (
+                        <button
+                          key={created.id}
+                          type="button"
+                          className="link"
+                          onClick={() => navigate(`/${created.kind}/${created.id}`)}
+                        >
+                          {created.name} →
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </td>
                 <td>
-                  <input
-                    value={item.name}
-                    onChange={(e) => patch(item.id, { name: e.target.value })}
-                    disabled={item.state !== 'ready'}
-                    aria-label={`Название для ${item.file.name}`}
-                  />
+                  {!item.assets && (
+                    <input
+                      value={item.name}
+                      onChange={(e) => patch(item.id, { name: e.target.value })}
+                      disabled={item.state !== 'ready'}
+                      aria-label={`Название для ${item.file.name}`}
+                    />
+                  )}
                 </td>
                 <td>
-                  <select
-                    value={item.kind}
-                    onChange={(e) => patch(item.id, { kind: e.target.value as EntityKind })}
-                    disabled={item.state !== 'ready'}
-                    aria-label={`Тип для ${item.file.name}`}
-                  >
-                    <option value="models">модель</option>
-                    <option value="animations">анимация</option>
-                  </select>
+                  {!item.assets && (
+                    <select
+                      value={item.kind}
+                      onChange={(e) => patch(item.id, { kind: e.target.value as EntityKind })}
+                      disabled={item.state !== 'ready'}
+                      aria-label={`Тип для ${item.file.name}`}
+                    >
+                      <option value="models">модель</option>
+                      <option value="animations">анимация</option>
+                    </select>
+                  )}
                 </td>
                 <td className="queue-state">
                   {item.state === 'ready' && (

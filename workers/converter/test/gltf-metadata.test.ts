@@ -87,6 +87,33 @@ describe('inspectGlb — a model', () => {
     expect((await severalTopLevel(['ctrl_helper', 'Base'], 1)).rootBone).toBe('Base');
   });
 
+  // A Mixamo character: vertices in centimetres, the 0.01 on the armature.
+  // A skinned mesh is drawn by its joints; its own node transform is ignored.
+  it('measures a skinned character as its joints draw it', async () => {
+    const doc = new Document();
+    const buffer = doc.createBuffer();
+    const armature = doc.createNode('Armature').setScale([0.01, 0.01, 0.01]);
+    const hips = doc.createNode('mixamorig:Hips');
+    armature.addChild(hips);
+    const positions = doc
+      .createAccessor()
+      .setType('VEC3')
+      .setArray(new Float32Array([0, 0, 0, 10, 175, 0, -10, 90, 5]))
+      .setBuffer(buffer);
+    const identity = doc
+      .createAccessor()
+      .setType('MAT4')
+      .setArray(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]))
+      .setBuffer(buffer);
+    const skin = doc.createSkin().addJoint(hips).setInverseBindMatrices(identity);
+    const mesh = doc.createMesh().addPrimitive(doc.createPrimitive().setAttribute('POSITION', positions));
+    // Unscaled mesh node: read naively, the character is 175 m tall.
+    const body = doc.createNode('Body').setMesh(mesh).setSkin(skin);
+    doc.createScene().addChild(armature).addChild(body);
+
+    expect((await inspect(await new NodeIO().writeBinary(doc))).heightM).toBeCloseTo(1.75, 3);
+  });
+
   it('reads a renamed bone as renamed — the mismatch BONES_MISSING exists for', async () => {
     const inspection = await inspect(
       await aValidModelGlb({ bones: ['Hips', 'Spine', 'Chest', 'Neck', 'Cranium'] }),

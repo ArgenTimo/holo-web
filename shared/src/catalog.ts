@@ -70,7 +70,12 @@ export interface CatalogModel {
   id: string;
   kind: ModelKind;
   name: string;
-  rig_id: string;
+  /**
+   * The skeleton this model is on; animations with the same `rig_id` play on
+   * it (05 §5.5 rule 6). `null` for a static model — no skeleton, no
+   * animation (decision 0024).
+   */
+  rig_id: string | null;
   /** Per-entity version; independent of `catalog_version` (05 §5.2). */
   version: number;
   /** Bounding-box height in metres, for placement at real-world scale. */

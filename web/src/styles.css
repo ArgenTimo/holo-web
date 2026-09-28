@@ -795,3 +795,12 @@ table.queue input, table.queue select { width: 100%; }
   display: grid;
   gap: 6px;
 }
+
+/* Assets of an archive holding several, one row each (Upload). */
+.archive-assets {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 6px;
+}

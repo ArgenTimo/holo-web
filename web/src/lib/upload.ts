@@ -19,6 +19,7 @@ import {
   type SourceFormat,
 } from '@holo/shared';
 
+import { shareSource } from './callables';
 import { db, storage } from './firebase';
 import { describeFileProblem, extensionOf } from './upload-checks';
 
@@ -29,6 +30,8 @@ export interface UploadRequest {
   name: string;
   rigId: string | null;
   file: File;
+  /** Which asset of an archive this record is (archive.ts), when it holds several. */
+  archiveEntry?: string | null;
   onProgress?(fraction: number): void;
 }
 
@@ -55,6 +58,7 @@ export async function createDraftAndUpload(request: UploadRequest): Promise<Uplo
   await setDoc(entityRef, {
     ...document,
     currentUploadId: uploadId,
+    archiveEntry: request.archiveEntry ?? null,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -118,4 +122,68 @@ export async function replaceSource(
   });
 
   return uploadId;
+}
+
+export interface ArchiveAssetRequest {
+  kind: EntityKind;
+  name: string;
+  /** Group key (archive.ts). */
+  entry: string;
+}
+
+/**
+ * Several assets of one archive, one record each (archive.ts): the archive is
+ * uploaded once, to the first record, and copied server-side under the
+ * others (`shareSource`) — each copy is an ordinary upload the trigger
+ * converts, with the record's `archiveEntry` saying which asset is its.
+ *
+ * @returns the records created, in the order asked.
+ */
+export async function uploadArchiveAssets(
+  file: File,
+  assets: readonly ArchiveAssetRequest[],
+  rigId: string | null,
+  onProgress?: (fraction: number) => void,
+): Promise<UploadResult[]> {
+  const [first, ...rest] = assets;
+  if (!first) return [];
+
+  // The others' records first, pointing at uploads that are still to come:
+  // the copy lands where the record already expects it (03 §3.4).
+  const others: UploadResult[] = [];
+  for (const asset of rest) {
+    const entityId = newId(asset.kind === 'models' ? 'models' : 'animations');
+    const uploadId = newId('jobs');
+    const now = Timestamp.now();
+    const document =
+      asset.kind === 'models'
+        ? newModelDoc({ name: asset.name, rigId }, now)
+        : newAnimationDoc({ name: asset.name, rigId }, now);
+    await setDoc(doc(db, asset.kind, entityId), {
+      ...document,
+      currentUploadId: uploadId,
+      archiveEntry: asset.entry,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    others.push({ entityId, uploadId });
+  }
+
+  const head = await createDraftAndUpload({
+    kind: first.kind,
+    name: first.name,
+    rigId,
+    file,
+    archiveEntry: first.entry,
+    ...(onProgress ? { onProgress } : {}),
+  });
+
+  if (rest.length > 0) {
+    await shareSource({
+      from: { kind: first.kind, entityId: head.entityId },
+      to: rest.map((asset, index) => ({ kind: asset.kind, entityId: (others[index] as UploadResult).entityId })),
+      extension: extensionOf(file.name),
+    });
+  }
+  return [head, ...others];
 }

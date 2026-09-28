@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { commandsForClips, findRigFor, likelyRootBone, rigFromBones } from '../src/rig-match';
+import { STANDARD_SKELETONS, standardSkeletonFor } from '../src/standard-skeletons';
 import { aRig } from './support/fixtures';
 
 const SAMPLE = aRig({ id: 'rig_sample', boneNames: ['Hips', 'Spine', 'Chest', 'Neck', 'Head'] });
@@ -91,5 +92,31 @@ describe('commandsForClips', () => {
       ['mixamo.com', 'mixamo_com'],
       ['mixamo.com ', 'mixamo_com_2'],
     ]);
+  });
+});
+
+describe('standardSkeletonFor (standard-skeletons.ts)', () => {
+  const mixamo = STANDARD_SKELETONS.find((s) => s.rigId === 'rig_std_mixamo')!;
+  const ue5 = STANDARD_SKELETONS.find((s) => s.rigId === 'rig_std_ue5')!;
+
+  // The Pirate: the 62 Mixamo bones plus a cloak and hair.
+  it('puts a Mixamo character with extra bones on the Mixamo rig', () => {
+    const pirate = [...mixamo.rig.boneNames, 'mixamorig:Cloak1', 'mixamorig:Hair1'];
+    expect(standardSkeletonFor('models', pirate)?.rigId).toBe('rig_std_mixamo');
+  });
+
+  it('does not put a character missing a standard bone on it', () => {
+    expect(standardSkeletonFor('models', mixamo.rig.boneNames.slice(1))).toBeNull();
+  });
+
+  it('puts an animation moving only standard bones on the standard', () => {
+    expect(standardSkeletonFor('animations', ['pelvis', 'spine_01', 'hand_l'])?.rigId).toBe('rig_std_ue5');
+    expect(standardSkeletonFor('animations', ['pelvis', 'tail_01'])).toBeNull();
+  });
+
+  it('recognises the UE5 mannequin the character pack and the animation library share', () => {
+    expect(standardSkeletonFor('models', ue5.rig.boneNames)?.rig.name).toContain('UE5');
+    expect(ue5.rig.boneNames).toHaveLength(65);
+    expect(mixamo.rig.boneNames).toHaveLength(62);
   });
 });

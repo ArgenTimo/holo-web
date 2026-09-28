@@ -112,6 +112,7 @@ export const publish = onCall<PublishRequest>({ timeoutSeconds: 300 }, async (re
     kind,
     files: doc.draftFiles,
     rigId: doc.rigId,
+    fileBones: doc.metadata?.boneNames ?? null,
     validation,
     requiredFormats,
     command: doc.command,

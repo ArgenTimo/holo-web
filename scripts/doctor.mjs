@@ -93,6 +93,9 @@ for (const [bin, args, label, fix] of [
   ['java', ['-version'], 'Java (нужна эмуляторам Firestore и Storage)', 'sudo apt install openjdk-17-jdk-headless'],
   ['firebase', ['--version'], 'Firebase CLI', 'npm i -g firebase-tools'],
   [config?.BLENDER_BIN || 'blender', ['--version'], 'Blender (без него ничего не конвертируется)', 'установите Blender 4.2+ или задайте BLENDER_BIN'],
+  // .rar and .7z packs, and archives inside a .zip (workspace.ts). 7z from
+  // p7zip does not open RAR5; unar does.
+  ['unar', ['-v'], 'unar (распаковка .rar, .7z и архивов внутри архива)', 'sudo apt install unar'],
 ]) {
   try {
     const { stdout, stderr } = await run(bin, args, { timeout: 15000 });

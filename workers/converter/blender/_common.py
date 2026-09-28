@@ -116,15 +116,64 @@ def _find_by_basename(root, basename):
     return sorted(found)
 
 
-def relink_images(search_root):
+_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".tga", ".bmp", ".tif", ".tiff", ".webp")
+
+
+def _image_key(name):
+    """`T_Eye_Normal_png.png`, `T_Eye_Normal.png.001` -> `t_eye_normal`.
+
+    Exporters leave the old extension in the name (`_png`), and Blender adds
+    `.001` to a duplicate — both seen in the Universal Base Characters pack,
+    whose glTF points at `T_Eye_Normal_png.png` beside a `T_Eye_Normal.png`.
+    """
+    stem = name.lower()
+    stem = _re.sub(r"\.\d{3}$", "", stem)
+    for extension in _IMAGE_EXTENSIONS:
+        if stem.endswith(extension):
+            stem = stem[: -len(extension)]
+            break
+    stem = _re.sub(r"[._-](png|jpe?g|tga|bmp|tiff?|webp)$", "", stem)
+    return stem
+
+
+def _closest(candidates, near):
+    """The candidate nearest `near`: the longest shared folder prefix, then the shortest path."""
+    if not near:
+        return candidates[0] if len(candidates) == 1 else None
+    def score(path):
+        common = os.path.commonpath([os.path.dirname(path), near])
+        return (-len(common), len(path), path)
+    return sorted(candidates, key=score)[0]
+
+
+def _find_images(root, name):
+    """Image files under `root` whose name, or key (`_image_key`), matches."""
+    wanted_name = name.lower()
+    wanted_key = _image_key(name)
+    exact, similar = [], []
+    for directory, _dirs, files in os.walk(root):
+        for file in files:
+            lower = file.lower()
+            if not lower.endswith(_IMAGE_EXTENSIONS):
+                continue
+            if lower == wanted_name:
+                exact.append(os.path.join(directory, file))
+            elif _image_key(file) == wanted_key:
+                similar.append(os.path.join(directory, file))
+    return sorted(exact) or sorted(similar)
+
+
+def relink_images(search_root, near=None):
     """Points unresolved images at a file of the same name under `search_root`.
 
     An FBX stores the path the texture had on the artist's machine. Blender's
     importer then looks for it only *below the FBX's own folder*, so a `.zip`
     laid out as `model/hero.fbx` + `textures/skin.png` arrives white although
     the texture was sent (measured, 2026-09-22). Searching the whole unpacked
-    archive by file name finds it. More than one candidate is ambiguous and is
-    left alone — `pack_images` will then name it as missing.
+    archive by file name finds it. A pack that ships a texture in several
+    folders (one per engine) gets the copy nearest `near`, the model's own
+    folder; a name that differs only by a leftover `_png` or `.001` still
+    matches (`_image_key`).
 
     Returns `[{image, path}]` for what was relinked, for the job log.
     """
@@ -140,13 +189,82 @@ def relink_images(search_root):
         basename = bpy.path.basename(image.filepath or image.name)
         if not basename:
             continue
-        candidates = _find_by_basename(search_root, basename)
-        if len(candidates) != 1:
+        candidates = _find_images(search_root, basename) or _find_images(search_root, image.name)
+        chosen = _closest(candidates, near) if candidates else None
+        if not chosen:
             continue
-        image.filepath = candidates[0]
+        image.filepath = chosen
         image.reload()
-        relinked.append({"image": image.name, "path": os.path.relpath(candidates[0], search_root)})
+        relinked.append({"image": image.name, "path": os.path.relpath(chosen, search_root)})
     return relinked
+
+
+_COLOR_WORDS = ("diff", "diffuse", "albedo", "basecolor", "base_color", "color", "col")
+_NORMAL_WORDS = ("norm", "normal", "nrm", "nor")
+
+
+def autolink_textures(search_root, near=None):
+    """Gives a material with no texture the files named after it.
+
+    An OBJ from 3ds Max may ship its textures beside it without one line in
+    the `.mtl` naming them — the sci-fi girl pack: materials `body`, `cloth`,
+    files `body_diff_01.jpg`, `cloth_norm_01.jpg`. A file whose name starts
+    with the material's and says `diff`/`albedo`/`color` becomes its base
+    colour; one that says `norm` its normal map.
+    """
+    linked = []
+    if not search_root or not os.path.isdir(search_root):
+        return linked
+    files = [
+        os.path.join(directory, file)
+        for directory, _dirs, names in os.walk(search_root)
+        for file in names
+        if file.lower().endswith(_IMAGE_EXTENSIONS)
+    ]
+    if not files:
+        return linked
+
+    for material in bpy.data.materials:
+        if not material.use_nodes or material.node_tree is None:
+            continue
+        nodes = material.node_tree.nodes
+        if any(node.type == "TEX_IMAGE" for node in nodes):
+            continue
+        bsdf = next((node for node in nodes if node.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            continue
+        prefix = _re.sub(r"[^a-z0-9]", "", material.name.lower().split(".")[0])
+        if not prefix:
+            continue
+
+        def pick(words):
+            matches = []
+            for path in files:
+                stem = os.path.splitext(os.path.basename(path))[0].lower()
+                if not _re.sub(r"[^a-z0-9]", "", stem).startswith(prefix):
+                    continue
+                tokens = set(_re.split(r"[^a-z]+", stem))
+                if tokens & set(words):
+                    matches.append(path)
+            return _closest(sorted(matches), near) if matches else None
+
+        color = pick(_COLOR_WORDS)
+        if color:
+            node = nodes.new("ShaderNodeTexImage")
+            node.image = bpy.data.images.load(color, check_existing=True)
+            material.node_tree.links.new(bsdf.inputs["Base Color"], node.outputs["Color"])
+            linked.append({"material": material.name, "base_color": os.path.relpath(color, search_root)})
+        normal = pick(_NORMAL_WORDS)
+        if normal:
+            image = bpy.data.images.load(normal, check_existing=True)
+            image.colorspace_settings.name = "Non-Color"
+            node = nodes.new("ShaderNodeTexImage")
+            node.image = image
+            normal_map = nodes.new("ShaderNodeNormalMap")
+            material.node_tree.links.new(normal_map.inputs["Color"], node.outputs["Color"])
+            material.node_tree.links.new(bsdf.inputs["Normal"], normal_map.outputs["Normal"])
+            linked.append({"material": material.name, "normal": os.path.relpath(normal, search_root)})
+    return linked
 
 
 END_BONE_SUFFIXES = ("_end", ".end")
@@ -396,3 +514,218 @@ def import_source(path, extension):
         bpy.ops.wm.usd_import(filepath=path)
     else:
         raise RuntimeError(f"unsupported source extension: {extension}")
+
+
+# --- 2026-09-28: what the owner's asset packs needed ------------------------
+
+import re as _re
+from mathutils import Vector as _Vector
+
+_MIXAMO_NUMBERED = _re.compile(r"^mixamorig\d+:")
+
+
+def normalise_bone_prefixes():
+    """`mixamorig1:Hips` -> `mixamorig:Hips`.
+
+    Mixamo numbers the prefix when a scene held several characters (Ch26 in
+    the owner's pack). The skeleton is the same one; with the number it
+    matches no Mixamo animation (04 §4.6). Renaming a bone renames the vertex
+    groups and the animation channels that use it — Blender does both.
+    """
+    renamed = []
+    for arm in armatures():
+        for bone in arm.data.bones:
+            if _MIXAMO_NUMBERED.match(bone.name):
+                new = _MIXAMO_NUMBERED.sub("mixamorig:", bone.name)
+                renamed.append({"from": bone.name, "to": new})
+                bone.name = new
+    return renamed
+
+
+def drop_trivial_actions(min_seconds=0.1):
+    """Removes clips too short to be motion: Mixamo's one-frame `mixamo.com`.
+
+    A character downloaded from Mixamo carries a single-frame T-pose "clip".
+    Extracted as an animation (11 §11.7) it is an animation that does nothing.
+    Only for models: an animation upload may be a deliberate one-frame pose.
+    """
+    fps = bpy.context.scene.render.fps or 24
+    dropped = []
+    for action in list(bpy.data.actions):
+        start, end = action.frame_range
+        if (end - start) / fps < min_seconds:
+            dropped.append(action.name)
+            for arm in armatures():
+                if arm.animation_data and arm.animation_data.action == action:
+                    arm.animation_data.action = None
+                if arm.animation_data:
+                    for track in list(arm.animation_data.nla_tracks):
+                        if any(strip.action == action for strip in track.strips):
+                            arm.animation_data.nla_tracks.remove(track)
+            bpy.data.actions.remove(action)
+    return dropped
+
+
+def name_generic_actions(display_name):
+    """A clip called only `mixamo.com` takes the record's name.
+
+    Every Mixamo download names its clip `mixamo.com` (CONTENT-GUIDE): in the
+    catalog that is a name that says nothing, and a command that collides.
+    """
+    if not display_name:
+        return []
+    clean = _re.sub(r"[^A-Za-z0-9_.-]+", "_", display_name).strip("_") or "clip"
+    generic = [a for a in bpy.data.actions if _re.match(r"^mixamo\.com", a.name)]
+    renamed = []
+    for index, action in enumerate(generic):
+        new = clean if index == 0 else f"{clean}_{index + 1}"
+        renamed.append({"from": action.name, "to": new})
+        action.name = new
+    return renamed
+
+
+def _bare(name):
+    return name.split(":")[-1].split("|")[-1].lower()
+
+
+def is_humanoid():
+    """A skeleton with a hips or pelvis bone and a head bone."""
+    names = {_bare(b.name) for arm in armatures() for b in arm.data.bones}
+    rigify = any(n.startswith("def-spine") for n in names)
+    return ("hips" in names or "pelvis" in names or rigify) and "head" in names
+
+
+def rest_height():
+    """Height of every mesh in the rest pose, in metres, or `None`."""
+    saved = []
+    for arm in armatures():
+        saved.append((arm, arm.data.pose_position))
+        arm.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    low, high = None, None
+    for obj in meshes():
+        evaluated = obj.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        for vertex in mesh.vertices:
+            z = (obj.matrix_world @ vertex.co).z
+            low = z if low is None or z < low else low
+            high = z if high is None or z > high else high
+        evaluated.to_mesh_clear()
+    for arm, position in saved:
+        arm.data.pose_position = position
+    bpy.context.view_layer.update()
+    return None if low is None else high - low
+
+
+HUMAN_RANGE_M = (1.2, 2.3)
+HUMAN_DEFAULT_M = 1.75
+PLAUSIBLE_RANGE_M = (0.3, 3.0)
+
+
+def scale_factor(height, humanoid, target_height_m, keep_file_scale):
+    """How much to scale the scene, and why (04 §4.4 HEIGHT_IMPLAUSIBLE).
+
+    - an explicit target height wins;
+    - "keep the file's scale" keeps it;
+    - a humanoid outside 1.2–2.3 m is made 1.75 m: Medea arrived 0.165 m tall
+      and the Pirate 0.647 m (the owner's Mixamo downloads);
+    - anything else outside 0.3–3 m is off by a power of ten — centimetres or
+      decimetres read as metres: the sci-fi girl OBJ arrived 19.2 m tall —
+      and is put back in the range, by that power only.
+    """
+    if not height or height <= 0:
+        return 1.0, "нет геометрии"
+    if target_height_m:
+        return target_height_m / height, f"рост задан вручную: {target_height_m:.2f} м"
+    if keep_file_scale:
+        return 1.0, "масштаб файла сохранён по выбору"
+    if humanoid and not (HUMAN_RANGE_M[0] <= height <= HUMAN_RANGE_M[1]):
+        return HUMAN_DEFAULT_M / height, f"персонаж {height:.2f} м приведён к {HUMAN_DEFAULT_M} м"
+    if not humanoid and not (PLAUSIBLE_RANGE_M[0] <= height <= PLAUSIBLE_RANGE_M[1]):
+        best = None
+        for power in range(-4, 5):
+            factor = 10.0 ** power
+            scaled = height * factor
+            if PLAUSIBLE_RANGE_M[0] <= scaled <= PLAUSIBLE_RANGE_M[1]:
+                if best is None or abs(power) < abs(best):
+                    best = power
+        if best is not None and best != 0:
+            return 10.0 ** best, f"{height:.2f} м похоже на ошибку единиц — ×{10.0 ** best:g}"
+    return 1.0, None
+
+
+def scale_scene(factor):
+    """Scales every top-level object about the origin.
+
+    Object scale, not applied transforms: an armature's animation moves its
+    bones in the armature's own space, so a clip made for the unscaled
+    skeleton still fits the scaled one (04 §4.6).
+    """
+    if abs(factor - 1.0) < 1e-6:
+        return
+    for obj in bpy.data.objects:
+        if obj.parent is None:
+            obj.location = obj.location * factor
+            obj.scale = obj.scale * factor
+    bpy.context.view_layer.update()
+
+
+STATIC_TRIANGLE_BUDGET = 150_000
+
+
+def triangle_count():
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    total = 0
+    for obj in meshes():
+        mesh = obj.evaluated_get(depsgraph).to_mesh()
+        mesh.calc_loop_triangles()
+        total += len(mesh.loop_triangles)
+        obj.evaluated_get(depsgraph).to_mesh_clear()
+    return total
+
+
+def decimate_static(budget=STATIC_TRIANGLE_BUDGET):
+    """Reduces unskinned meshes to `budget` triangles in all.
+
+    A scanned or generated model arrives with two million triangles (the
+    "Hi3D" girl) — a phone renders a tenth of that. A skinned character is left
+    alone: collapsing it would tear its weights; TRI_HIGH says so instead.
+    """
+    static = [obj for obj in meshes() if not any(m.type == "ARMATURE" for m in obj.modifiers)]
+    if not static:
+        return None
+    before = triangle_count()
+    if before <= budget:
+        return None
+    ratio = max(0.01, budget / before)
+    for obj in static:
+        modifier = obj.modifiers.new("holo_decimate", "DECIMATE")
+        modifier.decimate_type = "COLLAPSE"
+        modifier.ratio = ratio
+        bpy.context.view_layer.objects.active = obj
+        for other in bpy.context.view_layer.objects:
+            other.select_set(other == obj)
+        bpy.ops.object.modifier_apply(modifier=modifier.name)
+    return {"before": before, "after": triangle_count()}
+
+
+# A phone renders 2K textures; 4K ones made Ch26 (eight of them) a 60 MB GLB.
+TEXTURE_MAX_PX = 2048
+
+
+def downscale_textures(limit=TEXTURE_MAX_PX):
+    """Images above `limit` px on a side are scaled down to fit."""
+    changed = []
+    for image in bpy.data.images:
+        if image.type != "IMAGE":
+            continue
+        width, height = image.size  # reads the header; loads nothing else
+        if width == 0 or height == 0:
+            continue
+        if max(width, height) <= limit:
+            continue
+        factor = limit / max(width, height)
+        image.scale(int(width * factor), int(height * factor))
+        changed.append({"name": image.name, "from": [width, height], "to": list(image.size)})
+    return changed

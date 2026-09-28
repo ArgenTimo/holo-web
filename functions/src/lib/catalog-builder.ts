@@ -253,7 +253,7 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
   // Only rigs that published content actually references (05 §5.1). A rig the
   // operator is still drafting against is not the phone's business.
   const referenced = new Set<string>();
-  for (const model of models) referenced.add(model.rig_id);
+  for (const model of models) if (model.rig_id) referenced.add(model.rig_id);
   for (const animation of animations) referenced.add(animation.rig_id);
 
   const rigs = input.rigs.filter((rig) => referenced.has(rig.id)).map(buildRig);

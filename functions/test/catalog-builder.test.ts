@@ -71,6 +71,23 @@ describe('buildCatalog — what the phone is allowed to see', () => {
   });
 });
 
+describe('buildCatalog — a static model (decision 0024)', () => {
+  it('serves it with rig_id null, and names no rig for it', () => {
+    const { catalog } = build({
+      rigs: [aRig({ id: 'rig_humanoid_f_v1' })],
+      models: [
+        aPublishedModel({
+          publishedSnapshot: { ...aPublishedModel().publishedSnapshot!, rigId: null },
+        }),
+      ],
+      animations: [],
+    });
+
+    expect(catalog.models[0]?.rig_id).toBeNull();
+    expect(catalog.rigs).toEqual([]);
+  });
+});
+
 describe('buildCatalog — the wire shape (05 §5.2)', () => {
   it('maps a model to snake_case with every contract field present', () => {
     const { catalog } = build({ animations: [] });

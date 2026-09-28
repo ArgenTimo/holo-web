@@ -84,6 +84,8 @@ export const saveEntity = httpsCallable<
     command?: string;
     category?: string;
     loop?: boolean;
+    targetHeightM?: number | null;
+    keepFileScale?: boolean;
   },
   { saved: string[] }
 >(functions, 'saveEntity');
@@ -106,3 +108,13 @@ export const adoptRig = httpsCallable<{ kind: EntityKind; entityId: string }, Ad
   functions,
   'adoptRig',
 );
+
+/** One archive, several records: copy the uploaded archive under each (11 §11.2). */
+export const shareSource = httpsCallable<
+  {
+    from: { kind: EntityKind; entityId: string };
+    to: { kind: EntityKind; entityId: string }[];
+    extension: string;
+  },
+  { copied: string[] }
+>(functions, 'shareSource');

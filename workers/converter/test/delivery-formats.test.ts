@@ -83,7 +83,7 @@ async function normalize(file: string, extension: string, mode: 'model' | 'anima
   if (extension === 'zip') {
     const unpackDir = join(dir, `unpack-${mode}-${file.replace(/\W/g, '_')}`);
     await mkdir(unpackDir, { recursive: true });
-    const archive = await extractArchive(new Uint8Array(await readFile(input)), unpackDir);
+    const archive = await extractArchive(input, 'zip', unpackDir);
     input = archive.modelPath;
     inputExtension = archive.modelExtension;
     searchRoot = unpackDir;

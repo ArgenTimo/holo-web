@@ -165,12 +165,79 @@ function collectTextures(doc: Document): {
   return { textureMaxSize, textureCount: textures.length, missingTextures };
 }
 
+type Mat4 = number[];
+
+/** Column-major 4×4 product `a · b`, as glTF stores matrices. */
+function multiply(a: Mat4, b: Mat4): Mat4 {
+  const out = new Array<number>(16).fill(0);
+  for (let col = 0; col < 4; col += 1) {
+    for (let row = 0; row < 4; row += 1) {
+      let sum = 0;
+      for (let k = 0; k < 4; k += 1) sum += (a[k * 4 + row] as number) * (b[col * 4 + k] as number);
+      out[col * 4 + row] = sum;
+    }
+  }
+  return out;
+}
+
+function transformY(m: Mat4, p: number[]): number {
+  return (m[1] as number) * (p[0] as number) + (m[5] as number) * (p[1] as number) + (m[9] as number) * (p[2] as number) + (m[13] as number);
+}
+
+/**
+ * Where a mesh's vertices are drawn, as a matrix.
+ *
+ * A skinned mesh is drawn by its joints, and its own node transform is
+ * ignored (glTF 2.0 §3.7.3.1): at rest, every joint's world matrix times its
+ * inverse bind matrix is the same bind-shape transform, so the first joint's
+ * gives it. A Mixamo character's mesh node carries 0.01 while its joints
+ * carry the rest; reading the node alone made a 1.75 m character 0.013 m tall
+ * (2026-09-28).
+ */
+function drawnAt(node: Node): Mat4 {
+  const skin = node.getSkin();
+  const joint = skin?.listJoints()[0];
+  const inverseBind = skin?.getInverseBindMatrices();
+  if (skin && joint) {
+    const ibm = inverseBind ? (inverseBind.getElement(0, []) as number[]) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    return multiply(joint.getWorldMatrix() as unknown as Mat4, ibm);
+  }
+  return node.getWorldMatrix() as unknown as Mat4;
+}
+
 function sceneHeightM(doc: Document): number {
   const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
   if (!scene) return 0;
 
-  const bounds = getBounds(scene);
-  const height = bounds.max[1] - bounds.min[1];
+  if (doc.getRoot().listSkins().length === 0) {
+    const bounds = getBounds(scene);
+    const height = bounds.max[1] - bounds.min[1];
+    return Number.isFinite(height) ? roundToMillis(height) : 0;
+  }
+
+  let low = Infinity;
+  let high = -Infinity;
+  scene.traverse((node) => {
+    const mesh = node.getMesh();
+    if (!mesh) return;
+    const matrix = drawnAt(node);
+    for (const primitive of mesh.listPrimitives()) {
+      const position = primitive.getAttribute('POSITION');
+      if (!position) continue;
+      const min = position.getMin([]);
+      const max = position.getMax([]);
+      for (const x of [min[0], max[0]]) {
+        for (const y of [min[1], max[1]]) {
+          for (const z of [min[2], max[2]]) {
+            const drawn = transformY(matrix, [x as number, y as number, z as number]);
+            low = Math.min(low, drawn);
+            high = Math.max(high, drawn);
+          }
+        }
+      }
+    }
+  });
+  const height = high - low;
   return Number.isFinite(height) ? roundToMillis(height) : 0;
 }
 

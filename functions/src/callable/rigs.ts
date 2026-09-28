@@ -14,6 +14,7 @@ import {
   newId,
   newRigDoc,
   rigFromBones,
+  standardSkeletonFor,
   parseBoneList,
   recheckBones,
   rigEditImpact,
@@ -174,6 +175,15 @@ export const adoptRig = onCall<AdoptRigRequest>({ timeoutSeconds: 60 }, async (r
   const now = Timestamp.now();
   let rig = findRigFor(kind, bones, rigs);
   let created: Omit<RigDoc, 'id'> | null = null;
+
+  const standard = rig ? null : standardSkeletonFor(kind, bones);
+  if (standard) {
+    rig = rigs.find((candidate) => candidate.id === standard.rigId) ?? null;
+    if (!rig) {
+      created = newRigDoc(standard.rig, now);
+      rig = { ...created, id: standard.rigId };
+    }
+  }
 
   if (!rig) {
     if (kind !== 'models') {

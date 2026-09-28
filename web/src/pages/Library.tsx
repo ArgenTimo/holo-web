@@ -37,6 +37,7 @@ function isReady(kind: EntityKind, entity: Entity): boolean {
       kind,
       files: entity.draftFiles,
       rigId: entity.rigId,
+      fileBones: entity.metadata?.boneNames ?? null,
       validation: entity.validation,
       requiredFormats: OUTPUT_FORMATS as RuntimeFormat[],
       ...(kind === 'animations' ? { command: (entity as AnimationDoc).command } : {}),

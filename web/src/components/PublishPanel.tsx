@@ -56,6 +56,7 @@ export function PublishPanel({
     kind,
     files: entity.draftFiles,
     rigId: entity.rigId,
+    fileBones: entity.metadata?.boneNames ?? null,
     validation: entity.validation,
     requiredFormats: OUTPUT_FORMATS as RuntimeFormat[],
     ...(kind === 'animations' ? { command: (entity as AnimationDoc).command } : {}),
