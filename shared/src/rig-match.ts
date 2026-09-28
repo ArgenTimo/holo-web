@@ -53,12 +53,17 @@ export function findRigFor(
  * it; Mixamo writes `mixamorig:Hips`, so the part after a `:` or `|` counts.
  */
 export function likelyRootBone(bones: readonly string[]): string {
+  return namedRootBone(bones) ?? bones[0] ?? '';
+}
+
+/** The bone named like a root — `root`, `Hips`, `mixamorig:Hips` — or `null`. */
+export function namedRootBone(bones: readonly string[]): string | null {
   const bare = (bone: string) => (bone.split(/[:|]/).pop() ?? bone).toLowerCase();
   for (const name of ['root', 'hips', 'pelvis', 'armature']) {
     const found = bones.find((bone) => bare(bone) === name);
     if (found) return found;
   }
-  return bones[0] ?? '';
+  return null;
 }
 
 /** A rig made from a converted model's own skeleton. */

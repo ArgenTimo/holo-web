@@ -20,6 +20,7 @@ import {
   type Node,
 } from '@gltf-transform/core';
 
+import { namedRootBone } from '@holo/shared';
 import type {
   AnimationMetadata,
   GlbClip,
@@ -70,8 +71,10 @@ function collectBoneNames(doc: Document): {
     }
     // A top-level joint has no joint above it. A Rigify rig has ten: `root`,
     // and the MCH-…parent helpers it leaves unparented on purpose (found on
-    // ARBlonde_rigged, 2026-09-28). The skeleton's root is the one most of
-    // the joints hang from.
+    // ARBlonde_rigged, 2026-09-28) — one of which, MCH-torso.parent, holds
+    // more joints than `root` does. The root is the top-level joint named
+    // like one (the root-motion bone the app means by `root_bone`), else the
+    // one most joints hang from.
     const descendants = (joint: Node): number =>
       joint
         .listChildren()
@@ -84,7 +87,12 @@ function collectBoneNames(doc: Document): {
       })
       .map((joint) => ({ joint, size: descendants(joint) }))
       .sort((a, b) => b.size - a.size);
-    return { boneNames: [...names], hasSkin: true, rootBone: roots[0]?.joint.getName() ?? null };
+    const named = namedRootBone(roots.map((root) => root.joint.getName()));
+    return {
+      boneNames: [...names],
+      hasSkin: true,
+      rootBone: named ?? roots[0]?.joint.getName() ?? null,
+    };
   }
 
   // An animation-only GLB has no skin. Its bones are whatever its tracks move,

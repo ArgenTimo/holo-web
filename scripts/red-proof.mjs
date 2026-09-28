@@ -1162,7 +1162,17 @@ const MUTATIONS = [
     file: 'workers/converter/src/gltf-metadata.ts',
     find: '      .sort((a, b) => b.size - a.size);',
     replace: '      ;',
-    expectFail: ['takes the top-level joint the most joints hang from, of several'],
+    expectFail: ['takes the top-level joint most joints hang from, when none is named like a root'],
+  },
+  {
+    id: 'root-ignores-its-name',
+    filter: 'gltf-metadata',
+    guarantee: 'a top-level joint named like a root is the root, whatever hangs from the others',
+    workspace: '@holo/converter',
+    file: 'workers/converter/src/gltf-metadata.ts',
+    find: '      rootBone: named ?? roots[0]?.joint.getName() ?? null,',
+    replace: '      rootBone: roots[0]?.joint.getName() ?? named ?? null,',
+    expectFail: ['takes the top-level joint named like a root, even when it is not the biggest'],
   },
   {
     id: 'clips-duplicated-per-upload',

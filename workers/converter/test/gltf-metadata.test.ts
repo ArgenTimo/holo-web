@@ -51,24 +51,40 @@ describe('inspectGlb — a model', () => {
     expect(toModelMetadata(inspection).rootBone).toBe('root');
   });
 
-  // Rigify leaves its MCH-…parent helpers unparented: ten top-level joints,
-  // one of which the skeleton hangs from.
-  it('takes the top-level joint the most joints hang from, of several', async () => {
+  /** Top-level joints `names`, the first with a chain of `depth` joints under it. */
+  async function severalTopLevel(names: string[], deepIndex: number): Promise<GlbInspection> {
     const doc = new Document();
     doc.createBuffer();
-    const armature = doc.createNode('ARBlonde_Rig');
-    const helper = doc.createNode('MCH-foot_ik.parent.L');
-    const root = doc.createNode('root');
-    const hips = doc.createNode('hips');
-    const spine = doc.createNode('DEF-spine');
-    armature.addChild(helper).addChild(root);
-    root.addChild(hips);
-    hips.addChild(spine);
-    const skin = doc.createSkin().addJoint(helper).addJoint(root).addJoint(hips).addJoint(spine);
+    const armature = doc.createNode('Rig');
+    const skin = doc.createSkin();
+    names.forEach((name, index) => {
+      const top = doc.createNode(name);
+      armature.addChild(top);
+      skin.addJoint(top);
+      if (index === deepIndex) {
+        let parent = top;
+        for (let i = 0; i < 3; i += 1) {
+          const child = doc.createNode(`${name}_child${i}`);
+          parent.addChild(child);
+          skin.addJoint(child);
+          parent = child;
+        }
+      }
+    });
     doc.createScene().addChild(armature);
     doc.createNode('Body').setMesh(doc.createMesh().addPrimitive(doc.createPrimitive())).setSkin(skin);
+    return inspect(await new NodeIO().writeBinary(doc));
+  }
 
-    expect((await inspect(await new NodeIO().writeBinary(doc))).rootBone).toBe('root');
+  // Rigify leaves its MCH-…parent helpers unparented, and MCH-torso.parent
+  // holds more joints than `root` (ARBlonde_rigged, 2026-09-28). The root the
+  // app means is the one named so.
+  it('takes the top-level joint named like a root, even when it is not the biggest', async () => {
+    expect((await severalTopLevel(['MCH-torso.parent', 'root'], 0)).rootBone).toBe('root');
+  });
+
+  it('takes the top-level joint most joints hang from, when none is named like a root', async () => {
+    expect((await severalTopLevel(['ctrl_helper', 'Base'], 1)).rootBone).toBe('Base');
   });
 
   it('reads a renamed bone as renamed — the mismatch BONES_MISSING exists for', async () => {
