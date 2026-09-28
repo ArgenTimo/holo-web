@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type DragEvent } from 'react';
+import { Fragment, useCallback, useRef, useState, type DragEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { commandFromClipName, groupModelFiles, isNestedArchive, type EntityKind } from '@holo/shared';
@@ -273,7 +273,8 @@ export function Upload() {
           </thead>
           <tbody>
             {items.map((item) => (
-              <tr key={item.id} className={item.state === 'failed' ? 'row-failed' : undefined}>
+              <Fragment key={item.id}>
+              <tr className={item.state === 'failed' ? 'row-failed' : undefined}>
                 <td>
                   <div className="mono small">{item.file.name}</div>
                   <div className="muted small">
@@ -281,40 +282,6 @@ export function Upload() {
                   </div>
                   {item.problem && <div className="error small">{item.problem}</div>}
                   {item.note && !item.problem && <div className="muted small">{item.note}</div>}
-                  {item.assets && (
-                    <ul className="archive-assets">
-                      {item.assets.map((asset) => (
-                        <li key={asset.key} className="row wrap">
-                          <label className="choice">
-                            <input
-                              type="checkbox"
-                              checked={asset.include}
-                              disabled={item.state !== 'ready'}
-                              onChange={(e) => patchAsset(item.id, asset.key, { include: e.target.checked })}
-                            />
-                          </label>
-                          <input
-                            value={asset.name}
-                            disabled={item.state !== 'ready' || !asset.include}
-                            onChange={(e) => patchAsset(item.id, asset.key, { name: e.target.value })}
-                            aria-label={`Название для ${asset.key}`}
-                          />
-                          <select
-                            value={asset.kind}
-                            disabled={item.state !== 'ready' || !asset.include}
-                            onChange={(e) => patchAsset(item.id, asset.key, { kind: e.target.value as EntityKind })}
-                            aria-label={`Тип для ${asset.key}`}
-                          >
-                            <option value="models">модель</option>
-                            <option value="animations">анимация</option>
-                          </select>
-                          <span className="muted small" title={asset.folder}>
-                            {asset.formats} · {asset.folder || 'корень архива'}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
                   {item.entityIds && (
                     <div className="small">
                       {item.entityIds.map((created) => (
@@ -383,6 +350,45 @@ export function Upload() {
                   {item.state === 'failed' && <span className="danger small">не принят</span>}
                 </td>
               </tr>
+              {item.assets && (
+                <tr className="archive-assets-row">
+                  <td colSpan={4}>
+                    <ul className="archive-assets">
+                      {item.assets.map((asset) => (
+                        <li key={asset.key}>
+                          <label className="choice">
+                            <input
+                              type="checkbox"
+                              checked={asset.include}
+                              disabled={item.state !== 'ready'}
+                              onChange={(e) => patchAsset(item.id, asset.key, { include: e.target.checked })}
+                            />
+                          </label>
+                          <input
+                            value={asset.name}
+                            disabled={item.state !== 'ready' || !asset.include}
+                            onChange={(e) => patchAsset(item.id, asset.key, { name: e.target.value })}
+                            aria-label={`Название для ${asset.key}`}
+                          />
+                          <select
+                            value={asset.kind}
+                            disabled={item.state !== 'ready' || !asset.include}
+                            onChange={(e) => patchAsset(item.id, asset.key, { kind: e.target.value as EntityKind })}
+                            aria-label={`Тип для ${asset.key}`}
+                          >
+                            <option value="models">модель</option>
+                            <option value="animations">анимация</option>
+                          </select>
+                          <span className="muted small" title={asset.folder}>
+                            {asset.formats} · {asset.folder || 'корень архива'}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>

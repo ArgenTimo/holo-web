@@ -804,3 +804,9 @@ table.queue input, table.queue select { width: 100%; }
   display: grid;
   gap: 6px;
 }
+
+.archive-assets-row td { padding-top: 0; }
+.archive-assets li { display: grid; grid-template-columns: auto minmax(12rem, 1fr) auto minmax(0, 1.2fr); gap: 8px; align-items: center; }
+@media (max-width: 640px) {
+  .archive-assets li { grid-template-columns: auto 1fr; }
+}
