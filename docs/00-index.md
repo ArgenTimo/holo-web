@@ -31,6 +31,7 @@ users other than the operator.
 | `11-conversion.md` | Upload formats, the converter worker, output formats | 02, 03, 04 |
 | `12-remote-access.md` | Reaching the service from outside this laptop | 02, 07, 08 |
 | `SHARING.md` | `npm run share`: the link, and what to send with it | 05, 12 |
+| `CONTENT-GUIDE.md` | Which models and animations fit the service — for finding or commissioning them | 04, 11 |
 
 ## Terms
 
