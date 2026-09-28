@@ -232,10 +232,28 @@ export const deleteEntity = onCall<DeleteEntityRequest>(
       }
     }
 
+    // A model takes the animations extracted from its clips (11 §11.7) with
+    // it — drafts only; one ever published stays, unlinked.
+    const batch = db.batch();
+    let linkedAnimations = 0;
+    if (kind === 'models') {
+      const linked = await db.collection('animations').where('sourceModelId', '==', entityId).get();
+      for (const animation of linked.docs) {
+        const data = animation.data() as AnimationDoc;
+        if (data.version === 0 && data.status === 'draft' && !data.publishedFiles) {
+          batch.delete(animation.ref);
+          linkedAnimations += 1;
+        } else {
+          batch.update(animation.ref, { sourceModelId: null });
+        }
+      }
+    }
+
     // Draft files in Storage are left alone: they cost nothing locally, and
     // deleting them is the kind of thing that turns a misclick into a loss.
-    await ref.delete();
+    batch.delete(ref);
+    await batch.commit();
 
-    return { deleted: entityId };
+    return { deleted: entityId, linkedAnimations };
   },
 );

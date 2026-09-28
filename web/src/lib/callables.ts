@@ -92,7 +92,7 @@ export const saveEntity = httpsCallable<
 
 export const deleteEntity = httpsCallable<
   { kind: EntityKind; entityId: string },
-  { deleted: string }
+  { deleted: string; linkedAnimations?: number }
 >(functions, 'deleteEntity');
 
 export interface AdoptRigResult {

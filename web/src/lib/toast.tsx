@@ -18,16 +18,22 @@ import {
 
 export type ToastTone = 'info' | 'success' | 'error';
 
+interface ToastAction {
+  label: string;
+  run(): void;
+}
+
 interface Toast {
   id: number;
   tone: ToastTone;
   text: string;
   /** Kept on screen until dismissed. Errors, mostly. */
   sticky: boolean;
+  action?: ToastAction;
 }
 
 interface ToastApi {
-  show(text: string, tone?: ToastTone): void;
+  show(text: string, tone?: ToastTone, options?: { action?: ToastAction; durationMs?: number }): void;
   success(text: string): void;
   error(text: string): void;
 }
@@ -44,13 +50,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<ToastApi>(() => {
-    const show = (text: string, tone: ToastTone = 'info') => {
+    const show: ToastApi['show'] = (text, tone = 'info', options = {}) => {
       const id = nextId++;
       // An error stays: it is the one the operator has to act on, and it is
       // the one most likely to arrive while they are looking elsewhere.
       const sticky = tone === 'error';
-      setToasts((current) => [...current, { id, tone, text, sticky }]);
-      if (!sticky) setTimeout(() => dismiss(id), 4000);
+      setToasts((current) => [
+        ...current,
+        { id, tone, text, sticky, ...(options.action ? { action: options.action } : {}) },
+      ]);
+      if (!sticky) setTimeout(() => dismiss(id), options.durationMs ?? 4000);
     };
     return {
       show,
@@ -66,6 +75,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((toast) => (
           <div key={toast.id} className={`toast toast-${toast.tone}`}>
             <span>{toast.text}</span>
+            {toast.action && (
+              <button
+                type="button"
+                className="link toast-action"
+                onClick={() => {
+                  toast.action?.run();
+                  dismiss(toast.id);
+                }}
+              >
+                {toast.action.label}
+              </button>
+            )}
             <button
               type="button"
               className="toast-close"

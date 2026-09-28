@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import {
@@ -13,7 +13,8 @@ import {
 
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Thumbnail } from '../components/Thumbnail';
-import { publish, regenerateOutputs } from '../lib/callables';
+import { deleteEntity, publish, regenerateOutputs } from '../lib/callables';
+import { describeCallableError } from '../lib/errors';
 import { OUTPUT_FORMATS } from '../lib/config';
 import { useAnimations, useModels, useRigs } from '../lib/entities';
 import { humanStatus } from '../lib/human-status';
@@ -54,6 +55,7 @@ function Card({
   selected,
   selecting,
   onToggle,
+  onDelete,
 }: {
   kind: EntityKind;
   entity: Entity;
@@ -62,6 +64,8 @@ function Card({
   selected: boolean;
   selecting: boolean;
   onToggle(): void;
+  /** Only for what can be deleted: never published (`deleteEntity`). */
+  onDelete?(): void;
 }) {
   const status = humanStatus(kind, entity, job, OUTPUT_FORMATS as RuntimeFormat[]);
   const rig = rigs.find((r) => r.id === entity.rigId);
@@ -72,6 +76,22 @@ function Card({
         <label className="card-select" onClick={(e) => e.stopPropagation()}>
           <input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Выбрать ${entity.name}`} />
         </label>
+      )}
+
+      {onDelete && !selecting && (
+        <button
+          type="button"
+          className="card-delete"
+          title="Удалить черновик"
+          aria-label={`Удалить ${entity.name}`}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onDelete();
+          }}
+        >
+          ✕
+        </button>
       )}
 
       <Link to={`/${kind}/${entity.id}`} className="card-link">
@@ -118,6 +138,64 @@ export function Library() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<'publish' | 'regenerate' | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Deleted cards vanish at once and are deleted for real only after the
+  // undo window: «Отменить» just keeps them. Leaving the page does them now.
+  const UNDO_MS = 6000;
+  const pending = useRef(new Map<string, { run(): void; timer: ReturnType<typeof setTimeout> }>());
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+
+  function deleteLater(kind: EntityKind, entity: Entity) {
+    setHidden((current) => new Set(current).add(entity.id));
+    const run = () => {
+      pending.current.delete(entity.id);
+      void deleteEntity({ kind, entityId: entity.id })
+        .then((result) => {
+          const extra = result.data.linkedAnimations ?? 0;
+          if (extra > 0) toast.show(`Вместе с «${entity.name}» удалено её анимаций: ${extra}.`);
+        })
+        .catch((caught) => {
+          setHidden((current) => {
+            const next = new Set(current);
+            next.delete(entity.id);
+            return next;
+          });
+          toast.error(`«${entity.name}» не удалена: ${describeCallableError(caught)}`);
+        });
+    };
+    pending.current.set(entity.id, { run, timer: setTimeout(run, UNDO_MS) });
+    toast.show(`«${entity.name}» удалена.`, 'info', {
+      durationMs: UNDO_MS,
+      action: {
+        label: 'Отменить',
+        run: () => {
+          const entry = pending.current.get(entity.id);
+          if (entry) clearTimeout(entry.timer);
+          pending.current.delete(entity.id);
+          setHidden((current) => {
+            const next = new Set(current);
+            next.delete(entity.id);
+            return next;
+          });
+        },
+      },
+    });
+  }
+
+  useEffect(() => {
+    const pendingNow = pending.current;
+    const flush = () => {
+      for (const entry of [...pendingNow.values()]) {
+        clearTimeout(entry.timer);
+        entry.run();
+      }
+    };
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      flush();
+    };
+  }, []);
   const [selecting, setSelecting] = useState(false);
 
   const rigs = useRigs() ?? [];
@@ -346,7 +424,7 @@ export function Library() {
       )}
 
       <div className="grid">
-        {filtered.map((entity) => (
+        {filtered.filter((entity) => !hidden.has(entity.id)).map((entity) => (
           <Card
             key={entity.id}
             kind={tab}
@@ -356,6 +434,9 @@ export function Library() {
             selected={selected.has(entity.id)}
             selecting={selecting}
             onToggle={() => toggle(entity.id)}
+            {...(entity.status === 'draft' && entity.version === 0
+              ? { onDelete: () => deleteLater(tab, entity) }
+              : {})}
           />
         ))}
       </div>
