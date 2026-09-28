@@ -103,6 +103,8 @@ from.
 - **`min_app_version`** above your version means **hide the entry**, not crash.
 - **`version`** is per entity. **`catalog_version`** is global and is what §3
   uses.
+- **`rig_id` may be `null`**: a static model — a statue, a scan — with no
+  skeleton. Show it; play no animation on it (decision 0024).
 - **`command`** is the stable key. `name` is for display and *will* change.
 - No source file ever appears in `files` — no `.blend`, no `.fbx`. Only runtime
   formats.

@@ -13,6 +13,7 @@ depends_on: [architecture]
 | Firebase CLI | current | `npm i -g firebase-tools` |
 | **Java JDK** | **17+** | **Required by the Firestore and Storage emulators.** Most common reason emulators fail to start |
 | **Blender** | **4.2+** | **Required.** The converter normalises every upload through it (`11`). Nothing can be uploaded without it. Verified here against 5.2.2 LTS |
+| **unar** | any | Unpacks `.rar`, `.7z` and archives inside an archive (`sudo apt install unar`). `7z` from p7zip is a fallback that cannot open RAR5 |
 
 ## 8.2 Configuration
 

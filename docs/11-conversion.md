@@ -52,23 +52,33 @@ Operator ── web UI ── upload ──► Storage drafts/{kind}/{id}/{uploa
 | `.glb` | `import_scene.gltf` | Still normalised; no special case |
 | `.gltf` | `import_scene.gltf` | **Inside a `.zip` only.** On its own it is refused: its `.bin` and textures were never sent |
 | `.usdz` | `wm.usd_import` | Round-trips through the canonical GLB like everything else |
-| `.zip` | — | Unpacked to a temp directory; the model inside is opened from there |
+| `.obj` | `wm.obj_import` | A **static model** (decision 0024): no skeleton, no animation. Its `.mtl` and textures travel only in an archive |
+| `.zip` | fflate | Unpacked to a temp directory; the model inside is opened from there |
+| `.rar`, `.7z` | `unar` (fallback `7z`) | The same. p7zip's `7z` cannot open RAR5 |
 
-**Refused, with a reason, before any record exists:**
+**Refused, with a reason, before any record exists:** a `.gltf` on its own —
+«загрузите `.zip` вместе с `.bin` и текстурами». Measured: a bare `.gltf`
+always failed with `Missing resource`. The browser refuses it before it writes
+the draft record; the storage trigger refuses it again as a backstop.
 
-| Upload | Message |
-|---|---|
-| `.obj` — alone or inside a `.zip` | «нужна модель со скелетом». An `.obj` has no skeleton, and `04` §4.4 makes `NO_SKIN` an error for every model, so it could never be published. Static props are *future* work: they need a `kind` without the skin requirement first |
-| `.gltf` on its own | «загрузите `.zip` вместе с `.bin` и текстурами». Measured: a bare `.gltf` always failed with `Missing resource` |
+### Archives: packs of assets (decision 0024)
 
-The browser refuses these before it writes the draft record, so a refused file
-leaves nothing behind. The storage trigger refuses them again as a backstop for
-a client that did not ask — `storage.rules` deliberately does not, because the
-record is written before the bytes and a refusal there would strand it.
+An archive may hold several assets and archives inside it
+(`workers/converter/src/workspace.ts`, `shared/src/archive.ts`):
 
-A `.zip` must contain exactly one file with a model extension from the list
-above. Zero or more than one is `ZIP_NO_MODEL`. Its purpose is to carry a model
-together with the textures it refers to by relative path.
+1. Everything is unpacked, and every archive inside — `.zip`, `.rar`, `.7z`,
+   three levels deep — beside itself in `<name>.unpacked/`.
+2. Model files are grouped by file name without extension: one character
+   exported for Unity (`.fbx`) and Godot (`.gltf`) is one asset. Of a group,
+   `.glb` > `.gltf` > `.fbx` > `.blend` > `.usdz` > `.obj` is converted.
+3. The record's `archiveEntry` — a group key the upload page set — picks the
+   asset. With none, an archive of one asset converts it; of several, the job
+   fails naming them and pointing at the upload page.
+
+The upload page reads a `.zip`'s central directory (only the end of the file)
+and lists the groups, hair, brows and props unticked; it uploads the pack once
+and `shareSource` copies it under each other chosen record, where the trigger
+treats it as an ordinary upload.
 
 Anything else is rejected at upload with `SOURCE_FORMAT_UNSUPPORTED`, before a
 job is queued.
@@ -115,6 +125,27 @@ The canonical GLB is written to `…/model.glb` (models) or `…/animation.glb`
 **The source is never copied to `published/` and never served through the API.**
 `00` rule 1 said this about `.blend`; with arbitrary inputs the rule generalises
 to every source, which is both simpler and strictly safer.
+
+### What normalisation also fixes (decision 0024)
+
+After import and the clean-up above, `normalize.py`:
+
+- renames `mixamorig1:` bones to `mixamorig:` — the same skeleton;
+- drops clips shorter than 0.1 s from a model (Mixamo's one-frame
+  `mixamo.com`), and names an animation upload's `mixamo.com` after the record;
+- scales the scene (object scale, not applied transforms): an explicit
+  `targetHeightM`; `keepFileScale`; else a humanoid outside 1.2–2.3 m to
+  1.75 m, anything else outside 0.3–3 m by a power of ten. Recorded in
+  `metadata.scale` and shown on the model page;
+- decimates unskinned meshes above 150k triangles in all, and scales textures
+  above 2048 px down;
+- finds unresolved textures under the whole unpacked archive — the copy
+  nearest the model, `X_png.png` as `X.png` — and gives a material with no
+  texture the files named after it (`body` ← `body_diff_01.jpg`,
+  `body_norm_01.jpg`).
+
+The GLB inspector measures a skinned mesh as its joints draw it (glTF §3.7.3.1);
+reading the mesh node alone made a 1.75 m Mixamo character 0.013 m.
 
 ## 11.4 Output formats
 

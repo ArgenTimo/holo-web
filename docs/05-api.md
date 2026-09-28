@@ -104,6 +104,9 @@ cannot use.
 
 ### Field rules
 
+- `rig_id` is `null` for a **static model** — no skeleton, no animation plays
+  on it (decision 0024). Otherwise play an animation on a model only when
+  their `rig_id` match.
 - `unlocked_by: []` means free. In pre-MVP it is always empty. **Do not omit it.**
 - `capabilities` lists what the entry supports. The app queries membership and
   **must ignore unknown values** — never switch exhaustively over the list.
