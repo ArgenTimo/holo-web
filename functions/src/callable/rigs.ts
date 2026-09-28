@@ -10,12 +10,15 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { Timestamp, getFirestore } from 'firebase-admin/firestore';
 
 import {
+  findRigFor,
   newId,
   newRigDoc,
+  rigFromBones,
   parseBoneList,
   recheckBones,
   rigEditImpact,
   type AnimationDoc,
+  type EntityKind,
   type ModelDoc,
   type RigDoc,
 } from '@holo/shared';
@@ -133,5 +136,87 @@ export const saveRig = onCall<SaveRigRequest>({ timeoutSeconds: 60 }, async (req
     // Drafts that would start failing: the operator's problem to fix, not a
     // reason to refuse the edit — nothing on a phone depends on a draft.
     warns: impact.warns,
+  };
+});
+
+interface AdoptRigRequest {
+  kind: EntityKind;
+  entityId: string;
+}
+
+/**
+ * «Определить риг по скелету» (04 §4.6).
+ *
+ * The rig a converted record's own bones make: the existing one they match
+ * (`findRigFor`), or, for a model, a new one made from its skeleton. Replaces
+ * whatever rig the record had — this is the button for a record given the
+ * wrong one. A model's extracted clips move with it (11 §11.7).
+ */
+export const adoptRig = onCall<AdoptRigRequest>({ timeoutSeconds: 60 }, async (request) => {
+  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Требуется вход оператора.');
+  const { kind, entityId } = request.data ?? ({} as AdoptRigRequest);
+  if (!kind || !entityId) throw new HttpsError('invalid-argument', 'Нужны kind и entityId.');
+
+  const db = getFirestore();
+  const ref = db.collection(kind === 'models' ? COLLECTIONS.models : COLLECTIONS.animations).doc(entityId);
+  const snapshot = await ref.get();
+  if (!snapshot.exists) throw new HttpsError('not-found', `Нет такой записи: ${entityId}`);
+
+  const entity = snapshot.data() as ModelDoc | AnimationDoc;
+  const bones = entity.metadata?.boneNames ?? [];
+  if (bones.length === 0) {
+    throw new HttpsError('failed-precondition', 'Скелет ещё не известен — дождитесь конвертации.');
+  }
+
+  const rigs = (await db.collection(COLLECTIONS.rigs).get()).docs.map(
+    (doc) => ({ ...(doc.data() as RigDoc), id: doc.id }),
+  );
+  const now = Timestamp.now();
+  let rig = findRigFor(kind, bones, rigs);
+  let created: Omit<RigDoc, 'id'> | null = null;
+
+  if (!rig) {
+    if (kind !== 'models') {
+      throw new HttpsError(
+        'failed-precondition',
+        'Ни один риг не содержит всех костей этой анимации. Загрузите модель с этим скелетом — ' +
+          'риг создастся из неё.',
+      );
+    }
+    const id = newId('rigs');
+    const rootBone = (entity as ModelDoc).metadata?.rootBone ?? null;
+    created = newRigDoc(rigFromBones(entity.name, bones, rootBone), now);
+    rig = { ...created, id };
+  }
+
+  const batch = db.batch();
+  if (created) batch.set(db.collection(COLLECTIONS.rigs).doc(rig.id), created);
+  batch.update(ref, {
+    rigId: rig.id,
+    validation: recheckBones(entity.validation, kind, rig, bones, now),
+    updatedAt: now,
+  });
+
+  let moved = 0;
+  if (kind === 'models') {
+    const linked = await db.collection(COLLECTIONS.animations).where('sourceModelId', '==', entityId).get();
+    for (const doc of linked.docs) {
+      const animation = doc.data() as AnimationDoc;
+      batch.update(doc.ref, {
+        rigId: rig.id,
+        validation: recheckBones(animation.validation, 'animations', rig, animation.metadata?.boneNames ?? null, now),
+        updatedAt: now,
+      });
+      moved += 1;
+    }
+  }
+
+  await batch.commit();
+  return {
+    rigId: rig.id,
+    rigName: rig.name,
+    created: created !== null,
+    boneCount: bones.length,
+    movedAnimations: moved,
   };
 });

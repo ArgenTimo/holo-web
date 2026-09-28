@@ -17,6 +17,7 @@ import {
   Primitive,
   getBounds,
   type Document,
+  type Node,
 } from '@gltf-transform/core';
 
 import type {
@@ -49,17 +50,31 @@ function countTriangles(doc: Document): number {
   return triangles;
 }
 
-function collectBoneNames(doc: Document): { boneNames: string[]; hasSkin: boolean } {
+function collectBoneNames(doc: Document): {
+  boneNames: string[];
+  hasSkin: boolean;
+  rootBone: string | null;
+} {
   const skins = doc.getRoot().listSkins();
 
   if (skins.length > 0) {
     // Order matters as little here as it does in the rig, but duplicates would
     // make BONES_MISSING report the same bone twice.
     const names = new Set<string>();
+    const joints = new Set<Node>();
     for (const skin of skins) {
-      for (const joint of skin.listJoints()) names.add(joint.getName());
+      for (const joint of skin.listJoints()) {
+        names.add(joint.getName());
+        joints.add(joint);
+      }
     }
-    return { boneNames: [...names], hasSkin: true };
+    // The root is the joint whose parent is not a joint: the armature object
+    // above it, or nothing. A rig made from this file is rooted there.
+    const roots = [...joints].filter((joint) => {
+      const parent = joint.getParentNode();
+      return parent === null || !joints.has(parent);
+    });
+    return { boneNames: [...names], hasSkin: true, rootBone: roots[0]?.getName() ?? null };
   }
 
   // An animation-only GLB has no skin. Its bones are whatever its tracks move,
@@ -71,7 +86,7 @@ function collectBoneNames(doc: Document): { boneNames: string[]; hasSkin: boolea
       if (target) names.add(target.getName());
     }
   }
-  return { boneNames: [...names], hasSkin: false };
+  return { boneNames: [...names], hasSkin: false, rootBone: null };
 }
 
 /**
@@ -249,7 +264,7 @@ export async function inspectGlb(bytes: Uint8Array): Promise<GlbInspectionResult
     };
   }
 
-  const { boneNames, hasSkin } = collectBoneNames(doc);
+  const { boneNames, hasSkin, rootBone } = collectBoneNames(doc);
   const { textureMaxSize, textureCount, missingTextures } = collectTextures(doc);
 
   return {
@@ -263,6 +278,7 @@ export async function inspectGlb(bytes: Uint8Array): Promise<GlbInspectionResult
       hasSkin,
       textureCount,
       missingTextures,
+      rootBone,
     },
   };
 }
@@ -274,6 +290,7 @@ export function toModelMetadata(inspection: GlbInspection): ModelMetadata {
     clipNames: inspection.clips.map((clip) => clip.name),
     heightM: inspection.heightM,
     textureMaxSize: inspection.textureMaxSize,
+    rootBone: inspection.rootBone ?? null,
   };
 }
 

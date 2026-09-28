@@ -1,6 +1,7 @@
 /**
  * 09 §9.2 — metadata extraction on in-code fixtures.
  */
+import { Document, NodeIO } from '@gltf-transform/core';
 import { describe, expect, it } from 'vitest';
 
 import type { GlbInspection } from '@holo/shared';
@@ -26,6 +27,28 @@ describe('inspectGlb — a model', () => {
 
     expect(inspection.hasSkin).toBe(true);
     expect(inspection.boneNames).toEqual(DEFAULT_BONES);
+  });
+
+  // A rig made from the file is rooted where the file's skeleton is (04 §4.6).
+  it('finds the root joint by the hierarchy, not by the order the skin lists them', async () => {
+    const doc = new Document();
+    doc.createBuffer();
+    const armature = doc.createNode('Armature');
+    const root = doc.createNode('root');
+    const spine = doc.createNode('DEF-spine');
+    const head = doc.createNode('head');
+    armature.addChild(root);
+    root.addChild(spine);
+    spine.addChild(head);
+    const skin = doc.createSkin().addJoint(head).addJoint(spine).addJoint(root);
+    doc.createScene().addChild(armature);
+    const mesh = doc.createMesh().addPrimitive(doc.createPrimitive());
+    doc.createNode('Body').setMesh(mesh).setSkin(skin);
+
+    const inspection = await inspect(await new NodeIO().writeBinary(doc));
+
+    expect(inspection.rootBone).toBe('root');
+    expect(toModelMetadata(inspection).rootBone).toBe('root');
   });
 
   it('reads a renamed bone as renamed — the mismatch BONES_MISSING exists for', async () => {
@@ -219,6 +242,7 @@ describe('metadata mapping', () => {
       clipNames: ['idle'],
       heightM: expect.closeTo(1.7, 3),
       textureMaxSize: 1024,
+      rootBone: DEFAULT_BONES[0],
     });
   });
 

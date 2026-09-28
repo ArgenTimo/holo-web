@@ -80,6 +80,8 @@ export interface NewAnimationInput {
   rigId?: string | null;
   category?: AnimationCategory;
   loop?: boolean;
+  /** Set when extracted from a model's embedded clip (11 §11.7). */
+  source?: { modelId: string; clipName: string };
 }
 
 export function newAnimationDoc(
@@ -102,6 +104,8 @@ export function newAnimationDoc(
     publishedVersions: {},
     metadata: null,
     validation: { status: 'pending', issues: [], checkedAt: now },
+    sourceModelId: input.source?.modelId ?? null,
+    sourceClipName: input.source?.clipName ?? null,
     minAppVersion: DEFAULT_MIN_APP_VERSION,
     createdAt: now,
     updatedAt: now,

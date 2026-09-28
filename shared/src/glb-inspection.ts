@@ -31,6 +31,11 @@ export interface GlbInspection {
    * reason a model arrives white.
    */
   missingTextures: string[];
+  /**
+   * The skin's root joint — the one whose parent is not a joint — or `null`
+   * for a file with no skin. What a rig made from this file is rooted at.
+   */
+  rootBone?: string | null;
 }
 
 export type GlbInspectionResult =

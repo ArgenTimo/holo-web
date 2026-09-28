@@ -207,6 +207,11 @@ export const extractClips = onCall<ExtractClipsRequest>(
     const now = Timestamp.now();
     const formats = outputFormatsFromEnv();
     const batch = db.batch();
+    // One record per model and clip (11 §11.7): the converter extracts every
+    // embedded clip on its own, and a clip already extracted is re-extracted
+    // into its record rather than given a second one.
+    const linked = await db.collection('animations').where('sourceModelId', '==', modelId).get();
+    const byClip = new Map(linked.docs.map((doc) => [doc.get('sourceClipName') as string, doc]));
     const created: { animationId: string; clipName: string; command: string }[] = [];
 
     for (const clip of clips) {
@@ -227,20 +232,33 @@ export const extractClips = onCall<ExtractClipsRequest>(
         );
       }
 
-      const animationId = newId('animations');
+      const existing = byClip.get(clip.clipName);
+      const animationId = existing?.id ?? newId('animations');
       const uploadId = newId('jobs');
 
-      batch.set(db.collection('animations').doc(animationId), {
-        ...newAnimationDoc(
-          {
-            name: clip.name || clip.clipName,
-            command,
-            rigId: model.rigId,
-          },
-          now,
-        ),
-        currentUploadId: uploadId,
-      });
+      if (existing) {
+        batch.update(existing.ref, {
+          name: clip.name || existing.get('name'),
+          command,
+          rigId: model.rigId,
+          currentUploadId: uploadId,
+          validation: { status: 'pending', issues: [], checkedAt: now },
+          updatedAt: now,
+        });
+      } else {
+        batch.set(db.collection('animations').doc(animationId), {
+          ...newAnimationDoc(
+            {
+              name: clip.name || clip.clipName,
+              command,
+              rigId: model.rigId,
+              source: { modelId, clipName: clip.clipName },
+            },
+            now,
+          ),
+          currentUploadId: uploadId,
+        });
+      }
 
       batch.set(
         db.collection(CONVERSION_JOBS).doc(newId('jobs')),

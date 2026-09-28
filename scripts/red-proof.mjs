@@ -1143,6 +1143,28 @@ const MUTATIONS = [
     replace: "      '/rigs-and-more',",
     expectFail: ['describes exactly the routes that are served'],
   },
+  // --- 2026-09-28: a rigged file's skeleton and clips are used, not re-entered.
+  {
+    id: 'rig-matched-by-subset',
+    filter: 'rig-match',
+    guarantee: 'a model gets the rig that is its skeleton, not one that is part of it',
+    workspace: '@holo/shared',
+    file: 'shared/src/rig-match.ts',
+    find: '        (rig) => rig.boneNames.length === file.size && rig.boneNames.every((bone) => file.has(bone)),',
+    replace: '        (rig) => rig.boneNames.every((bone) => file.has(bone)),',
+    expectFail: ['does not settle for a rig that is only part of its skeleton'],
+  },
+  {
+    id: 'clips-duplicated-per-upload',
+    filter: 'adopt',
+    guarantee: 'a new upload of a model re-extracts its clips into the same animations',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: 'workers/converter/src/adopt.ts',
+    find: '    const existing = byClip.get(clip);',
+    replace: '    const existing = undefined as ReturnType<typeof byClip.get>;',
+    expectFail: ["re-extracts into the same records on the next upload, keeping the operator's edits"],
+  },
   // --- 2026-09-28: a worker rebuilt under itself stops taking jobs.
   {
     id: 'stale-code-unnoticed',

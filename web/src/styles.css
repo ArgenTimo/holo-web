@@ -778,3 +778,20 @@ table.queue input, table.queue select { width: 100%; }
   .viewer-canvas { height: 300px; }
   .header { gap: 8px; }
 }
+
+/* The clips a file carries, one button each (Viewer). */
+.clip-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.embedded-animations {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 12px;
+  display: grid;
+  gap: 6px;
+}

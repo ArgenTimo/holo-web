@@ -16,11 +16,12 @@ import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Bad
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { EntityProperties } from '../components/EntityProperties';
+import { EmbeddedAnimations } from '../components/EmbeddedAnimations';
 import { ExtractClips } from '../components/ExtractClips';
 import { StatusCard } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
 import { OUTPUT_FORMATS } from '../lib/config';
-import { deleteEntity, regenerateOutputs,  } from '../lib/callables';
+import { adoptRig, deleteEntity, regenerateOutputs } from '../lib/callables';
 import { describeCallableError } from '../lib/errors';
 import { useAnimations, useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
 import { humanStatus, type FixTarget } from '../lib/human-status';
@@ -234,6 +235,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
     kind === 'models' && entity?.rigId
       ? allAnimations.filter((animation) => animation.rigId === entity.rigId && animation.draftFiles.canonical)
       : [];
+  const embeddedAnimations =
+    kind === 'models' && id ? allAnimations.filter((animation) => animation.sourceModelId === id) : [];
   const [guestAnimationId, setGuestAnimationId] = useState<string>('');
   const guestAnimation = compatibleAnimations.find((animation) => animation.id === guestAnimationId);
   const guestUrl = useStorageUrl(guestAnimation?.draftFiles.canonical?.path);
@@ -250,6 +253,26 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
 
   const latestJob = jobs[0];
   const isModel = kind === 'models';
+  const rig = rigs.find((candidate) => candidate.id === entity.rigId);
+  // 04 §4.6: the file already names its bones. Offered when there is no rig,
+  // or the one there does not fit — the case that used to end in a hand-typed
+  // bone list or BONES_MISSING.
+  const rigNeedsFixing =
+    (entity.metadata?.boneNames.length ?? 0) > 0 &&
+    (!entity.rigId || entity.validation.issues.some((issue) => issue.code === 'BONES_MISSING'));
+
+  async function onAdoptRig() {
+    if (!id) return;
+    await runAction('adopt', async () => {
+      const result = await adoptRig({ kind, entityId: id });
+      const r = result.data;
+      toast.success(
+        `${r.created ? 'Создан риг' : 'Назначен риг'} «${r.rigName}» — ${r.boneCount} костей` +
+          (r.movedAnimations > 0 ? `; анимаций модели перенесено: ${r.movedAnimations}` : '') +
+          '.',
+      );
+    });
+  }
   const status = humanStatus(kind, entity, latestJob, OUTPUT_FORMATS);
   const canDelete = entity.status === 'draft' && entity.version === 0;
 
@@ -327,10 +350,25 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             </select>
             <span className="muted small">
               {!entity.rigId
-                ? 'Сначала выберите риг — в «Подробностях».'
+                ? 'Нужен риг — это скелет, по которому модели и анимации подходят друг другу.'
                 : compatibleAnimations.length === 0
-                  ? 'Анимаций на этом риге пока нет.'
-                  : 'Только анимации того же рига.'}
+                  ? `Анимаций на риге «${rig?.name ?? entity.rigId}» пока нет.`
+                  : `Все анимации рига «${rig?.name ?? entity.rigId}»: ${compatibleAnimations.length}.`}
+            </span>
+          </div>
+        )}
+
+        {rigNeedsFixing && (
+          <div className="row wrap viewer-host">
+            <button type="button" onClick={() => void onAdoptRig()} disabled={working !== null}>
+              {working === 'adopt' ? 'Определяю…' : 'Определить риг по скелету'}
+            </button>
+            <span className="muted small">
+              {entity.rigId
+                ? `Кости файла не подходят к риге «${rig?.name ?? entity.rigId}». `
+                : ''}
+              В файле уже есть скелет ({entity.metadata?.boneNames.length} костей): сервис найдёт риг с
+              теми же костями или создаст его из этого скелета.
             </span>
           </div>
         )}
@@ -383,6 +421,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
       </section>
 
       <PublishPanel kind={kind} entity={entity} />
+
+      {isModel && <EmbeddedAnimations model={entity as ModelDoc} animations={embeddedAnimations} />}
 
       <details
         id="more"

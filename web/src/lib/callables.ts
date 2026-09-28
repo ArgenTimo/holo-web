@@ -92,3 +92,17 @@ export const deleteEntity = httpsCallable<
   { kind: EntityKind; entityId: string },
   { deleted: string }
 >(functions, 'deleteEntity');
+
+export interface AdoptRigResult {
+  rigId: string;
+  rigName: string;
+  created: boolean;
+  boneCount: number;
+  movedAnimations: number;
+}
+
+/** «Определить риг по скелету» (04 §4.6). */
+export const adoptRig = httpsCallable<{ kind: EntityKind; entityId: string }, AdoptRigResult>(
+  functions,
+  'adoptRig',
+);

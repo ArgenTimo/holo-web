@@ -107,6 +107,8 @@ export interface ModelMetadata {
   /** Bounding-box height in metres. */
   heightM: number;
   textureMaxSize: number | null;
+  /** The skeleton's root joint; absent on records converted before 2026-09-28. */
+  rootBone?: string | null;
 }
 
 export interface AnimationClipMetadata {
@@ -241,6 +243,14 @@ export interface AnimationDoc {
   publishedVersions: Record<string, FileSet>;
   metadata: AnimationMetadata | null;
   validation: Validation;
+  /**
+   * The model whose embedded clip this animation was extracted from, and that
+   * clip's name — `null` for an animation uploaded as its own file. A new
+   * upload of the model re-extracts into the same record instead of adding a
+   * second (11 §11.7).
+   */
+  sourceModelId?: string | null;
+  sourceClipName?: string | null;
   minAppVersion: string;
   createdAt: TimestampLike;
   updatedAt: TimestampLike;

@@ -13,14 +13,18 @@ import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 
 import {
   outputFilename,
+  recheckBones,
   validateContent,
   type ConversionJobDoc,
   type EntityKind,
   type FileRef,
   type RigDoc,
   type RuntimeFormat,
+  type Validation,
   type ValidationCode,
 } from '@holo/shared';
+
+import { chooseRig, extractEmbeddedClips, type RigChoice } from './adopt';
 
 import { describeBlenderFailure, runBlender, type BlenderRun } from './blender';
 import type { ConverterConfig } from './config';
@@ -69,12 +73,6 @@ function logOf(run: BlenderRun): { stdout: string; stderr: string } {
       ? `${run.stderr}\n--- python traceback ---\n${traceback}`
       : run.stderr;
   return { stdout: run.stdout, stderr };
-}
-
-async function loadRig(db: Firestore, rigId: string | null | undefined): Promise<RigDoc | null> {
-  if (!rigId) return null;
-  const snapshot = await db.collection('rigs').doc(rigId).get();
-  return snapshot.exists ? ({ ...(snapshot.data() as RigDoc), id: snapshot.id }) : null;
 }
 
 export interface PipelineDeps {
@@ -164,6 +162,8 @@ async function writeDraft(
   db: Firestore,
   job: ConversionJobDoc,
   fields: Record<string, unknown>,
+  adopt: RigChoice['adopt'] = null,
+  fileBones: readonly string[] | null = null,
 ): Promise<boolean> {
   const ref = db.collection(collectionFor(job.entityType)).doc(job.entityId);
 
@@ -172,7 +172,27 @@ async function writeDraft(
     if (!snapshot.exists) return false;
     if (snapshot.get('currentUploadId') !== job.uploadId) return false;
 
-    tx.update(ref, { ...fields, updatedAt: Timestamp.now() });
+    const update = { ...fields };
+    const currentRigId = (snapshot.get('rigId') as string | null) ?? null;
+    if (adopt && currentRigId === null) {
+      // The rig the file's skeleton is (adopt.ts), made here if it is new, so
+      // it exists only if this draft is written.
+      if (adopt.created) tx.set(db.collection('rigs').doc(adopt.rigId), adopt.created);
+      update['rigId'] = adopt.rigId;
+    } else if (adopt && currentRigId !== null) {
+      // The operator chose a rig while this job ran: theirs stands, and the
+      // bones are checked against it rather than the one chosen here.
+      const theirs = await tx.get(db.collection('rigs').doc(currentRigId));
+      update['validation'] = recheckBones(
+        update['validation'] as Validation,
+        job.entityType,
+        theirs.exists ? ({ ...(theirs.data() as RigDoc), id: theirs.id }) : null,
+        fileBones,
+        Timestamp.now(),
+      );
+    }
+
+    tx.update(ref, { ...update, updatedAt: Timestamp.now() });
     return true;
   });
 }
@@ -215,7 +235,15 @@ async function finishWithCanonical(
     .collection(collectionFor(job.entityType))
     .doc(job.entityId)
     .get();
-  const rig = await loadRig(deps.db, entitySnapshot.get('rigId') as string | null);
+  // A new upload may bring a skeleton the service already knows, or a new one
+  // (adopt.ts). Re-derived outputs and extracted clips keep the rig they have.
+  const { rig, adopt } = await chooseRig(
+    deps.db,
+    job.entityType,
+    (entitySnapshot.get('name') as string | undefined) ?? job.entityId,
+    (entitySnapshot.get('rigId') as string | null) ?? null,
+    job.mode === 'normalize' && inspection.ok ? inspection.inspection : null,
+  );
 
   const validation = validateContent(
     { kind: job.entityType, rig, inspection, missingTextures },
@@ -228,12 +256,39 @@ async function finishWithCanonical(
       : toAnimationMetadata(inspection.inspection)
     : null;
 
-  const written = await writeDraft(deps.db, job, {
-    'draftFiles.canonical': canonicalRef,
-    'draftFiles.outputs': produced.outputs,
-    metadata,
-    validation,
-  });
+  const written = await writeDraft(
+    deps.db,
+    job,
+    {
+      'draftFiles.canonical': canonicalRef,
+      'draftFiles.outputs': produced.outputs,
+      metadata,
+      validation,
+    },
+    adopt,
+    inspection.ok ? inspection.inspection.boneNames : null,
+  );
+
+  if (written && adopt) {
+    console.log(
+      `[converter] ${job.id}: риг ${adopt.created ? 'создан из скелета' : 'опознан по костям'} — ${rig?.name} (${adopt.rigId})`,
+    );
+  }
+
+  // 11 §11.7: a model's embedded clips become animations on its rig — only on
+  // a new upload of the model, never on a re-export of its outputs.
+  if (written && job.mode === 'normalize' && job.entityType === 'models' && inspection.ok) {
+    // Read back: the operator may have picked a rig while this job ran.
+    const after = await deps.db.collection('models').doc(job.entityId).get();
+    const finalRigId = (after.get('rigId') as string | null) ?? null;
+    const queued = await extractEmbeddedClips(
+      deps.db,
+      { id: job.entityId, rigId: finalRigId, canonicalPath: canonicalRef.path },
+      inspection.inspection.clips.map((clip) => clip.name),
+      deps.config.outputFormats,
+    );
+    if (queued > 0) console.log(`[converter] ${job.id}: встроенных клипов в анимации: ${queued}`);
+  }
 
   const log = normalizeRun ? logOf(normalizeRun) : null;
 

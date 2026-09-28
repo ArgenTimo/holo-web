@@ -13,3 +13,4 @@ export * from './rig-edit';
 export * from './validation';
 export * from './validation-rules';
 export * from './converter-status';
+export * from './rig-match';

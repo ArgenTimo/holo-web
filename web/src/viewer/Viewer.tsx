@@ -337,6 +337,28 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
 
       {hasClips && (
         <>
+          {/* Every clip in the file, in plain sight: the select below alone was
+              missed — "Idle plays, where are the others?" (2026-09-28). */}
+          {clipOptions.length > 1 && (
+            <div className="clip-chips" role="group" aria-label="Анимации в файле">
+              <span className="muted small">Анимации в файле · {clipOptions.length}:</span>
+              {clipOptions.map((option) => (
+                <button
+                  key={option.name}
+                  type="button"
+                  className={option.name === selected ? 'ghost on' : 'ghost'}
+                  onClick={() => {
+                    setSelected(option.name);
+                    setPlaying(true);
+                  }}
+                  title={option.label}
+                >
+                  {option.name}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="row wrap viewer-controls">
             <button
               type="button"
