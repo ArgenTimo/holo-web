@@ -51,6 +51,26 @@ describe('inspectGlb — a model', () => {
     expect(toModelMetadata(inspection).rootBone).toBe('root');
   });
 
+  // Rigify leaves its MCH-…parent helpers unparented: ten top-level joints,
+  // one of which the skeleton hangs from.
+  it('takes the top-level joint the most joints hang from, of several', async () => {
+    const doc = new Document();
+    doc.createBuffer();
+    const armature = doc.createNode('ARBlonde_Rig');
+    const helper = doc.createNode('MCH-foot_ik.parent.L');
+    const root = doc.createNode('root');
+    const hips = doc.createNode('hips');
+    const spine = doc.createNode('DEF-spine');
+    armature.addChild(helper).addChild(root);
+    root.addChild(hips);
+    hips.addChild(spine);
+    const skin = doc.createSkin().addJoint(helper).addJoint(root).addJoint(hips).addJoint(spine);
+    doc.createScene().addChild(armature);
+    doc.createNode('Body').setMesh(doc.createMesh().addPrimitive(doc.createPrimitive())).setSkin(skin);
+
+    expect((await inspect(await new NodeIO().writeBinary(doc))).rootBone).toBe('root');
+  });
+
   it('reads a renamed bone as renamed — the mismatch BONES_MISSING exists for', async () => {
     const inspection = await inspect(
       await aValidModelGlb({ bones: ['Hips', 'Spine', 'Chest', 'Neck', 'Cranium'] }),

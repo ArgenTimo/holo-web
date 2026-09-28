@@ -1155,6 +1155,16 @@ const MUTATIONS = [
     expectFail: ['does not settle for a rig that is only part of its skeleton'],
   },
   {
+    id: 'root-is-first-top-level-joint',
+    filter: 'gltf-metadata',
+    guarantee: 'a rig made from a file is rooted at the joint its skeleton hangs from',
+    workspace: '@holo/converter',
+    file: 'workers/converter/src/gltf-metadata.ts',
+    find: '      .sort((a, b) => b.size - a.size);',
+    replace: '      ;',
+    expectFail: ['takes the top-level joint the most joints hang from, of several'],
+  },
+  {
     id: 'clips-duplicated-per-upload',
     filter: 'adopt',
     guarantee: 'a new upload of a model re-extracts its clips into the same animations',

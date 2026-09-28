@@ -68,13 +68,23 @@ function collectBoneNames(doc: Document): {
         joints.add(joint);
       }
     }
-    // The root is the joint whose parent is not a joint: the armature object
-    // above it, or nothing. A rig made from this file is rooted there.
-    const roots = [...joints].filter((joint) => {
-      const parent = joint.getParentNode();
-      return parent === null || !joints.has(parent);
-    });
-    return { boneNames: [...names], hasSkin: true, rootBone: roots[0]?.getName() ?? null };
+    // A top-level joint has no joint above it. A Rigify rig has ten: `root`,
+    // and the MCH-…parent helpers it leaves unparented on purpose (found on
+    // ARBlonde_rigged, 2026-09-28). The skeleton's root is the one most of
+    // the joints hang from.
+    const descendants = (joint: Node): number =>
+      joint
+        .listChildren()
+        .filter((child) => joints.has(child))
+        .reduce((sum, child) => sum + 1 + descendants(child), 0);
+    const roots = [...joints]
+      .filter((joint) => {
+        const parent = joint.getParentNode();
+        return parent === null || !joints.has(parent);
+      })
+      .map((joint) => ({ joint, size: descendants(joint) }))
+      .sort((a, b) => b.size - a.size);
+    return { boneNames: [...names], hasSkin: true, rootBone: roots[0]?.joint.getName() ?? null };
   }
 
   // An animation-only GLB has no skin. Its bones are whatever its tracks move,
