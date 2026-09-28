@@ -21,12 +21,27 @@ TOOLS_BIN="$ROOT/.tools/bin"
 HOSTING_PORT=5000
 mkdir -p "$SHARE_DIR"
 
+# One copy at a time. A second one would fail on the ports anyway — but only
+# after overwriting the first one's address and log, and then deleting the
+# address on its way out (found 2026-09-28). So both checks come before this
+# script touches anything.
+if [ -f "$SHARE_DIR/pid" ] && kill -0 "$(cat "$SHARE_DIR/pid")" 2>/dev/null; then
+  die "npm run share уже запущен (pid $(cat "$SHARE_DIR/pid")): $(cat "$SHARE_DIR/url" 2>/dev/null || echo 'адрес ещё не получен')"
+fi
+
 [ -f "$ROOT/.env" ] || die ".env is missing. Copy .env.example to .env and set OPERATOR_PASSWORD."
 
 # Only the two SHARE_ keys are needed here; dev.sh reads the rest itself.
 env_value() { sed -n "s/^$1=//p" "$ROOT/.env" | tail -1 | tr -d "\"'"; }
 SHARE_TUNNEL_TOKEN="$(env_value SHARE_TUNNEL_TOKEN)"
 SHARE_PUBLIC_URL="$(env_value SHARE_PUBLIC_URL)"
+
+# The same port check dev.sh makes, before a tunnel is opened for nothing.
+WEB_PORT="${WEB_PORT:-$(env_value WEB_PORT)}"
+WEB_PORT="${WEB_PORT:-5173}"
+check_ports
+
+echo $$ >"$SHARE_DIR/pid"
 
 # --- cloudflared ------------------------------------------------------------
 
@@ -65,7 +80,7 @@ cleanup_share() {
       wait "$pid" 2>/dev/null || true
     fi
   done
-  rm -f "$SHARE_DIR/url"
+  rm -f "$SHARE_DIR/url" "$SHARE_DIR/pid"
 }
 trap cleanup_share EXIT
 # Ctrl+C reaches every process in the terminal's group; the emulators export

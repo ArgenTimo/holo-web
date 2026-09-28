@@ -115,6 +115,11 @@ The TypeScript types in `shared/src/catalog.ts` are the source of truth. The
 JSON Schema at `shared/schema/catalog.schema.json` is generated from them and is
 the artefact handed to the mobile team.
 
+An OpenAPI 3.1 description of this whole document is generated from the same
+types plus `shared/src/api.ts` into `web/public/api-docs/openapi.json`
+(`npm run schema`), and shown by Swagger UI at `{PUBLIC_BASE_URL}/api-docs/`.
+Tests fail if it is stale or if a route is served but not described.
+
 ### The other endpoints
 
 `05` §5.1 names these in prose; the bodies are fixed here. Entry objects are

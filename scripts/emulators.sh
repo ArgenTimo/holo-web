@@ -13,12 +13,12 @@ info "Building shared and functions..."
 npm run --prefix "$ROOT" build:shared
 npm run --prefix "$ROOT" build:functions
 
-# The Hosting emulator needs something to serve; a stale or missing build would
-# 404 the operator UI, while /api/** keeps working through the rewrite.
-if [ ! -f "$ROOT/web/dist/index.html" ]; then
-  info "web/dist is empty — building the web UI once so Hosting has something to serve."
-  npm run --prefix "$ROOT" build:web
-fi
+# Every start, not only when web/dist is missing: Hosting serves it to the
+# phone and to whoever has the share link, including /api-docs, and a build
+# left from older code shows them the old UI and an outdated API description.
+# Built with this session's PUBLIC_BASE_URL. About 7 s.
+info "Building the web UI for Hosting..."
+npm run --prefix "$ROOT" build:web
 
 info "PUBLIC_BASE_URL = $PUBLIC_BASE_URL"
 

@@ -13,7 +13,8 @@ Pre-MVP. Runs locally on the Firebase Emulator Suite.
   [`docs/MOBILE-INTEGRATION.md`](docs/MOBILE-INTEGRATION.md) and
   [`shared/schema/catalog.schema.json`](shared/schema/catalog.schema.json).
 - **Sharing the catalog with someone in another network or country:**
-  [`docs/SHARING.md`](docs/SHARING.md) — `npm run share`, one link.
+  [`docs/SHARING.md`](docs/SHARING.md) — `npm run share`, one link. Swagger UI
+  for the API is at `{PUBLIC_BASE_URL}/api-docs/`.
 - Decisions that the specification left open are recorded in
   [`docs/decisions/`](docs/decisions/).
 
@@ -50,7 +51,7 @@ completely dead on the device.
 | `npm test` | Builds, then every suite. Emulator-backed tests skip without emulators |
 | `npm run red-proof` | Breaks the code on purpose and checks the right tests go red |
 | `npm run matrix` | Every upload format through the live service (`docs/11` §11.11). Needs `npm run dev`, with its converter stopped |
-| `npm run schema` | Regenerates the committed JSON Schema from the types |
+| `npm run schema` | Regenerates the committed JSON Schema and the OpenAPI description (`/api-docs`) from the types |
 | `npm run lan-ip` | Prints the address the phone needs |
 | `npm run regenerate` | Re-derives the output formats for every record |
 | `npm run reset` | Deletes the emulator state, after confirmation |

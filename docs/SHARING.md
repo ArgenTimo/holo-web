@@ -33,7 +33,8 @@ changed. When the API answers through the tunnel, the terminal prints:
    https://<random-words>.trycloudflare.com/api/v1/catalog
 ```
 
-Send that link and the section below. Then add content in the operator UI at
+Send that link, the Swagger page `https://<random-words>.trycloudflare.com/api-docs/`,
+and the section below. Then add content in the operator UI at
 <http://localhost:5173> (or `WEB_PORT`), which stays private to this laptop:
 
 1. **Риги** → create the rig: its bone names are what models and animations
@@ -50,6 +51,14 @@ to them until it is published.
 `npm run doctor` in a second terminal checks the chain, including the public
 address.
 
+### Logging in to the operator UI
+
+The account is the `OPERATOR_EMAIL` and `OPERATOR_PASSWORD` from `.env`;
+`npm run seed` creates it, or resets its password to the one in `.env`, and is
+safe to run again. The UI is at `http://localhost:5173` (or the `WEB_PORT`
+given at start) and, the same build, at `http://localhost:5000`. If 5173 is
+taken by another project, `WEB_PORT=5180 npm run share`.
+
 ### What to know
 
 - **The link changes on every `npm run share`.** A quick tunnel is a new random
@@ -57,7 +66,7 @@ address.
   again and send the new one. Everything published is still there — only the
   host part of the URLs changes, and the catalog is rebuilt with it.
 - **The laptop has to be on and awake**, with this terminal open.
-- **What is exposed**: the API and the operator UI's static files. The UI loads
+- **What is exposed**: the API, the Swagger page, and the operator UI's static files. The UI loads
   for a stranger but cannot log in — the Auth emulator is not tunnelled. The
   database, storage and the emulator panel are not reachable through the link
   (checked: their paths return the UI's `index.html`, not data).
@@ -86,6 +95,11 @@ Cloudflare account.
 
 Everything is plain HTTPS GET, JSON, no authentication. Replace `BASE` with the
 link you were sent, without `/api/v1/catalog`.
+
+**Interactive documentation (Swagger UI): `BASE/api-docs/`** — every endpoint,
+every field, and a "Try it out" button that calls the live API. The OpenAPI
+description itself is `BASE/api-docs/openapi.json`, for code generators and
+Postman.
 
 | Request | Returns |
 |---|---|

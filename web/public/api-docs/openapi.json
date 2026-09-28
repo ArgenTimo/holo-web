@@ -1,0 +1,782 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "holo-web catalog API",
+    "version": "1",
+    "description": "Read-only. Serves published 3D character models, their rigs and their animations. All requests are GET, no authentication; responses are JSON except `/files`. Generated from shared/src/api.ts — do not edit by hand. Contract: docs/05-api.md."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "This server"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Is the service up",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Up, with the current catalog version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/catalog": {
+      "get": {
+        "summary": "Everything published: rigs, models, animations",
+        "description": "Send the last `ETag` back as `If-None-Match`; `304` means nothing changed. Every `url` in the response is absolute and points at `/files/...`.",
+        "operationId": "getCatalog",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "Only this runtime format: every `files` list is narrowed to it, and entries without it are left out. Anything else is `BAD_REQUEST`.",
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeFormat"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "The `ETag` of a catalog you already have, e.g. `\"c17\"`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The catalog.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogResponse"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "`\"c{catalog_version}\"`, or `\"c{catalog_version}.{format}\"` with `?format=`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the `If-None-Match` given. Empty body."
+          },
+          "400": {
+            "description": "`BAD_REQUEST` — e.g. an unknown `format`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models/{id}": {
+      "get": {
+        "summary": "One published model — the same object as in the catalog",
+        "operationId": "getModel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "mdl_01J8..."
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "Only this runtime format: every `files` list is narrowed to it, and entries without it are left out. Anything else is `BAD_REQUEST`.",
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeFormat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`BAD_REQUEST` — e.g. an unknown `format`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — does not exist, or is not published. The API does not say which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/animations": {
+      "get": {
+        "summary": "Published animations, optionally for one rig",
+        "description": "An animation plays on a model only when their `rig_id` match.",
+        "operationId": "listAnimations",
+        "parameters": [
+          {
+            "name": "rig_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "Only this runtime format: every `files` list is narrowed to it, and entries without it are left out. Anything else is `BAD_REQUEST`.",
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeFormat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The animations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnimationsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`BAD_REQUEST` — e.g. an unknown `format`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rigs": {
+      "get": {
+        "summary": "Rigs used by published content",
+        "operationId": "listRigs",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "Only this runtime format: every `files` list is narrowed to it, and entries without it are left out. Anything else is `BAD_REQUEST`.",
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeFormat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rigs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RigsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`BAD_REQUEST` — e.g. an unknown `format`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/files/{kind}/{id}/v{version}/{filename}": {
+      "get": {
+        "summary": "A published file",
+        "description": "Take these URLs from the catalog rather than building them. Published bytes never change: the `ETag` is the file's `content_hash`, and it may be cached forever.",
+        "operationId": "getFile",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "models",
+                "animations"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "filename",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "model.glb"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bytes.",
+            "headers": {
+              "ETag": {
+                "description": "The `content_hash`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "public, max-age=31536000, immutable"
+                }
+              }
+            },
+            "content": {
+              "model/gltf-binary": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "model/vnd.usdz+zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the `If-None-Match` given."
+          },
+          "400": {
+            "description": "`BAD_REQUEST` — e.g. an unknown `format`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — does not exist, or is not published. The API does not say which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AnimationCategory": {
+        "type": "string",
+        "enum": [
+          "idle",
+          "locomotion",
+          "pose",
+          "gesture",
+          "interaction"
+        ]
+      },
+      "AnimationsResponse": {
+        "type": "object",
+        "properties": {
+          "animations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogAnimation"
+            }
+          }
+        },
+        "required": [
+          "animations"
+        ],
+        "description": "`GET /api/v1/animations?rig_id={id}`"
+      },
+      "ApiErrorCode": {
+        "type": "string",
+        "enum": [
+          "NOT_FOUND",
+          "BAD_REQUEST",
+          "INTERNAL"
+        ],
+        "description": "The closed set of error codes. The app switches on `code`, never on `message` (05 §5.4). A draft or unpublished entity yields `NOT_FOUND`: the API does not reveal that it exists."
+      },
+      "ApiErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/ApiErrorCode"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Catalog": {
+        "type": "object",
+        "properties": {
+          "manifest_version": {
+            "type": "number"
+          },
+          "catalog_version": {
+            "type": "number"
+          },
+          "generated_at": {
+            "type": "string",
+            "description": "ISO-8601 UTC timestamp of when this response was built."
+          },
+          "rigs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogRig"
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogModel"
+            }
+          },
+          "animations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogAnimation"
+            }
+          }
+        },
+        "required": [
+          "manifest_version",
+          "catalog_version",
+          "generated_at",
+          "rigs",
+          "models",
+          "animations"
+        ],
+        "description": "The full catalog — the response of `GET /api/v1/catalog`.\n\n`catalog_version` is the global counter behind the `ETag` (03 §3.1); it is the only way the app learns that anything changed."
+      },
+      "CatalogAnimation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Display label; changes freely. The app must not key off it (05 §5.5)."
+          },
+          "command": {
+            "type": "string",
+            "description": "Stable key the app maps to its UI, e.g. `sit`. Unique per rig (03 §3.5)."
+          },
+          "rig_id": {
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/AnimationCategory"
+          },
+          "loop": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "number"
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogClip"
+            }
+          },
+          "min_app_version": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogFile"
+            }
+          },
+          "published_at": {
+            "type": "string",
+            "description": "ISO-8601 UTC."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "command",
+          "rig_id",
+          "category",
+          "loop",
+          "version",
+          "clips",
+          "min_app_version",
+          "files",
+          "published_at"
+        ]
+      },
+      "CatalogClip": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "duration_s": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "duration_s"
+        ]
+      },
+      "CatalogFile": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/RuntimeFormat"
+          },
+          "url": {
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "format",
+          "url",
+          "content_hash",
+          "size_bytes"
+        ],
+        "description": "A downloadable runtime file.\n\n`url` is always absolute and built from `PUBLIC_BASE_URL` — never `localhost` and never a raw Storage URL (00 rule 3). `content_hash` is `\"sha256:<hex>\"` computed server-side from the stored bytes (00 rule 5); the client uses it to decide whether a cached copy is still current (05 §5.5)."
+      },
+      "CatalogImage": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "url",
+          "content_hash",
+          "size_bytes"
+        ],
+        "description": "A model's preview PNG. Same URL and hash rules as  {@link  CatalogFile } ."
+      },
+      "CatalogModel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ModelKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rig_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number",
+            "description": "Per-entity version; independent of `catalog_version` (05 §5.2)."
+          },
+          "height_m": {
+            "type": "number",
+            "description": "Bounding-box height in metres, for placement at real-world scale."
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What this entry supports. The app queries membership and must ignore unknown values — never switch exhaustively over it (05 §5.2)."
+          },
+          "min_app_version": {
+            "type": "string",
+            "description": "An app older than this hides the entry rather than crashing (05 §5.2)."
+          },
+          "unlocked_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Entitlements that unlock this entry. Empty means free, and in pre-MVP it is always empty. Present so the same backend can later serve the main app without a contract change — do not omit it (01 §1.5)."
+          },
+          "default_animation_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Idle clip to play on placement, or `null` if none was chosen."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "thumbnail": {
+            "$ref": "#/components/schemas/CatalogImage"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogFile"
+            }
+          },
+          "published_at": {
+            "type": "string",
+            "description": "ISO-8601 UTC, e.g. `\"2026-09-21T13:50:02Z\"`."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "rig_id",
+          "version",
+          "height_m",
+          "capabilities",
+          "min_app_version",
+          "unlocked_by",
+          "default_animation_id",
+          "tags",
+          "thumbnail",
+          "files",
+          "published_at"
+        ]
+      },
+      "CatalogResponse": {
+        "$ref": "#/components/schemas/Catalog",
+        "description": "`GET /api/v1/catalog`"
+      },
+      "CatalogRig": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "bone_count": {
+            "type": "number"
+          },
+          "root_bone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "bone_count",
+          "root_bone"
+        ],
+        "description": "A skeleton referenced by published content.\n\nThe app never needs the bone names themselves: compatibility is decided by comparing `rig_id` (05 §5.5 rule 6). The counts are for display and support."
+      },
+      "HealthResponse": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "catalog_version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "catalog_version"
+        ],
+        "description": "`GET /api/v1/health`"
+      },
+      "ModelKind": {
+        "type": "string",
+        "const": "character",
+        "description": "Only value in pre-MVP; the field exists so more kinds can be added (03 §3.1)."
+      },
+      "ModelResponse": {
+        "$ref": "#/components/schemas/CatalogModel",
+        "description": "`GET /api/v1/models/{id}` — a single published entry, unwrapped."
+      },
+      "RigsResponse": {
+        "type": "object",
+        "properties": {
+          "rigs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogRig"
+            }
+          }
+        },
+        "required": [
+          "rigs"
+        ],
+        "description": "`GET /api/v1/rigs` — rigs referenced by published content."
+      },
+      "RuntimeFormat": {
+        "type": "string",
+        "enum": [
+          "glb",
+          "usdz"
+        ],
+        "description": "Runtime formats the phone may be handed. `.blend` is deliberately absent."
+      }
+    }
+  }
+}

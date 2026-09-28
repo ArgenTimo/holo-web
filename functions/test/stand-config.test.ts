@@ -170,3 +170,42 @@ describe('load_env — `npm run share` overrides .env for one session (12 §12.2
     expect(loadEnv({ PUBLIC_BASE_URL: 'http://localhost:5000' }).status).toBe(1);
   });
 });
+
+describe('npm run share — one copy at a time', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'holo-share-test-'));
+    await mkdir(join(dir, 'scripts'));
+    await mkdir(join(dir, '.share'));
+    await copyFile(join(ROOT, 'scripts/lib.sh'), join(dir, 'scripts/lib.sh'));
+    await copyFile(join(ROOT, 'scripts/share.sh'), join(dir, 'scripts/share.sh'));
+    await writeFile(join(dir, '.env'), 'PUBLIC_BASE_URL=http://192.168.1.20:5000\n');
+    await writeFile(join(dir, '.share/url'), 'https://first-copy.trycloudflare.com\n');
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('refuses while another copy runs, and leaves its address alone', async () => {
+    // This test process stands in for the running copy: its pid is alive.
+    await writeFile(join(dir, '.share/pid'), `${process.pid}\n`);
+
+    // Should the guard ever fail, the script must not reach a real tunnel: a
+    // cloudflared that exits at once makes it stop at the next step.
+    await mkdir(join(dir, 'bin'));
+    await writeFile(join(dir, 'bin/cloudflared'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+    const result = spawnSync('bash', [join(dir, 'scripts/share.sh')], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env['PATH']}` },
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('уже запущен');
+    expect(result.stdout).toContain('https://first-copy.trycloudflare.com');
+    expect(await readFile(join(dir, '.share/url'), 'utf8')).toBe('https://first-copy.trycloudflare.com\n');
+    expect(await readFile(join(dir, '.share/pid'), 'utf8')).toBe(`${process.pid}\n`);
+  });
+});

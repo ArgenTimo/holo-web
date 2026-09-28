@@ -12,7 +12,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.cjs.json && tsc -p tsconfig.esm.json && node scripts/mark-esm.mjs",
     "typecheck": "tsc -p tsconfig.cjs.json --noEmit",
-    "schema": "node scripts/generate-schema.mjs",
+    "schema": "node scripts/generate-schema.mjs && node scripts/generate-openapi.mjs",
     "test": "vitest run"
   },
   "devDependencies": {
