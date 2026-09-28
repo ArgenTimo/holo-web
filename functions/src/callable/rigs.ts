@@ -173,10 +173,11 @@ export const adoptRig = onCall<AdoptRigRequest>({ timeoutSeconds: 60 }, async (r
     (doc) => ({ ...(doc.data() as RigDoc), id: doc.id }),
   );
   const now = Timestamp.now();
-  let rig = findRigFor(kind, bones, rigs);
+  let rig: RigDoc | null = null;
   let created: Omit<RigDoc, 'id'> | null = null;
 
-  const standard = rig ? null : standardSkeletonFor(kind, bones);
+  // A standard skeleton first, as the converter does (adopt.ts).
+  const standard = standardSkeletonFor(kind, bones);
   if (standard) {
     rig = rigs.find((candidate) => candidate.id === standard.rigId) ?? null;
     if (!rig) {
@@ -184,6 +185,8 @@ export const adoptRig = onCall<AdoptRigRequest>({ timeoutSeconds: 60 }, async (r
       rig = { ...created, id: standard.rigId };
     }
   }
+
+  rig ??= findRigFor(kind, bones, rigs);
 
   if (!rig) {
     if (kind !== 'models') {

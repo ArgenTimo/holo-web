@@ -94,6 +94,17 @@ describe.skipIf(!running)('adopt', () => {
       expect(second.adopt).toEqual({ rigId: 'rig_std_mixamo', created: null });
     });
 
+    // A rig the converter made from a Mixamo character before standards
+    // existed has exactly the standard's bones; the standard still wins.
+    it('prefers the standard rig to an older exact rig of the same bones', async () => {
+      const mixamo = STANDARD_SKELETONS.find((s) => s.rigId === 'rig_std_mixamo')!;
+      await db.collection('rigs').doc('rig_skeleton_maria').set(newRigDoc({ ...mixamo.rig, name: 'Скелет «Maria»' }, Timestamp.now()));
+
+      const choice = await chooseRig(db, 'models', 'Ch26', null, inspection({ boneNames: mixamo.rig.boneNames }));
+
+      expect(choice.adopt?.rigId).toBe('rig_std_mixamo');
+    });
+
     // An animation file names only the bones it moves: not a skeleton.
     it('never makes a rig from an animation', async () => {
       const choice = await chooseRig(db, 'animations', 'A', null, inspection({ hasSkin: false }));

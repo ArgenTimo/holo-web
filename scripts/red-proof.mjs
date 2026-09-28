@@ -1208,6 +1208,17 @@ const MUTATIONS = [
     expectFail: ['leaves a queued job alone while its code is stale, and says why'],
   },
   {
+    id: 'exact-rig-before-standard',
+    filter: 'adopt',
+    guarantee: 'a standard skeleton is one rig, even where an older exact rig of its bones exists',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: 'workers/converter/src/adopt.ts',
+    find: '  const standard = standardSkeletonFor(kind, inspection.boneNames);\n  if (standard) {',
+    replace: '  const standard = standardSkeletonFor(kind, inspection.boneNames);\n  if (standard && !findRigFor(kind, inspection.boneNames, rigs)) {',
+    expectFail: ['prefers the standard rig to an older exact rig of the same bones'],
+  },
+  {
     id: 'heartbeat-only-between-jobs',
     filter: 'worker-loop',
     guarantee: 'a worker busy with a long job is not reported as not running',

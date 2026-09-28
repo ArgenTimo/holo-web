@@ -671,7 +671,9 @@ def scale_scene(factor):
     bpy.context.view_layer.update()
 
 
-STATIC_TRIANGLE_BUDGET = 150_000
+# VALIDATION_THRESHOLDS.triangleCount: a decimated mesh must not be the one
+# TRI_HIGH then warns about.
+STATIC_TRIANGLE_BUDGET = 100_000
 
 
 def triangle_count():

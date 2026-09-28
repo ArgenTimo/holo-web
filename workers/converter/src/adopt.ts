@@ -66,11 +66,11 @@ export async function chooseRig(
   if (!inspection || inspection.boneNames.length === 0) return { rig: null, adopt: null };
 
   const rigs = await allRigs(db);
-  const match = findRigFor(kind, inspection.boneNames, rigs);
-  if (match) return { rig: match, adopt: { rigId: match.id, created: null } };
 
   // Mixamo, UE5: one rig per standard skeleton, whatever extra bones a
-  // character brings (standard-skeletons.ts).
+  // character brings (standard-skeletons.ts) — and before an exact match, or
+  // a rig made earlier from one Mixamo character splits the standard in two
+  // (it did: «Скелет «Maria…»» and «Mixamo», the same 62 bones, 2026-09-28).
   const standard = standardSkeletonFor(kind, inspection.boneNames);
   if (standard) {
     const existing = rigs.find((rig) => rig.id === standard.rigId);
@@ -78,6 +78,9 @@ export async function chooseRig(
     const created = newRigDoc(standard.rig, Timestamp.now());
     return { rig: { ...created, id: standard.rigId }, adopt: { rigId: standard.rigId, created } };
   }
+
+  const match = findRigFor(kind, inspection.boneNames, rigs);
+  if (match) return { rig: match, adopt: { rigId: match.id, created: null } };
 
   if (kind !== 'models' || !inspection.hasSkin) return { rig: null, adopt: null };
 
