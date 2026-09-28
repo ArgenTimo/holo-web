@@ -59,6 +59,10 @@ interface SaveEntityRequest {
   targetHeightM?: number | null;
   /** Models: keep the file's own scale. */
   keepFileScale?: boolean;
+  /** Models: the basic rig for a mesh without a skeleton (autorig.py). */
+  autoRig?: boolean;
+  /** Pinned in the library (decision 0025). */
+  favorite?: boolean;
 }
 
 export const saveEntity = onCall<SaveEntityRequest>({ timeoutSeconds: 60 }, async (request) => {
@@ -101,6 +105,8 @@ export const saveEntity = onCall<SaveEntityRequest>({ timeoutSeconds: 60 }, asyn
     );
   }
 
+  if (data.favorite !== undefined) update['favorite'] = data.favorite === true;
+
   if (data.minAppVersion !== undefined) {
     if (!/^\d+\.\d+\.\d+$/.test(data.minAppVersion)) {
       throw new HttpsError(
@@ -119,6 +125,7 @@ export const saveEntity = onCall<SaveEntityRequest>({ timeoutSeconds: 60 }, asyn
       update['targetHeightM'] = data.targetHeightM;
     }
     if (data.keepFileScale !== undefined) update['keepFileScale'] = data.keepFileScale === true;
+    if (data.autoRig !== undefined) update['autoRig'] = data.autoRig === true;
 
     if (data.capabilities !== undefined) {
       try {

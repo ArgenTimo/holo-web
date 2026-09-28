@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import type {
@@ -22,7 +22,7 @@ import { ExtractClips } from '../components/ExtractClips';
 import { StatusCard } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
 import { OUTPUT_FORMATS } from '../lib/config';
-import { adoptRig, deleteEntity, regenerateOutputs } from '../lib/callables';
+import { adoptRig, deleteEntity, regenerateOutputs, saveEntity } from '../lib/callables';
 import { describeCallableError } from '../lib/errors';
 import { useAnimations, useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
 import { humanStatus, type FixTarget } from '../lib/human-status';
@@ -227,6 +227,17 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const sameRigModels = compatibleModels.filter((model) => entity?.rigId && model.rigId === entity.rigId);
   const otherModels = compatibleModels.filter((model) => !(entity?.rigId && model.rigId === entity.rigId));
   const [hostModelId, setHostModelId] = useState<string>('');
+  // A model of the same rig, chosen for the operator: the animation is seen
+  // on a body the moment the page opens (the owner, 2026-09-28).
+  const [hostChosen, setHostChosen] = useState(false);
+  useEffect(() => {
+    if (hostChosen || kind !== 'animations' || !entity?.rigId) return;
+    const first = allModels.find((model) => model.rigId === entity.rigId && model.draftFiles.canonical);
+    if (first) {
+      setHostModelId(first.id);
+      setHostChosen(true);
+    }
+  }, [hostChosen, kind, entity?.rigId, allModels]);
   const hostModel = compatibleModels.find((model) => model.id === hostModelId);
   const hostUrl = useStorageUrl(hostModel?.draftFiles.canonical?.path);
 
@@ -266,6 +277,23 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const rigNeedsFixing =
     (entity.metadata?.boneNames.length ?? 0) > 0 &&
     (!entity.rigId || entity.validation.issues.some((issue) => issue.code === 'BONES_MISSING'));
+
+  // A mesh without a skeleton: the basic rig (autorig.py), then a new
+  // conversion from the stored source.
+  const isStatic = isModel && entity.metadata !== null && (entity.metadata?.boneNames.length ?? 0) === 0;
+  async function onAutoRig() {
+    if (!id) return;
+    await runAction(
+      'autorig',
+      async () => {
+        // The rig chosen by hand, if any, is not this skeleton: the model is
+        // put on "Mixamo" when the rig is built (adopt.ts).
+        await saveEntity({ kind: 'models', entityId: id, autoRig: true, rigId: null });
+        await regenerateOutputs({ kind: 'models', entityId: id, reconvert: true });
+      },
+      'Базовый риг добавляется — модель конвертируется заново, это займёт минуту.',
+    );
+  }
 
   async function onAdoptRig() {
     if (!id) return;
@@ -329,7 +357,21 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
       </nav>
 
       <div className="row wrap title-row">
+        <button
+          type="button"
+          className={entity.favorite ? 'card-favorite on inline' : 'card-favorite inline'}
+          title={entity.favorite ? 'Убрать из избранного' : 'В избранное'}
+          aria-pressed={entity.favorite === true}
+          onClick={() =>
+            void saveEntity({ kind, entityId: entity.id, favorite: !entity.favorite }).catch((caught) =>
+              toast.error(describeCallableError(caught)),
+            )
+          }
+        >
+          {entity.favorite ? '★' : '☆'}
+        </button>
         <h2>{entity.name}</h2>
+        {entity.status === 'published' && <span className="card-api on">● в API</span>}
         {entity.version > 0 && <span className="muted small">версия {entity.version}</span>}
       </div>
 
@@ -375,6 +417,27 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
           </div>
         )}
 
+        {isStatic && (
+          <div className="row wrap viewer-host">
+            <button
+              type="button"
+              onClick={() => void onAutoRig()}
+              disabled={working !== null || (entity as ModelDoc).autoRig === true}
+            >
+              {working === 'autorig'
+                ? 'Запускаю…'
+                : (entity as ModelDoc).autoRig
+                  ? 'Базовый риг добавляется…'
+                  : 'Добавить базовый риг'}
+            </button>
+            <span className="muted small">
+              В модели нет скелета. Сервис подгонит под её силуэт скелет Mixamo (62 кости) и привяжет к нему
+              меш — после этого на ней играют анимации Mixamo и остальные через перенос. Риг автоматический:
+              для стоящей фигуры в T- или A-позе; проверьте на анимации.
+            </span>
+          </div>
+        )}
+
         {rigNeedsFixing && (
           <div className="row wrap viewer-host">
             <button type="button" onClick={() => void onAdoptRig()} disabled={working !== null}>
@@ -393,7 +456,10 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
         {kind === 'animations' && (
           <div className="row wrap viewer-host">
             <label htmlFor="host">Проиграть на модели</label>
-            <select id="host" value={hostModelId} onChange={(e) => setHostModelId(e.target.value)}>
+            <select id="host" value={hostModelId} onChange={(e) => {
+                setHostChosen(true);
+                setHostModelId(e.target.value);
+              }}>
               <option value="">только файл анимации</option>
               {sameRigModels.length > 0 && (
                 <optgroup label="Тот же риг — как в приложении">

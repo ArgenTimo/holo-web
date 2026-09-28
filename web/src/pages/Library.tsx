@@ -13,7 +13,7 @@ import {
 
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Thumbnail } from '../components/Thumbnail';
-import { deleteEntity, publish, regenerateOutputs } from '../lib/callables';
+import { deleteEntity, publish, regenerateOutputs, saveEntity, unpublish } from '../lib/callables';
 import { describeCallableError } from '../lib/errors';
 import { OUTPUT_FORMATS } from '../lib/config';
 import { useAnimations, useModels, useRigs } from '../lib/entities';
@@ -56,6 +56,9 @@ function Card({
   selecting,
   onToggle,
   onDelete,
+  onFavorite,
+  onPublishToggle,
+  ready,
 }: {
   kind: EntityKind;
   entity: Entity;
@@ -66,6 +69,10 @@ function Card({
   onToggle(): void;
   /** Only for what can be deleted: never published (`deleteEntity`). */
   onDelete?(): void;
+  onFavorite(): void;
+  /** Publish when ready, unpublish when published; absent when neither applies. */
+  onPublishToggle?(): void;
+  ready: boolean;
 }) {
   const status = humanStatus(kind, entity, job, OUTPUT_FORMATS as RuntimeFormat[]);
   const rig = rigs.find((r) => r.id === entity.rigId);
@@ -76,6 +83,23 @@ function Card({
         <label className="card-select" onClick={(e) => e.stopPropagation()}>
           <input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Выбрать ${entity.name}`} />
         </label>
+      )}
+
+      {!selecting && (
+        <button
+          type="button"
+          className={entity.favorite ? 'card-favorite on' : 'card-favorite'}
+          title={entity.favorite ? 'Убрать из избранного' : 'В избранное'}
+          aria-label={entity.favorite ? `Убрать ${entity.name} из избранного` : `${entity.name} в избранное`}
+          aria-pressed={entity.favorite === true}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onFavorite();
+          }}
+        >
+          {entity.favorite ? '★' : '☆'}
+        </button>
       )}
 
       {onDelete && !selecting && (
@@ -120,6 +144,25 @@ function Card({
           {status.tone === 'wait' && <span className="spinner" aria-hidden />} {status.title}
         </div>
       </Link>
+
+      {onPublishToggle && !selecting && (
+        <button
+          type="button"
+          className={entity.status === 'published' ? 'card-api on' : 'card-api'}
+          title={
+            entity.status === 'published'
+              ? 'Опубликовано: доступно по API. Нажмите, чтобы снять с публикации.'
+              : 'Готово: опубликовать, чтобы стало доступно по API.'
+          }
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onPublishToggle();
+          }}
+        >
+          {entity.status === 'published' ? '● в API' : ready ? 'опубликовать' : ''}
+        </button>
+      )}
     </div>
   );
 }
@@ -135,6 +178,8 @@ export function Library() {
   const [statusFilter, setStatusFilter] = usePersistedState('library.status', '');
   const [sort, setSort] = usePersistedState<Sort>('library.sort', 'recent');
   const [search, setSearch] = useState('');
+  const [onlyFavorites, setOnlyFavorites] = usePersistedState('library.favorites', false);
+  const [onlyPublished, setOnlyPublished] = usePersistedState('library.published', false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<'publish' | 'regenerate' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -144,6 +189,35 @@ export function Library() {
   const UNDO_MS = 6000;
   const pending = useRef(new Map<string, { run(): void; timer: ReturnType<typeof setTimeout> }>());
   const [hidden, setHidden] = useState<Set<string>>(new Set());
+
+  function toggleFavorite(kind: EntityKind, entity: Entity) {
+    void saveEntity({ kind, entityId: entity.id, favorite: !entity.favorite }).catch((caught) =>
+      toast.error(describeCallableError(caught)),
+    );
+  }
+
+  /** Publish or unpublish from the card, with the opposite as «Отменить». */
+  function togglePublished(kind: EntityKind, entity: Entity) {
+    const published = entity.status === 'published';
+    const forward = published ? unpublish : publish;
+    const back = published ? publish : unpublish;
+    void forward({ kind, entityId: entity.id })
+      .then(() =>
+        toast.show(
+          published ? `«${entity.name}» снята с публикации — в API её больше нет.` : `«${entity.name}» опубликована — доступна по API.`,
+          'success',
+          {
+            durationMs: UNDO_MS,
+            action: {
+              label: 'Отменить',
+              run: () =>
+                void back({ kind, entityId: entity.id }).catch((caught) => toast.error(describeCallableError(caught))),
+            },
+          },
+        ),
+      )
+      .catch((caught) => toast.error(describeCallableError(caught)));
+  }
 
   function deleteLater(kind: EntityKind, entity: Entity) {
     setHidden((current) => new Set(current).add(entity.id));
@@ -211,18 +285,24 @@ export function Library() {
       (entity) =>
         (rigFilter === '' || entity.rigId === rigFilter) &&
         (statusFilter === '' || entity.status === statusFilter) &&
+        (!onlyFavorites || entity.favorite === true) &&
+        (!onlyPublished || entity.status === 'published') &&
         (needle === '' || entity.name.toLowerCase().includes(needle)),
     );
 
     const order = { draft: 0, published: 1, unpublished: 2 };
     return [...list].sort((a, b) => {
+      // Favourites first, whatever the order below.
+      const pinned = Number(b.favorite === true) - Number(a.favorite === true);
+      if (pinned !== 0) return pinned;
       if (sort === 'name') return a.name.localeCompare(b.name, 'ru');
       if (sort === 'status') return order[a.status] - order[b.status];
       return b.createdAt.toMillis() - a.createdAt.toMillis();
     });
-  }, [items, rigFilter, statusFilter, search, sort]);
+  }, [items, rigFilter, statusFilter, search, sort, onlyFavorites, onlyPublished]);
 
-  const filtersActive = rigFilter !== '' || statusFilter !== '' || search !== '';
+  const filtersActive =
+    rigFilter !== '' || statusFilter !== '' || search !== '' || onlyFavorites || onlyPublished;
   const selectedEntities = filtered.filter((entity) => selected.has(entity.id));
   const publishable = selectedEntities.filter((entity) => isReady(tab, entity));
 
@@ -312,6 +392,24 @@ export function Library() {
           onChange={(e) => setSearch(e.target.value)}
           aria-label="Поиск по названию"
         />
+
+        <button
+          type="button"
+          className={onlyFavorites ? 'pill filter on' : 'pill filter'}
+          aria-pressed={onlyFavorites}
+          onClick={() => setOnlyFavorites(!onlyFavorites)}
+        >
+          ★ Избранное
+        </button>
+        <button
+          type="button"
+          className={onlyPublished ? 'pill filter on' : 'pill filter'}
+          aria-pressed={onlyPublished}
+          onClick={() => setOnlyPublished(!onlyPublished)}
+          title="Только то, что доступно по API"
+        >
+          ● В API
+        </button>
 
         <details className="header-menu">
           <summary>Фильтры и выбор нескольких ▾</summary>
@@ -436,6 +534,11 @@ export function Library() {
             onToggle={() => toggle(entity.id)}
             {...(entity.status === 'draft' && entity.version === 0
               ? { onDelete: () => deleteLater(tab, entity) }
+              : {})}
+            onFavorite={() => toggleFavorite(tab, entity)}
+            ready={isReady(tab, entity)}
+            {...(entity.status === 'published' || isReady(tab, entity)
+              ? { onPublishToggle: () => togglePublished(tab, entity) }
               : {})}
           />
         ))}

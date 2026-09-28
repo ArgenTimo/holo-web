@@ -5,6 +5,7 @@ import { useAuth } from './lib/auth';
 import { useCatalogVersion } from './lib/catalog-version';
 import { OUTPUT_FORMATS, PUBLIC_BASE_URL, publicBaseUrlIsUnreachable } from './lib/config';
 import { useConverterHealth } from './lib/converter-status';
+import { useDismissedJobs } from './lib/dismissed-jobs';
 import { countJobs, useActiveJobs } from './lib/jobs';
 
 /**
@@ -15,7 +16,9 @@ export function Header() {
   const { user, signOutOperator } = useAuth();
   const catalogVersion = useCatalogVersion(user !== null);
   const jobs = useActiveJobs(user !== null);
-  const counts = countJobs(jobs);
+  const dismissed = useDismissedJobs();
+  // A failure the operator has looked at no longer counts (Jobs.tsx).
+  const counts = countJobs(jobs.filter((job) => job.status !== 'failed' || !dismissed.has(job.id)));
   const converter = useConverterHealth(user !== null);
   const [copied, setCopied] = useState(false);
 
@@ -51,7 +54,7 @@ export function Header() {
       <span className="spacer" />
 
       {counts.total > 0 && (
-        <NavLink to="/" className={counts.failed > 0 ? 'pill danger' : 'pill busy'}>
+        <NavLink to={counts.failed > 0 ? '/jobs' : '/'} className={counts.failed > 0 ? 'pill danger' : 'pill busy'}>
           {counts.running > 0 && <span className="spinner" aria-hidden />}
           {[
             counts.running > 0 ? `конвертируется: ${counts.running}` : null,

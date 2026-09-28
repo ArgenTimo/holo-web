@@ -10,6 +10,7 @@ import { EntityDetail } from './pages/EntityDetail';
 import { Library } from './pages/Library';
 import { Login } from './pages/Login';
 import { Rigs } from './pages/Rigs';
+import { Jobs } from './pages/Jobs';
 import { Upload } from './pages/Upload';
 
 /** The shortcuts that work anywhere, listed on `?`. */
@@ -49,6 +50,7 @@ function Shell() {
           <Route path="/" element={<Library />} />
           <Route path="/upload" element={<Upload />} />
           <Route path="/rigs" element={<Rigs />} />
+          <Route path="/jobs" element={<Jobs />} />
           <Route path="/models/:id" element={<EntityDetail kind="models" />} />
           <Route path="/animations/:id" element={<EntityDetail kind="animations" />} />
           <Route path="*" element={<Navigate to="/" replace />} />

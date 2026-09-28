@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 import { useShortcuts, type Shortcut } from '../lib/shortcuts';
 import { describeBinding, reportClipBinding } from './clip-binding';
+import { addBoneBody } from './bone-body';
 import { retargetClip } from './retarget';
 import { REFERENCE_HEIGHT_M, createViewerScene, disposeSubtree, type ViewerScene } from './scene';
 
@@ -60,6 +61,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
   const [wireframe, setWireframe] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [capturing, setCapturing] = useState(false);
+  const [boneBody, setBoneBody] = useState(false);
 
   // --- scene lifetime -----------------------------------------------------
   useEffect(() => {
@@ -141,6 +143,8 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
 
         viewer.content.add(gltf.scene);
         rootRef.current = gltf.scene;
+        // An animation file on its own: its skeleton is the body.
+        setBoneBody(addBoneBody(gltf.scene));
 
         const loaded: LoadedClip[] = gltf.animations.map((clip) => ({ clip, source: 'model' }));
 
@@ -363,6 +367,13 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
       {warning && (
         <p className="warning" role="alert">
           {warning}
+        </p>
+      )}
+
+      {boneBody && (
+        <p className="muted small">
+          В файле анимации нет тела — показан её скелет. Выберите модель выше, чтобы увидеть анимацию на
+          персонаже.
         </p>
       )}
 

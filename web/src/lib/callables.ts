@@ -86,6 +86,8 @@ export const saveEntity = httpsCallable<
     loop?: boolean;
     targetHeightM?: number | null;
     keepFileScale?: boolean;
+    autoRig?: boolean;
+    favorite?: boolean;
   },
   { saved: string[] }
 >(functions, 'saveEntity');

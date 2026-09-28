@@ -32,3 +32,4 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0022](0022-usdz-disabled.md) | USDZ is off: not verified on a device — *superseded by 0023* | night T5 |
 | [0023](0023-four-delivery-formats.md) | Four delivery formats: glb, usdz, fbx, obj (obj for models only) | 2026-09-28 |
 | [0024](0024-static-models-and-asset-packs.md) | Static models, asset packs, standard skeletons, sizes fixed by the converter | 2026-09-28 |
+| [0025](0025-second-batch.md) | Hidden rigs kept, alpha from colour cut, missing aux maps warned, basic rig for static models, failures page, favourites | 2026-09-28 |

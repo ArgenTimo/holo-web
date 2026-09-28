@@ -238,6 +238,8 @@ export interface ModelDoc {
    * conversion (autorig.py, decision 0025).
    */
   autoRig?: boolean;
+  /** Pinned by the operator: a star in the library, and a filter. */
+  favorite?: boolean;
 }
 
 export interface AnimationDoc {
@@ -298,6 +300,8 @@ export interface AnimationDoc {
    * conversion (autorig.py, decision 0025).
    */
   autoRig?: boolean;
+  /** Pinned by the operator: a star in the library, and a filter. */
+  favorite?: boolean;
 }
 
 /** `meta/catalog` — the counter behind the catalog `ETag` (03 §3.1). */
