@@ -4,6 +4,7 @@ import { NavLink } from 'react-router-dom';
 import { useAuth } from './lib/auth';
 import { useCatalogVersion } from './lib/catalog-version';
 import { OUTPUT_FORMATS, PUBLIC_BASE_URL, publicBaseUrlIsUnreachable } from './lib/config';
+import { useConverterHealth } from './lib/converter-status';
 import { countJobs, useActiveJobs } from './lib/jobs';
 
 /**
@@ -15,6 +16,7 @@ export function Header() {
   const catalogVersion = useCatalogVersion(user !== null);
   const jobs = useActiveJobs(user !== null);
   const counts = countJobs(jobs);
+  const converter = useConverterHealth(user !== null);
   const [copied, setCopied] = useState(false);
 
   async function copyBaseUrl() {
@@ -59,6 +61,14 @@ export function Header() {
             .filter(Boolean)
             .join(' · ')}
         </NavLink>
+      )}
+
+      {converter && converter.state !== 'ok' && (
+        <span className="pill danger" role="alert" title={converter.message}>
+          {converter.state === 'stale'
+            ? 'Конвертер устарел — перезапустите npm run share'
+            : 'Конвертер не работает — загрузки ждут'}
+        </span>
       )}
 
       {publicBaseUrlIsUnreachable && (

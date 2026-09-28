@@ -10,11 +10,12 @@
 import { hostname } from 'node:os';
 
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { Timestamp, getFirestore } from 'firebase-admin/firestore';
 
 import { PROJECT_ID, STORAGE_BUCKET, newId, useEmulators } from '@holo/shared';
 
 import { blenderVersion } from './blender';
+import { CodeWatch } from './code-watch';
 import { formatsDisagreeWithFunctions, loadConverterConfig } from './config';
 import { runWorkerLoop } from './worker-loop';
 
@@ -58,7 +59,15 @@ async function main(): Promise<void> {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 
-  await runWorkerLoop(deps, { workerId, shouldStop: () => stopping });
+  // Fingerprinted before the first job, so a rebuild from here on is seen.
+  const codeWatch = await CodeWatch.start();
+
+  await runWorkerLoop(deps, {
+    workerId,
+    shouldStop: () => stopping,
+    staleReason: () => codeWatch.staleReason(),
+    status: { blenderVersion: version, startedAt: Timestamp.now() },
+  });
 
   console.log('[converter] остановлен');
   process.exit(0);

@@ -6,6 +6,14 @@
  * the matrix at all.
  */
 
+import { Timestamp } from 'firebase-admin/firestore';
+
+import {
+  CONVERTER_HEARTBEAT_S,
+  CONVERTER_STATUS_DOC,
+  type ConverterStatusDoc,
+} from '@holo/shared';
+
 import { jobFormatsDisagree } from './config';
 import type { PipelineDeps } from './pipeline';
 import { runJob } from './pipeline';
@@ -14,6 +22,13 @@ import { claimNextJob, completeJob, failJob, reclaimExpiredLeases } from './queu
 export interface WorkerLoopOptions {
   workerId: string;
   shouldStop(): boolean;
+  /** Why this worker must not take jobs right now — its code went stale. */
+  staleReason?(): Promise<string | null>;
+  /**
+   * Publish `meta/converter` for the console. The format matrix runs this
+   * loop too, and leaves it out: its worker is not the stand's.
+   */
+  status?: { blenderVersion: string; startedAt: Timestamp };
 }
 
 export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptions): Promise<void> {
@@ -25,8 +40,41 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
     maxAttempts: config.maxAttempts,
   };
 
+  let lastBeat = 0;
+  let reportedStale: string | null = null;
+
+  async function beat(staleReason: string | null): Promise<void> {
+    if (!options.status) return;
+    const doc: ConverterStatusDoc = {
+      workerId,
+      blenderVersion: options.status.blenderVersion,
+      outputFormats: config.outputFormats,
+      startedAt: options.status.startedAt,
+      heartbeatAt: Timestamp.now(),
+      staleReason,
+    };
+    await db.collection(CONVERTER_STATUS_DOC.collection).doc(CONVERTER_STATUS_DOC.id).set(doc);
+    lastBeat = Date.now();
+  }
+
   while (!options.shouldStop()) {
     try {
+      const staleReason = (await options.staleReason?.()) ?? null;
+      if (staleReason !== reportedStale || Date.now() - lastBeat >= CONVERTER_HEARTBEAT_S * 1000) {
+        if (staleReason !== null && reportedStale === null) {
+          console.error(`[converter] ${staleReason}`);
+        }
+        reportedStale = staleReason;
+        await beat(staleReason);
+      }
+
+      // Stale: leave the queue alone. The jobs wait, and the next worker —
+      // started on the new code — takes them (11 §11.5).
+      if (staleReason !== null) {
+        await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
+        continue;
+      }
+
       await reclaimExpiredLeases(db, claimOptions);
       const job = await claimNextJob(db, claimOptions);
 

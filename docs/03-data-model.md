@@ -67,6 +67,17 @@ A job is claimed in a transaction (`queued → running` plus a lease), so two
 workers cannot take the same one. A worker writes nothing back when `uploadId`
 is no longer the draft's `currentUploadId`.
 
+### `meta/converter`
+
+Written by the converter worker every 10 s (`shared/src/converter-status.ts`),
+read by the console's header. Server-written only, like all of `meta`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `workerId`, `blenderVersion`, `outputFormats` | | What is running |
+| `startedAt`, `heartbeatAt` | timestamp | No heartbeat for 45 s → the header says the converter is not running |
+| `staleReason` | string \| null | Set when the worker's code changed on disk after it started; it then takes no jobs (`11` §11.5) |
+
 ### `meta/catalog`
 
 | Field | Type | Notes |

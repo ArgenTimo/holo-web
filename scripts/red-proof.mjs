@@ -1143,6 +1143,28 @@ const MUTATIONS = [
     replace: "      '/rigs-and-more',",
     expectFail: ['describes exactly the routes that are served'],
   },
+  // --- 2026-09-28: a worker rebuilt under itself stops taking jobs.
+  {
+    id: 'stale-code-unnoticed',
+    filter: 'code-watch',
+    guarantee: 'a worker notices its code changed on disk after it started',
+    workspace: '@holo/converter',
+    file: 'workers/converter/src/code-watch.ts',
+    find: '    this.stale = true;\n    return STALE_CODE_MESSAGE;',
+    replace: '    return null;',
+    expectFail: ['is stale once the code on disk differs from what it started with'],
+  },
+  {
+    id: 'stale-worker-claims-jobs',
+    filter: 'worker-loop',
+    guarantee: 'a stale worker leaves the queue for a restarted one',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: 'workers/converter/src/worker-loop.ts',
+    find: '      if (staleReason !== null) {\n        await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));\n        continue;\n      }\n',
+    replace: '',
+    expectFail: ['leaves a queued job alone while its code is stale, and says why'],
+  },
   // --- 2026-09-28: a record's bones against the rig it has now.
   {
     id: 'bones-not-rechecked',

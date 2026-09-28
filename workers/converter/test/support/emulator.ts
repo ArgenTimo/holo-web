@@ -24,12 +24,17 @@ export async function firestoreEmulatorRunning(): Promise<boolean> {
 
 let app: App | null = null;
 
-export function testFirestore(): Firestore {
+/**
+ * @param project a project of the caller's own. Test files run in parallel,
+ *                and two that clear the same collection in the same project
+ *                delete each other's jobs mid-test.
+ */
+export function testFirestore(project: string = TEST_PROJECT): Firestore {
   process.env['FIRESTORE_EMULATOR_HOST'] ??= `127.0.0.1:${EMULATOR_PORTS.firestore}`;
   if (!app) {
     app =
-      getApps().find((candidate) => candidate.name === TEST_PROJECT) ??
-      initializeApp({ projectId: TEST_PROJECT }, TEST_PROJECT);
+      getApps().find((candidate) => candidate.name === project) ??
+      initializeApp({ projectId: project }, project);
   }
   return getFirestore(app);
 }

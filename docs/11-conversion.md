@@ -155,6 +155,16 @@ worker's check of the job, the publish requirements and the UI.
 
 ## 11.5 The queue
 
+> **A worker whose code changed under it takes no jobs.** It fingerprints its
+> own `lib/`, the Blender scripts and `shared/dist` at start, and before each
+> claim checks them again (`workers/converter/src/code-watch.ts`). A rebuild
+> that produced the same bytes does not count; a real change does, and
+> sticks until a restart. The jobs stay `queued`, the header says «Конвертер
+> устарел — перезапустите npm run share», and the restarted worker takes them.
+> Found 2026-09-28: `npm test` rebuilt everything under a running stand, the
+> Functions emulator reloaded the new code at once, the worker kept the old,
+> and every upload failed with a formats error that named neither.
+
 `conversionJobs/{jobId}`:
 
 | Field | Type | Notes |
