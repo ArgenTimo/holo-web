@@ -49,8 +49,4 @@ export async function readStoredBytes(storagePath: string): Promise<Uint8Array> 
   return new Uint8Array(contents);
 }
 
-export const CONTENT_TYPES: Record<string, string> = {
-  glb: 'model/gltf-binary',
-  usdz: 'model/vnd.usdz+zip',
-  png: 'image/png',
-};
+export { FILE_CONTENT_TYPES as CONTENT_TYPES } from '@holo/shared';

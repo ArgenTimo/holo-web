@@ -57,13 +57,7 @@ green "Same origin as the phone:  $PUBLIC_BASE_URL"
 green "Phone health check:        $PUBLIC_BASE_URL/api/v1/health"
 green "Emulator UI (this laptop):  http://127.0.0.1:4000"
 green "Snapshots of the data:     every ${EMULATOR_SNAPSHOT_EVERY_S:-120}s into .emulator-data"
-green "Output formats:            ${OUTPUT_FORMATS:-glb}"
-case ",${OUTPUT_FORMATS:-}," in
-  *usdz*)
-    [ "${HOLO_ENABLE_UNVERIFIED_USDZ:-}" = "1" ] ||
-      red "usdz в OUTPUT_FORMATS проигнорирован: не проверено на устройстве, отключено (decisions/0022)."
-    ;;
-esac
+green "Output formats:            ${OUTPUT_FORMATS:-glb,usdz,fbx,obj} (obj — только модели)"
 echo ""
 
 # shellcheck disable=SC2046

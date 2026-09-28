@@ -12,7 +12,7 @@ import { hostname } from 'node:os';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
-import { PROJECT_ID, STORAGE_BUCKET, USDZ_DISABLED_MESSAGE, newId, useEmulators } from '@holo/shared';
+import { PROJECT_ID, STORAGE_BUCKET, newId, useEmulators } from '@holo/shared';
 
 import { blenderVersion } from './blender';
 import { formatsDisagreeWithFunctions, loadConverterConfig } from './config';
@@ -34,7 +34,6 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  if (config.disabledFormats.length > 0) console.warn(`[converter] ${USDZ_DISABLED_MESSAGE}`);
 
   const disagreement = formatsDisagreeWithFunctions(config);
   if (disagreement) {

@@ -148,7 +148,7 @@ describe('GET /api/v1/catalog?format=', () => {
     expect(response.status).toBe(304);
   });
 
-  it.each(['gltf', 'fbx', 'blend', ''])('rejects format=%j as BAD_REQUEST', async (format) => {
+  it.each(['gltf', 'dae', 'blend', 'zip', ''])('rejects format=%j as BAD_REQUEST', async (format) => {
     const response = await request(app()).get(`/api/v1/catalog?format=${format}`);
 
     expect(response.status).toBe(400);

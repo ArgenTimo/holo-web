@@ -10,11 +10,10 @@ import { resolveOutputFormats, type RuntimeFormat } from '@holo/shared';
  */
 export const PUBLIC_BASE_URL: string = __PUBLIC_BASE_URL__;
 
-/** With USDZ switched off unless the build was given the flag (decision 0022). */
+/** All of them for a model; `formatsForKind` narrows it for an animation. */
 export const OUTPUT_FORMATS: RuntimeFormat[] = resolveOutputFormats({
   OUTPUT_FORMATS: __OUTPUT_FORMATS__,
-  HOLO_ENABLE_UNVERIFIED_USDZ: __HOLO_ENABLE_UNVERIFIED_USDZ__,
-}).formats;
+});
 
 /**
  * True when `PUBLIC_BASE_URL` is set to something the phone cannot resolve.

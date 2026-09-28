@@ -1,7 +1,8 @@
 # 0022 — USDZ is off: not verified on a device
 
-**Stage:** night 2026-09-22 (T5) · **Status:** accepted (decided by the owner in
-the night-run brief) · **Reversible:** yes — `HOLO_ENABLE_UNVERIFIED_USDZ=1`
+**Stage:** night 2026-09-22 (T5) · **Status:** **superseded** by
+[0023](0023-four-delivery-formats.md) on 2026-09-28 — the owner asked for USDZ;
+the flag below no longer exists. Kept as the record of why it was off.
 
 ## Decision
 

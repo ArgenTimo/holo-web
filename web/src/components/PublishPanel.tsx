@@ -29,6 +29,8 @@ const ROLE_LABEL: Record<string, string> = {
   thumbnail: 'превью',
   glb: 'выход · glb',
   usdz: 'выход · usdz',
+  fbx: 'выход · fbx',
+  obj: 'выход · obj (.zip)',
 };
 
 /**

@@ -11,7 +11,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { newModelDoc, type ConversionJobDoc, type ModelDoc } from '@holo/shared';
+import { newAnimationDoc, newModelDoc, type ConversionJobDoc, type ModelDoc } from '@holo/shared';
 
 import { applyIntake, type IntakeDependencies } from '../src/lib/intake-store';
 import { decideIntake } from '../src/lib/upload-intake';
@@ -90,6 +90,27 @@ describe.skipIf(!running)('applyIntake', () => {
         attempt: 0,
       });
       expect(outcome.jobId).toBe(queued[0]!.id);
+    });
+
+    // 11 §11.4: an animation is never produced as obj, so its job never asks.
+    it('queues an animation without obj, and a model with it', async () => {
+      const all: IntakeDependencies = { ...deps, outputFormats: ['glb', 'usdz', 'fbx', 'obj'] };
+      await db
+        .collection('animations')
+        .doc('anim_intake_test')
+        .set({ ...newAnimationDoc({ name: 'Сядь' }, Timestamp.now()), currentUploadId: 'up_a' });
+      await seedModel('up_m');
+
+      const animationPath = 'drafts/animations/anim_intake_test/up_a/source.fbx';
+      const modelPath = `drafts/models/${MODEL_ID}/up_m/source.fbx`;
+      await applyIntake(all, decideIntake(animationPath, 4096), animationPath);
+      await applyIntake(all, decideIntake(modelPath, 4096), modelPath);
+
+      const byKind = Object.fromEntries((await jobs()).map((job) => [job.entityType, job.targetFormats]));
+      expect(byKind).toEqual({
+        animations: ['glb', 'usdz', 'fbx'],
+        models: ['glb', 'usdz', 'fbx', 'obj'],
+      });
     });
 
     it('sets validation back to pending and clears the previous canonical', async () => {

@@ -7,11 +7,34 @@
  */
 
 import type { RuntimeFormat } from './catalog';
+import type { EntityKind } from './domain';
 
-/** The formats the converter knows how to produce. */
-export const RUNTIME_FORMATS = ['glb', 'usdz'] as const;
+/** The formats the converter knows how to produce, in their canonical order. */
+export const RUNTIME_FORMATS = ['glb', 'usdz', 'fbx', 'obj'] as const;
 
-export const DEFAULT_OUTPUT_FORMATS: readonly RuntimeFormat[] = ['glb'];
+/** Every format: what a client gets unless `OUTPUT_FORMATS` narrows it. */
+export const DEFAULT_OUTPUT_FORMATS: readonly RuntimeFormat[] = RUNTIME_FORMATS;
+
+/**
+ * Which formats can carry which kind of record (11 §11.4).
+ *
+ * An animation is a skeleton and its clips; OBJ has neither, so an animation
+ * is never offered, required or produced as `obj`. Every other format carries
+ * both kinds.
+ */
+export const FORMATS_BY_KIND: Readonly<Record<EntityKind, readonly RuntimeFormat[]>> = {
+  models: ['glb', 'usdz', 'fbx', 'obj'],
+  animations: ['glb', 'usdz', 'fbx'],
+};
+
+/**
+ * `OUTPUT_FORMATS` as it applies to one kind: what the converter produces for
+ * it and what publishing it requires. The one place that says `obj` is for
+ * models only, so the worker, the publish check and the UI cannot disagree.
+ */
+export function formatsForKind(kind: EntityKind, formats: readonly RuntimeFormat[]): RuntimeFormat[] {
+  return formats.filter((format) => FORMATS_BY_KIND[kind].includes(format));
+}
 
 export function isRuntimeFormat(value: string): value is RuntimeFormat {
   return (RUNTIME_FORMATS as readonly string[]).includes(value);
@@ -54,39 +77,35 @@ export function parseOutputFormats(raw: string | undefined): RuntimeFormat[] {
 }
 
 /**
- * The switch that lets `usdz` into `OUTPUT_FORMATS` at all.
+ * The stored and served filename of an output: `model.glb`, `animation.fbx`.
  *
- * USDZ is **disabled**: it has never been checked on a device, and with models
- * and animations as separate entities it is not a working delivery — a USDZ
- * carries one clip bound to its own skeleton, and the matrix showed a clip lost
- * on the way in (11 §11.8, decision 0022). The export code stays, behind this
- * flag, for when someone can test it on an iPhone.
+ * `obj` is `model.obj.zip`: OBJ cannot embed its material or its textures, so
+ * the three travel together, and the name says what is inside.
  */
-export const UNVERIFIED_USDZ_FLAG = 'HOLO_ENABLE_UNVERIFIED_USDZ';
-
-export const USDZ_DISABLED_MESSAGE =
-  `usdz в OUTPUT_FORMATS проигнорирован: не проверено на устройстве, отключено ` +
-  `(decisions/0022). Включить можно только явно: ${UNVERIFIED_USDZ_FLAG}=1.`;
-
-export interface ResolvedOutputFormats {
-  /** What is actually required and produced. */
-  formats: RuntimeFormat[];
-  /** Listed in `OUTPUT_FORMATS` but switched off — say so at startup. */
-  disabled: RuntimeFormat[];
+export function outputFilename(kind: EntityKind, format: RuntimeFormat): string {
+  const stem = kind === 'models' ? 'model' : 'animation';
+  return format === 'obj' ? `${stem}.obj.zip` : `${stem}.${format}`;
 }
+
+/** What `/files` sends for each served extension; the last one decides. */
+export const FILE_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  glb: 'model/gltf-binary',
+  usdz: 'model/vnd.usdz+zip',
+  // No registered type; octet-stream is what every FBX consumer expects.
+  fbx: 'application/octet-stream',
+  zip: 'application/zip',
+  png: 'image/png',
+};
 
 /**
  * `OUTPUT_FORMATS` as every reader must apply it: the functions, the worker
- * and the web build. One function, so the three cannot disagree about USDZ.
+ * and the web build. One function, so the three cannot disagree.
+ *
+ * usdz was switched off behind a flag until 2026-09-28 (decision 0022); the
+ * owner asked for it, and decision 0023 turned it back on.
  */
-export function resolveOutputFormats(
-  env: Record<string, string | undefined>,
-): ResolvedOutputFormats {
-  const listed = parseOutputFormats(env['OUTPUT_FORMATS']);
-  const usdzAllowed = env[UNVERIFIED_USDZ_FLAG] === '1';
-  const disabled: RuntimeFormat[] = usdzAllowed ? [] : listed.filter((format) => format === 'usdz');
-  const formats = listed.filter((format) => !disabled.includes(format));
-  return { formats: formats.length > 0 ? formats : [...DEFAULT_OUTPUT_FORMATS], disabled };
+export function resolveOutputFormats(env: Record<string, string | undefined>): RuntimeFormat[] {
+  return parseOutputFormats(env['OUTPUT_FORMATS']);
 }
 
 /** Order-insensitive equality of two format sets. */

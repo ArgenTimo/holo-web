@@ -23,18 +23,16 @@ PUBLIC_BASE_URL=http://192.168.1.20:5000
 OPERATOR_EMAIL=operator@holo.local
 OPERATOR_PASSWORD=change-me
 
-# Runtime formats the phone is offered (11 §11.4). Comma-separated, from
-# glb,usdz. Widening this makes existing records unpublishable until they are
+# Delivery formats the API offers (11 §11.4). Comma-separated, from
+# glb,usdz,fbx,obj; empty means all four. obj is produced for models only.
+# Widening this makes existing records unpublishable until they are
 # regenerated — that is deliberate.
 #
 # Read at startup by BOTH the functions and the converter worker, so changing it
 # means restarting `npm run dev`, not just editing this file. If the two ever
 # disagree, the worker refuses to start, and refuses any job queued under the
 # other set, saying which (T5).
-#
-# usdz is DISABLED (decisions/0022): listed here it is ignored with a warning,
-# unless HOLO_ENABLE_UNVERIFIED_USDZ=1 — not verified on a device.
-OUTPUT_FORMATS=glb
+OUTPUT_FORMATS=glb,usdz,fbx,obj
 
 # Seconds between snapshots of the emulator data; 0 disables (§8.6).
 EMULATOR_SNAPSHOT_EVERY_S=120

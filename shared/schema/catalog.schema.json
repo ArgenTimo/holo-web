@@ -206,9 +206,11 @@
       "type": "string",
       "enum": [
         "glb",
-        "usdz"
+        "usdz",
+        "fbx",
+        "obj"
       ],
-      "description": "Runtime formats the phone may be handed. `.blend` is deliberately absent."
+      "description": "Delivery formats a client may be handed (11 §11.4). `.blend` is deliberately absent. `obj` is a `.zip` — the `.obj`, its `.mtl` and the textures — and exists for models only: OBJ carries neither a skeleton nor an animation."
     },
     "CatalogAnimation": {
       "type": "object",

@@ -5,15 +5,19 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { resolveOutputFormats, sameOutputFormats, type RuntimeFormat } from '@holo/shared';
+import {
+  formatsForKind,
+  resolveOutputFormats,
+  sameOutputFormats,
+  type EntityKind,
+  type RuntimeFormat,
+} from '@holo/shared';
 
 export interface ConverterConfig {
   blenderBin: string;
   /** Seconds before a job is killed and becomes eligible for its one retry. */
   timeoutS: number;
   outputFormats: RuntimeFormat[];
-  /** Listed in `OUTPUT_FORMATS` but switched off (decision 0022). */
-  disabledFormats: RuntimeFormat[];
   /** Directory holding normalize.py and friends. */
   blenderScriptsDir: string;
   /** How often the queue is polled when it was empty. */
@@ -33,9 +37,7 @@ export function loadConverterConfig(env: NodeJS.ProcessEnv = process.env): Conve
   return {
     blenderBin: env['BLENDER_BIN'] || 'blender',
     timeoutS,
-    ...(({ formats, disabled }) => ({ outputFormats: formats, disabledFormats: disabled }))(
-      resolveOutputFormats(env),
-    ),
+    outputFormats: resolveOutputFormats(env),
     // `__dirname` is `lib/` after the build; the scripts sit beside it in the
     // package, not inside the compiled output.
     blenderScriptsDir: resolve(__dirname, '../blender'),
@@ -81,7 +83,7 @@ export function formatsDisagreeWithFunctions(
 ): string | null {
   const functionsEnv = readEnvFile(functionsEnvPath);
   if (functionsEnv === null) return null;
-  const theirs = resolveOutputFormats(functionsEnv).formats;
+  const theirs = resolveOutputFormats(functionsEnv);
   if (sameOutputFormats(theirs, config.outputFormats)) return null;
   return (
     `OUTPUT_FORMATS расходится: функции работают с «${theirs.join(',')}», ` +
@@ -96,13 +98,17 @@ export function formatsDisagreeWithFunctions(
  * formats this worker was not started with.
  */
 export function jobFormatsDisagree(
+  kind: EntityKind,
   targetFormats: readonly RuntimeFormat[],
   config: Pick<ConverterConfig, 'outputFormats'>,
 ): string | null {
-  if (sameOutputFormats(targetFormats, config.outputFormats)) return null;
+  // An animation job never asks for obj (FORMATS_BY_KIND): compare it with
+  // what this worker would produce for an animation, not with the whole set.
+  const expected = formatsForKind(kind, config.outputFormats);
+  if (sameOutputFormats(targetFormats, expected)) return null;
   return (
     `Задача поставлена с форматами «${targetFormats.join(',')}», а конвертер запущен ` +
-    `с «${config.outputFormats.join(',')}» — OUTPUT_FORMATS менялся без перезапуска. ` +
+    `с «${expected.join(',')}» — OUTPUT_FORMATS менялся без перезапуска. ` +
     'Перезапустите `npm run dev` и загрузите файл заново.'
   );
 }

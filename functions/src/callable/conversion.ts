@@ -11,6 +11,7 @@ import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 
 import {
   commandFromClipName,
+  formatsForKind,
   newAnimationDoc,
   newId,
   type AnimationDoc,
@@ -151,7 +152,7 @@ export const regenerateOutputs = onCall<RegenerateRequest>(
             mode: reconvert ? 'normalize' : 'regenerate_outputs',
             sourcePath: input.path,
             sourceFormat,
-            targetFormats: formats,
+            targetFormats: formatsForKind(target.kind, formats),
             clipName: null,
           },
           now,
@@ -252,7 +253,7 @@ export const extractClips = onCall<ExtractClipsRequest>(
             // The model's canonical GLB is the input.
             sourcePath: canonical.path,
             sourceFormat: 'glb',
-            targetFormats: formats,
+            targetFormats: formatsForKind('animations', formats),
             clipName: clip.clipName,
           },
           now,

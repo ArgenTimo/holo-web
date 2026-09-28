@@ -9,7 +9,7 @@
 
 import type { EntityKind, FileSet, RigDoc, TimestampLike } from './domain';
 import type { GlbInspectionResult } from './glb-inspection';
-import { missingOutputFormats } from './output-formats';
+import { formatsForKind, missingOutputFormats } from './output-formats';
 import type { RuntimeFormat } from './catalog';
 import {
   VALIDATION_THRESHOLDS,
@@ -280,7 +280,12 @@ export function publishBlockers(input: PublishCheckInput): PublishBlocker[] {
     });
   }
 
-  const missing = missingOutputFormats(input.files.outputs, input.requiredFormats);
+  // `obj` is required of models only (FORMATS_BY_KIND): an animation has no
+  // OBJ, and asking for one would make every animation unpublishable.
+  const missing = missingOutputFormats(
+    input.files.outputs,
+    formatsForKind(input.kind, input.requiredFormats),
+  );
   for (const format of missing) {
     blockers.push({
       code: 'OUTPUT_FORMAT_MISSING',

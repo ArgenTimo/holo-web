@@ -119,24 +119,31 @@ to every source, which is both simpler and strictly safer.
 ## 11.4 Output formats
 
 `OUTPUT_FORMATS` is configuration, not code. It is a comma-separated list in
-`.env`; supported values are `glb` and `usdz`; the default is `glb`.
-
-> **USDZ is disabled** (decision 0022): *не проверено на устройстве, отключено.*
-> `usdz` in `OUTPUT_FORMATS` is ignored with a warning at startup unless
-> `HOLO_ENABLE_UNVERIFIED_USDZ=1`. The functions, the worker and the web build
-> apply this through one function, `resolveOutputFormats` in `shared`, so they
-> cannot disagree about it. The export code (`export_usdz.py`) is kept.
+`.env`; supported values are `glb`, `usdz`, `fbx` and `obj`; the default is all
+four (decision 0023).
 
 ```
-OUTPUT_FORMATS=glb,usdz
-HOLO_ENABLE_UNVERIFIED_USDZ=1   # without this line usdz is ignored
+OUTPUT_FORMATS=glb,usdz,fbx,obj
 ```
+
+| Format | Model | Animation | File | Produced by |
+|---|---|---|---|---|
+| `glb` | yes | yes | `model.glb` / `animation.glb` | the canonical GLB itself |
+| `usdz` | yes | yes | `….usdz` — one clip (§11.8) | `export_usdz.py` |
+| `fbx` | yes | yes | `….fbx` — textures embedded, one take per clip | `export_format.py` |
+| `obj` | yes | **no** | `model.obj.zip` — `.obj`, `.mtl`, textures | `export_format.py`, zipped by the worker |
+
+**`obj` is never produced, required or offered for an animation**: OBJ has no
+skeleton and no animation. `FORMATS_BY_KIND` in `shared/src/output-formats.ts`
+is the one place that says so; `formatsForKind` applies it to the job, the
+worker's check of the job, the publish requirements and the UI.
 
 - The value is read at startup by the functions (which decide what publishing
   requires) and by the worker (which decides what to produce), so a change
   takes effect on the next `npm run dev`, not on the next save.
 - Each output is produced from the canonical GLB by a Blender export.
-- **Publishing requires every format in `OUTPUT_FORMATS` to be present.** A
+- **Publishing requires every format in `OUTPUT_FORMATS` that applies to the
+  record's kind to be present.** A
   record that predates a widened set fails publish with `OUTPUT_FORMAT_MISSING`
   and shows «не хватает формата usdz» until it is regenerated.
 - «Перегенерировать выходные форматы» is available for one record and for all
@@ -271,8 +278,9 @@ phone.
 
 ## 11.8 USDZ — verified, and the part that is not
 
-> **Disabled since 2026-09-22** (decision 0022). What follows is kept as the
-> record of what was measured, for whoever turns it back on.
+> Disabled on 2026-09-22 (decision 0022), **on again since 2026-09-28**
+> (decision 0023), at the owner's request. Still never opened on a device; the
+> one-clip limit below still holds.
 
 Measured on **Blender 5.2.2 LTS** (the version installed locally), by exporting
 a generated skinned mesh with two actions and a packed texture, then importing
@@ -363,6 +371,36 @@ Verified result: two actions produced two clips (`Sit_Down`, `Wave_Hand`, 2.000 
 each, 9 channels), one skin with joints `Hips`, `Spine`, `Head`, one material
 and one 424-byte embedded PNG, 28 triangles. `@gltf-transform/core` reads all of
 it — the same parser the extraction step uses.
+
+### FBX output — `bpy.ops.export_scene.fbx` (`export_format.py`)
+
+| Flag | Value | Why not the default |
+|---|---|---|
+| `add_leaf_bones` | `False` | **Default is `True`.** Adds `Head_end` and friends — bones the rig does not have (04 §4.6) |
+| `bake_anim_use_nla_strips` | `True` | Each clip is put in its own NLA strip named as the clip; the take is named after the strip |
+| `bake_anim_use_all_actions` | `False` | **Default is `True`**, which names every take `Rig|Idle_Breathe` — the name Unity shows |
+| `path_mode`, `embed_textures` | `'COPY'`, `True` | **Default does not embed.** The `.fbx` alone carries its textures |
+| `axis_forward`, `axis_up` | `'-Z'`, `'Y'` | Y-up, as glTF and Unity |
+| `apply_scale_options` | `'FBX_SCALE_ALL'` | Keeps metres metres on re-import |
+
+Before the export: the glTF importer's hidden bone-display `Icosphere` is
+dropped (the FBX exporter does not skip hidden objects), and the importer's own
+NLA tracks are removed (a strip given a taken name becomes `Idle_Breathe.001`).
+Verified by re-import: 74 triangles, bones `Head Hips Spine`, takes
+`Idle_Breathe` and `Sit_Down`, 64 px texture embedded; an animation has no mesh.
+
+### OBJ output — `bpy.ops.wm.obj_export` (`export_format.py`)
+
+| Flag | Value | Why |
+|---|---|---|
+| `export_animation` | `False` | OBJ has no animation; the rest pose is exported |
+| `path_mode` | `'STRIP'` | The `.mtl` names the texture without a path. `'RELATIVE'` wrote `../../../../skin_diffuse.png` — relative to a `.blend` that does not exist |
+| `export_triangulated_mesh` | `True` | Triangles, as every other output |
+| `forward_axis`, `up_axis` | `'NEGATIVE_Z'`, `'Y'` | Y-up |
+
+The textures are written beside `model.obj`; the worker packs the directory
+into `model.obj.zip` with a fixed timestamp, so the same export gives the same
+bytes and the same `content_hash`.
 
 ### USDZ output — `bpy.ops.wm.usd_export`
 

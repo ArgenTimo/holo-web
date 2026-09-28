@@ -27,16 +27,13 @@ async function functionsEnv(body: string): Promise<string> {
   return path;
 }
 
-describe('the worker’s OUTPUT_FORMATS (decision 0022)', () => {
-  it('switches usdz off unless the flag says otherwise', () => {
-    const config = loadConverterConfig({ OUTPUT_FORMATS: 'glb,usdz' });
-    expect(config.outputFormats).toEqual(['glb']);
-    expect(config.disabledFormats).toEqual(['usdz']);
+describe('the worker’s OUTPUT_FORMATS (decision 0023)', () => {
+  it('produces what OUTPUT_FORMATS lists, usdz included', () => {
+    expect(loadConverterConfig({ OUTPUT_FORMATS: 'glb,usdz' }).outputFormats).toEqual(['glb', 'usdz']);
   });
 
-  it('produces usdz only behind the flag', () => {
-    const config = loadConverterConfig({ OUTPUT_FORMATS: 'glb,usdz', HOLO_ENABLE_UNVERIFIED_USDZ: '1' });
-    expect(config.outputFormats).toEqual(['glb', 'usdz']);
+  it('produces every format when OUTPUT_FORMATS is unset', () => {
+    expect(loadConverterConfig({}).outputFormats).toEqual(['glb', 'usdz', 'fbx', 'obj']);
   });
 });
 
@@ -47,16 +44,18 @@ describe('formatsDisagreeWithFunctions', () => {
   });
 
   it('refuses to start when the functions were given another set, and says what to do', async () => {
-    const path = await functionsEnv('OUTPUT_FORMATS=glb,usdz\nHOLO_ENABLE_UNVERIFIED_USDZ=1\n');
+    const path = await functionsEnv('OUTPUT_FORMATS=glb,usdz\n');
     const reason = formatsDisagreeWithFunctions({ outputFormats: ['glb'] }, path);
     expect(reason).toContain('glb,usdz');
     expect(reason).toContain('npm run dev');
   });
 
-  // Both sides apply the same rule, so usdz switched off on both is agreement.
-  it('agrees when both sides dropped usdz the same way', async () => {
-    const path = await functionsEnv('OUTPUT_FORMATS=glb,usdz\n');
-    expect(formatsDisagreeWithFunctions({ outputFormats: ['glb'] }, path)).toBeNull();
+  // Both sides apply the same default, so an unset value is agreement.
+  it('agrees when both sides fell back to the default', async () => {
+    const path = await functionsEnv('OUTPUT_FORMATS=\n');
+    expect(
+      formatsDisagreeWithFunctions({ outputFormats: ['glb', 'usdz', 'fbx', 'obj'] }, path),
+    ).toBeNull();
   });
 
   it('has nothing to compare with outside a local stand', () => {
@@ -66,10 +65,18 @@ describe('formatsDisagreeWithFunctions', () => {
 
 describe('jobFormatsDisagree', () => {
   it('runs a job queued with the worker’s own set', () => {
-    expect(jobFormatsDisagree(['glb'], { outputFormats: ['glb'] })).toBeNull();
+    expect(jobFormatsDisagree('models', ['glb'], { outputFormats: ['glb'] })).toBeNull();
   });
 
   it('refuses a job queued under a set the worker was not started with', () => {
-    expect(jobFormatsDisagree(['glb', 'usdz'], { outputFormats: ['glb'] })).toContain('перезапуска');
+    expect(jobFormatsDisagree('models', ['glb', 'usdz'], { outputFormats: ['glb'] })).toContain('перезапуска');
+  });
+
+  // The functions queue an animation without obj (FORMATS_BY_KIND); that is
+  // the worker's own set for an animation, not a disagreement.
+  it('runs an animation job queued without obj', () => {
+    const all = { outputFormats: ['glb', 'usdz', 'fbx', 'obj'] as const };
+    expect(jobFormatsDisagree('animations', ['glb', 'usdz', 'fbx'], { outputFormats: [...all.outputFormats] })).toBeNull();
+    expect(jobFormatsDisagree('models', ['glb', 'usdz', 'fbx'], { outputFormats: [...all.outputFormats] })).toContain('перезапуска');
   });
 });

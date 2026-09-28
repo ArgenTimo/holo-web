@@ -108,7 +108,8 @@ Postman.
 | `GET BASE/api/v1/models/{id}` | One model |
 | `GET BASE/api/v1/animations?rig_id={id}` | Animations, optionally for one rig |
 | `GET BASE/api/v1/rigs` | Rigs used by published content |
-| the `url` of any file in the catalog | The file itself (`model/gltf-binary` for `.glb`, `image/png` for thumbnails) |
+| the `url` of any file in the catalog | The file itself |
+| `GET BASE/api/v1/catalog?format=fbx` | The same, with only one format in every `files` list |
 
 ```bash
 curl -s BASE/api/v1/catalog | jq '.models[] | {id, name, rig_id, glb: .files[0].url}'
@@ -116,12 +117,24 @@ curl -s BASE/api/v1/catalog | jq '.animations[] | {id, name, command, rig_id}'
 curl -O "<a files[].url from the catalog>"
 ```
 
+- **Every model comes in four formats, every animation in three.** Each entry's
+  `files` lists them; pick by `format`:
+
+  | `format` | File | Model | Animation |
+  |---|---|---|---|
+  | `glb` | `model.glb` — glTF binary, textures inside | yes | yes |
+  | `fbx` | `model.fbx` — textures embedded, one take per clip | yes | yes |
+  | `usdz` | `model.usdz` — Apple's format; carries **one** clip | yes | yes |
+  | `obj` | `model.obj.zip` — `model.obj` + `model.mtl` + textures; rest pose, no skeleton | yes | **no** — OBJ cannot hold an animation |
+
+  `?format=obj` on the catalog therefore lists models only.
 - **Models and animations are separate files.** A model is a skinned
-  character in glTF binary (`.glb`). An animation is a `.glb` with a skeleton
-  and one clip, no mesh. Play an animation on a model **only when their
-  `rig_id` match** — bone names are identical then, so a glTF loader can bind
-  the clip to the model's skeleton by name (e.g. three.js `AnimationMixer` on
-  the model's scene with the clip from the animation file).
+  character. An animation is the same skeleton with its clips, no mesh. Play
+  an animation on a model **only when their `rig_id` match** — bone names are
+  identical then, so a loader can bind the clip to the model's skeleton by
+  name (three.js: `AnimationMixer` on the model's scene with the clip from the
+  animation's `.glb`; Unity: the model's `.fbx` and the animation's `.fbx` on
+  the same avatar).
 - **Use `command` to refer to an animation in code**, not `name` or `id`.
   Names are for display and may change.
 - **Files never change once published.** A file URL always returns the same

@@ -20,7 +20,9 @@ all formats beats a special case.
 |---|---|---|---|
 | **Canonical GLB** | The single derived truth: preview, metadata, validation, hash | As the `glb` output | Yes |
 | **GLB output** | Runtime | Yes | Yes |
-| **USDZ output** | Runtime, generated from the canonical GLB | Yes | Structural check only (`11` §11.8) |
+| **USDZ output** | Runtime, generated from the canonical GLB. One clip | Yes | Structural check only (`11` §11.8) |
+| **FBX output** | Runtime, generated from the canonical GLB. Textures embedded | Yes | Re-import in tests (`11` §11.10) |
+| **OBJ output** | `model.obj.zip`: `.obj` + `.mtl` + textures. **Models only** — no skeleton, no animation | Yes | Re-import in tests (`11` §11.10) |
 | **Source** | Archive for re-export, any format | **Never** | Only by the converter |
 | **PNG** | Thumbnail | Yes | Size check only |
 

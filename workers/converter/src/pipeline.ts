@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 
 import {
+  outputFilename,
   validateContent,
   type ConversionJobDoc,
   type EntityKind,
@@ -25,7 +26,7 @@ import { describeBlenderFailure, runBlender, type BlenderRun } from './blender';
 import type { ConverterConfig } from './config';
 import { inspectGlb, toAnimationMetadata, toModelMetadata } from './gltf-metadata';
 import { CONTENT_TYPES, downloadToFile, readStoredBytes, uploadFile } from './storage';
-import { ZipContentError, extractArchive, withWorkspace } from './workspace';
+import { ZipContentError, extractArchive, withWorkspace, zipDirectory } from './workspace';
 
 export interface JobFailure {
   code: ValidationCode;
@@ -50,9 +51,6 @@ function canonicalFilename(kind: EntityKind): string {
   return kind === 'models' ? 'model.glb' : 'animation.glb';
 }
 
-function outputFilename(kind: EntityKind, format: RuntimeFormat): string {
-  return `${kind === 'models' ? 'model' : 'animation'}.${format}`;
-}
 
 function draftPath(job: ConversionJobDoc, filename: string): string {
   return `drafts/${job.entityType}/${job.entityId}/${job.uploadId}/${filename}`;
@@ -121,11 +119,14 @@ async function produceOutputs(
     }
 
     const localPath = join(workDir, outputFilename(job.entityType, format));
+    // obj is written into a directory — the .obj, its .mtl and the textures —
+    // and packed into `localPath` below; the others are one file each.
+    const exportPath = format === 'obj' ? join(workDir, 'obj-export') : localPath;
     const run = await runBlender({
       blenderBin: deps.config.blenderBin,
       scriptsDir: deps.config.blenderScriptsDir,
-      script: 'export_usdz.py',
-      params: { input_path: canonicalLocal, output_path: localPath },
+      script: format === 'usdz' ? 'export_usdz.py' : 'export_format.py',
+      params: { input_path: canonicalLocal, output_path: exportPath, format },
       timeoutS: deps.config.timeoutS,
     });
     lastRun = run;
@@ -141,6 +142,8 @@ async function produceOutputs(
         },
       };
     }
+
+    if (format === 'obj') await zipDirectory(exportPath, localPath);
 
     const uploaded = await uploadFile(
       localPath,

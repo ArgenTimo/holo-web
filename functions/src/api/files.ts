@@ -10,7 +10,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { Request, Response } from 'express';
 import { getStorage } from 'firebase-admin/storage';
 
-import type { EntityKind, FileRef, FileSet, ModelDoc } from '@holo/shared';
+import { FILE_CONTENT_TYPES, type EntityKind, type FileRef, type FileSet, type ModelDoc } from '@holo/shared';
 
 import { collectionFor } from '../lib/collections';
 import { notFound } from './errors';
@@ -18,16 +18,11 @@ import { notFound } from './errors';
 /** A year, as 05 §5.3 specifies: a published path never changes. */
 export const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
 
-const CONTENT_TYPES: Record<string, string> = {
-  glb: 'model/gltf-binary',
-  usdz: 'model/vnd.usdz+zip',
-  png: 'image/png',
-};
 
 function contentTypeFor(filename: string): string {
   const dot = filename.lastIndexOf('.');
   const extension = dot === -1 ? '' : filename.slice(dot + 1).toLowerCase();
-  return CONTENT_TYPES[extension] ?? 'application/octet-stream';
+  return FILE_CONTENT_TYPES[extension] ?? 'application/octet-stream';
 }
 
 function findInFileSet(files: FileSet | null | undefined, path: string): FileRef | null {

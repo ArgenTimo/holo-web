@@ -57,7 +57,9 @@ Only **published** content is ever returned.
       },
       "files": [
         { "format": "glb",  "url": "...", "content_hash": "sha256:...", "size_bytes": 12345678 },
-        { "format": "usdz", "url": "...", "content_hash": "sha256:...", "size_bytes": 11223344 }
+        { "format": "usdz", "url": "...", "content_hash": "sha256:...", "size_bytes": 11223344 },
+        { "format": "fbx",  "url": ".../v3/model.fbx", "content_hash": "sha256:...", "size_bytes": 13000000 },
+        { "format": "obj",  "url": ".../v3/model.obj.zip", "content_hash": "sha256:...", "size_bytes": 9000000 }
       ],
       "published_at": "2026-09-21T13:50:02Z"
     }
@@ -91,8 +93,9 @@ Only **published** content is ever returned.
   returned entries reference;
 - `thumbnail` is unaffected — it is a PNG, not a runtime format.
 
-Accepted values are the runtime formats, `glb` and `usdz`. Anything else is
-`BAD_REQUEST`. Without the parameter the response is exactly as before, so this
+Accepted values are the delivery formats, `glb`, `usdz`, `fbx` and `obj`
+(decision 0023). Anything else is `BAD_REQUEST`. `obj` exists for models only —
+OBJ has no skeleton or animation — so `?format=obj` returns no animations. Without the parameter the response is exactly as before, so this
 is an additive change: an app that never sends it sees no difference.
 
 It exists so an app that can load exactly one format does not have to filter
@@ -145,7 +148,7 @@ are support and diagnostics.
 | Resource | Header | Behaviour |
 |---|---|---|
 | `/catalog` | `ETag: "c17"`, or `"c17.usdz"` with `?format=usdz` | `If-None-Match` equal → `304` with empty body |
-| `/files/...` | `ETag` = content hash, `Cache-Control: public, max-age=31536000, immutable` | Safe to cache forever: published paths never change |
+| `/files/...` | `ETag` = content hash, `Cache-Control: public, max-age=31536000, immutable` | Safe to cache forever: published paths never change. `Content-Type`: `model/gltf-binary`, `model/vnd.usdz+zip`, `application/octet-stream` (`.fbx`), `application/zip` (`.obj.zip`), `image/png` |
 | everything else | `Cache-Control: no-cache` | |
 
 The format is part of the `ETag` because the two responses are different

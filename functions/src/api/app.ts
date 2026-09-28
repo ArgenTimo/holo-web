@@ -9,6 +9,7 @@
 import express, { type Express, type Router } from 'express';
 
 import {
+  RUNTIME_FORMATS,
   isRuntimeFormat,
   type AnimationsResponse,
   type HealthResponse,
@@ -54,7 +55,7 @@ function buildV1Router(deps: ApiDependencies): Router {
   function readFormat(raw: unknown): RuntimeFormat | undefined {
     if (raw === undefined) return undefined;
     if (typeof raw !== 'string' || !isRuntimeFormat(raw)) {
-      throw badRequest(`Unknown format: ${String(raw)}. Expected glb or usdz.`);
+      throw badRequest(`Unknown format: ${String(raw)}. Expected one of ${RUNTIME_FORMATS.join(', ')}.`);
     }
     return raw;
   }

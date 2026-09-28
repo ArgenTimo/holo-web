@@ -10,7 +10,7 @@ import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore'
 
 import {
   newId,
-  USDZ_DISABLED_MESSAGE,
+  formatsForKind,
   resolveOutputFormats,
   type ConversionJobDoc,
   type FileRef,
@@ -97,7 +97,7 @@ async function recordSource(
       mode: 'normalize',
       sourcePath: path,
       sourceFormat: format,
-      targetFormats: [...deps.outputFormats],
+      targetFormats: formatsForKind(location.kind, deps.outputFormats),
       clipName: null,
       status: 'queued',
       attempt: 0,
@@ -194,17 +194,7 @@ export async function applyIntake(
   }
 }
 
-/**
- * Reads `OUTPUT_FORMATS` from the environment, failing loudly on a typo, with
- * USDZ switched off unless explicitly enabled (decision 0022).
- */
+/** Reads `OUTPUT_FORMATS` from the environment, failing loudly on a typo. */
 export function outputFormatsFromEnv(env: NodeJS.ProcessEnv = process.env): RuntimeFormat[] {
-  const resolved = resolveOutputFormats(env);
-  if (resolved.disabled.length > 0 && !warnedAboutDisabled) {
-    warnedAboutDisabled = true;
-    console.warn(`[config] ${USDZ_DISABLED_MESSAGE}`);
-  }
-  return resolved.formats;
+  return resolveOutputFormats(env);
 }
-
-let warnedAboutDisabled = false;

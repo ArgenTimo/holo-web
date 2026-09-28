@@ -30,13 +30,12 @@ describe('loadConfig', () => {
 // Decision 0022 — publishing must not require a format the worker will not
 // produce: both apply the same rule to OUTPUT_FORMATS.
 describe('outputFormatsFromEnv', () => {
-  it('does not require usdz, even when OUTPUT_FORMATS lists it', () => {
-    expect(outputFormatsFromEnv({ OUTPUT_FORMATS: 'glb,usdz' })).toEqual(['glb']);
+  // Decision 0023: usdz is no longer behind a flag.
+  it('requires what OUTPUT_FORMATS lists, usdz included', () => {
+    expect(outputFormatsFromEnv({ OUTPUT_FORMATS: 'glb,usdz' })).toEqual(['glb', 'usdz']);
   });
 
-  it('requires usdz only behind the explicit flag', () => {
-    expect(
-      outputFormatsFromEnv({ OUTPUT_FORMATS: 'glb,usdz', HOLO_ENABLE_UNVERIFIED_USDZ: '1' }),
-    ).toEqual(['glb', 'usdz']);
+  it('requires every format when OUTPUT_FORMATS is unset', () => {
+    expect(outputFormatsFromEnv({})).toEqual(['glb', 'usdz', 'fbx', 'obj']);
   });
 });

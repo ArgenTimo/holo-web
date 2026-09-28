@@ -125,6 +125,25 @@ describe('OUTPUT_FORMAT_MISSING (11 §11.4)', () => {
 
     expect(publishBlockers(aModelCheck({ files, requiredFormats: ['glb'] }))).toEqual([]);
   });
+
+  // 11 §11.4: OBJ has no skeleton and no animation, so no animation has one.
+  it('does not ask an animation for obj, even when OUTPUT_FORMATS lists it', () => {
+    const at = (name: string) => aFileRef({ path: `drafts/animations/anim_x/up_1/${name}` });
+    const files = {
+      canonical: at('animation.glb'),
+      outputs: { glb: at('animation.glb'), usdz: at('animation.usdz'), fbx: at('animation.fbx') },
+    };
+
+    expect(
+      publishBlockers(anAnimationCheck({ files, requiredFormats: ['glb', 'usdz', 'fbx', 'obj'] })),
+    ).toEqual([]);
+  });
+
+  it('does ask a model for obj', () => {
+    expect(messages(aModelCheck({ requiredFormats: ['glb', 'obj'] }))).toEqual([
+      expect.stringContaining('obj'),
+    ]);
+  });
 });
 
 describe('COMMAND_TAKEN (03 §3.5 invariant 3)', () => {

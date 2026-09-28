@@ -93,7 +93,7 @@ type FileRef = {
 type FileSet = {
   source?: FileRef;      // as uploaded, any accepted format. NEVER published, never served
   canonical?: FileRef;   // the normalised GLB everything derives from (11 §11.3)
-  outputs: Partial<Record<'glb' | 'usdz', FileRef>>;  // one per OUTPUT_FORMAT
+  outputs: Partial<Record<'glb' | 'usdz' | 'fbx' | 'obj', FileRef>>;  // one per OUTPUT_FORMAT that applies to the kind (no obj for animations)
   thumbnail?: FileRef;   // PNG — required to publish a model
 };
 
@@ -175,11 +175,11 @@ type AnimationPublishedSnapshot = {
 
 ```
 drafts/models/{modelId}/{uploadId}/source.{blend|fbx|glb|usdz|zip}
-drafts/models/{modelId}/{uploadId}/{model.glb | model.usdz | thumbnail.png}
+drafts/models/{modelId}/{uploadId}/{model.glb | model.usdz | model.fbx | model.obj.zip | thumbnail.png}
 drafts/animations/{animationId}/{uploadId}/source.{…}
-drafts/animations/{animationId}/{uploadId}/{animation.glb | animation.usdz}
-published/models/{modelId}/v{version}/{model.glb | model.usdz | thumbnail.png}
-published/animations/{animationId}/v{version}/{animation.glb | animation.usdz}
+drafts/animations/{animationId}/{uploadId}/{animation.glb | animation.usdz | animation.fbx}
+published/models/{modelId}/v{version}/{model.glb | model.usdz | model.fbx | model.obj.zip | thumbnail.png}
+published/animations/{animationId}/v{version}/{animation.glb | animation.usdz | animation.fbx}
 ```
 
 `model.glb` and `animation.glb` are produced by the converter, not uploaded:

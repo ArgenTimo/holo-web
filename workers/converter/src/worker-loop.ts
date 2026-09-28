@@ -39,7 +39,7 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
         `[converter] ${job.id} ${job.mode} ${job.entityType}/${job.entityId} попытка ${job.attempt}`,
       );
       // Never produce a set the functions did not ask for, or the reverse.
-      const mismatch = jobFormatsDisagree(job.targetFormats, config);
+      const mismatch = jobFormatsDisagree(job.entityType, job.targetFormats, config);
       if (mismatch) {
         await failJob(
           db,

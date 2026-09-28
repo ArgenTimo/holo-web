@@ -14,8 +14,12 @@
 /** Bumped only on a breaking change to the manifest shape (05 §5.2). */
 export const MANIFEST_VERSION = 1;
 
-/** Runtime formats the phone may be handed. `.blend` is deliberately absent. */
-export type RuntimeFormat = 'glb' | 'usdz';
+/**
+ * Delivery formats a client may be handed (11 §11.4). `.blend` is deliberately
+ * absent. `obj` is a `.zip` — the `.obj`, its `.mtl` and the textures — and
+ * exists for models only: OBJ carries neither a skeleton nor an animation.
+ */
+export type RuntimeFormat = 'glb' | 'usdz' | 'fbx' | 'obj';
 
 /** Only value in pre-MVP; the field exists so more kinds can be added (03 §3.1). */
 export type ModelKind = 'character';

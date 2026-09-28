@@ -29,4 +29,5 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0019](0019-published-versions-map.md) | Every published version stays servable | S5 |
 | [0020](0020-honest-statuses.md) | No status claims something that is not true | night T1 |
 | [0021](0021-detached-meshes.md) | What is not part of the character is dropped, in every format | night T3 |
-| [0022](0022-usdz-disabled.md) | USDZ is off: not verified on a device | night T5 |
+| [0022](0022-usdz-disabled.md) | USDZ is off: not verified on a device — *superseded by 0023* | night T5 |
+| [0023](0023-four-delivery-formats.md) | Four delivery formats: glb, usdz, fbx, obj (obj for models only) | 2026-09-28 |

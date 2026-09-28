@@ -59,8 +59,5 @@ export function canonicalFilename(kind: EntityKind): string {
   return kind === 'models' ? 'model.glb' : 'animation.glb';
 }
 
-/** The filename of an output format for an entity kind. */
-export function outputFilename(kind: EntityKind, format: string): string {
-  const stem = kind === 'models' ? 'model' : 'animation';
-  return `${stem}.${format}`;
-}
+/** The filename of an output format for an entity kind — one rule, in shared. */
+export { outputFilename } from '@holo/shared';

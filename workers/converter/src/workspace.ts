@@ -2,11 +2,11 @@
  * The temporary directory a job works in, and unpacking a `.zip` (11 §11.2).
  */
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize, resolve, sep } from 'node:path';
 
-import { unzipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 
 import { OBJ_REJECTION, isSourceFormat, type SourceFormat } from '@holo/shared';
 
@@ -152,4 +152,23 @@ export async function extractArchive(
     throw new ZipContentError(OBJ_REJECTION, 'SOURCE_FORMAT_UNSUPPORTED');
   }
   return { modelPath: only.path, modelExtension: only.extension, entries };
+}
+
+/**
+ * Packs the files directly in `dir` into a `.zip` at `zipPath` — the OBJ
+ * delivery (11 §11.4): `model.obj`, `model.mtl` and the textures they name,
+ * side by side, so the `.mtl`'s bare file names resolve once unpacked.
+ */
+export async function zipDirectory(dir: string, zipPath: string): Promise<void> {
+  const names = (await readdir(dir, { withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort();
+  if (names.length === 0) throw new Error(`nothing to pack in ${dir}`);
+
+  const files: Record<string, Uint8Array> = {};
+  for (const name of names) files[name] = await readFile(join(dir, name));
+  // A fixed timestamp, so the same export packs to the same bytes and the
+  // same content_hash: an unchanged republish must stay unchanged (03 §3.3).
+  await writeFile(zipPath, zipSync(files, { mtime: new Date('2000-01-01T00:00:00Z') }));
 }

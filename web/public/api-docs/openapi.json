@@ -40,7 +40,7 @@
             "name": "format",
             "in": "query",
             "required": false,
-            "description": "Only this runtime format: every `files` list is narrowed to it, and entries without it are left out. Anything else is `BAD_REQUEST`.",
+            "description": "Only this format: every `files` list is narrowed to it, and entries without it are left out. `obj` exists for models only (OBJ has no skeleton or animation), so `?format=obj` returns no animations. Anything else is `BAD_REQUEST`.",
             "schema": {
               "$ref": "#/components/schemas/RuntimeFormat"
             }
@@ -118,7 +118,7 @@
             "name": "format",
             "in": "query",
             "required": false,
-            "description": "Only this runtime format: every `files` list is narrowed to it, and entries without it are left out. Anything else is `BAD_REQUEST`.",
+            "description": "Only this format: every `files` list is narrowed to it, and entries without it are left out. `obj` exists for models only (OBJ has no skeleton or animation), so `?format=obj` returns no animations. Anything else is `BAD_REQUEST`.",
             "schema": {
               "$ref": "#/components/schemas/RuntimeFormat"
             }
@@ -186,7 +186,7 @@
             "name": "format",
             "in": "query",
             "required": false,
-            "description": "Only this runtime format: every `files` list is narrowed to it, and entries without it are left out. Anything else is `BAD_REQUEST`.",
+            "description": "Only this format: every `files` list is narrowed to it, and entries without it are left out. `obj` exists for models only (OBJ has no skeleton or animation), so `?format=obj` returns no animations. Anything else is `BAD_REQUEST`.",
             "schema": {
               "$ref": "#/components/schemas/RuntimeFormat"
             }
@@ -235,7 +235,7 @@
             "name": "format",
             "in": "query",
             "required": false,
-            "description": "Only this runtime format: every `files` list is narrowed to it, and entries without it are left out. Anything else is `BAD_REQUEST`.",
+            "description": "Only this format: every `files` list is narrowed to it, and entries without it are left out. `obj` exists for models only (OBJ has no skeleton or animation), so `?format=obj` returns no animations. Anything else is `BAD_REQUEST`.",
             "schema": {
               "$ref": "#/components/schemas/RuntimeFormat"
             }
@@ -317,7 +317,23 @@
             "schema": {
               "type": "string"
             },
-            "example": "model.glb"
+            "examples": {
+              "glb": {
+                "value": "model.glb"
+              },
+              "usdz": {
+                "value": "model.usdz"
+              },
+              "fbx": {
+                "value": "model.fbx"
+              },
+              "obj": {
+                "value": "model.obj.zip"
+              },
+              "animation": {
+                "value": "animation.fbx"
+              }
+            }
           }
         ],
         "responses": {
@@ -345,6 +361,20 @@
                 }
               },
               "model/vnd.usdz+zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/octet-stream": {
+                "description": "`.fbx` — binary FBX, textures embedded, one take per clip.",
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/zip": {
+                "description": "`model.obj.zip` — `model.obj`, `model.mtl` and the textures, side by side.",
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -773,9 +803,11 @@
         "type": "string",
         "enum": [
           "glb",
-          "usdz"
+          "usdz",
+          "fbx",
+          "obj"
         ],
-        "description": "Runtime formats the phone may be handed. `.blend` is deliberately absent."
+        "description": "Delivery formats a client may be handed (11 §11.4). `.blend` is deliberately absent. `obj` is a `.zip` — the `.obj`, its `.mtl` and the textures — and exists for models only: OBJ carries neither a skeleton nor an animation."
       }
     }
   }

@@ -110,8 +110,9 @@ from.
 ### One format at a time
 
 `GET /api/v1/catalog?format=usdz` returns only entries that have that format,
-carrying only that format in `files`. Accepted: `glb`, `usdz`. Anything else is
-`400 BAD_REQUEST`.
+carrying only that format in `files`. Accepted: `glb`, `usdz`, `fbx`, `obj`.
+Anything else is `400 BAD_REQUEST`. `obj` is a `.zip` (`.obj`, `.mtl`,
+textures) and exists for models only, so `?format=obj` lists no animations.
 
 Useful if the app loads exactly one format: you neither filter nor hear about
 files you cannot open.
@@ -222,12 +223,12 @@ Symptom guide:
 - **Which runtime format you want.** GLB needs a glTF loader on iOS; USDZ is
   native to RealityKit. The server produces whichever is configured — say which
   and it is a configuration change, not a code change.
-- **USDZ is switched off** (since 2026-09-22, `decisions/0022`). It was never
-  tested on a device, and with models and animations delivered separately —
-  the app puts an animation onto a model itself — a USDZ, which binds one clip
-  to its own skeleton, is not a working delivery. The catalog offers `glb`
-  only. `?format=usdz` is still an accepted value; it matches nothing. If you
-  need USDZ, say so: it is a flag, but it needs someone with an iPhone.
+- **Four formats are offered** since 2026-09-28 (`decisions/0023`): `glb`,
+  `usdz`, `fbx` for models and animations, `obj` (as a `.zip`) for models only.
+  **USDZ has still never been opened on a device**, and it carries one clip
+  bound to its own skeleton — putting a separate animation onto a USDZ model on
+  the device is untested. GLB or FBX, with animations applied by `rig_id`, is
+  the path that has been verified end to end.
 - **The four endpoints besides `/catalog` and `/files`** (`/health`,
   `/models/{id}`, `/animations`, `/rigs`) have a shape chosen by us, not by
   you. The documented sync flow does not need them. If you want a different

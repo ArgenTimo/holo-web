@@ -52,7 +52,8 @@ const FORMAT = {
   in: 'query',
   required: false,
   description:
-    'Only this runtime format: every `files` list is narrowed to it, and entries without it are left out. ' +
+    'Only this format: every `files` list is narrowed to it, and entries without it are left out. ' +
+    '`obj` exists for models only (OBJ has no skeleton or animation), so `?format=obj` returns no animations. ' +
     'Anything else is `BAD_REQUEST`.',
   schema: ref('RuntimeFormat'),
 };
@@ -145,7 +146,13 @@ function paths() {
             in: 'path',
             required: true,
             schema: { type: 'string' },
-            example: 'model.glb',
+            examples: {
+              glb: { value: 'model.glb' },
+              usdz: { value: 'model.usdz' },
+              fbx: { value: 'model.fbx' },
+              obj: { value: 'model.obj.zip' },
+              animation: { value: 'animation.fbx' },
+            },
           },
         ],
         responses: {
@@ -158,6 +165,14 @@ function paths() {
             content: {
               'model/gltf-binary': { schema: { type: 'string', format: 'binary' } },
               'model/vnd.usdz+zip': { schema: { type: 'string', format: 'binary' } },
+              'application/octet-stream': {
+                description: '`.fbx` — binary FBX, textures embedded, one take per clip.',
+                schema: { type: 'string', format: 'binary' },
+              },
+              'application/zip': {
+                description: '`model.obj.zip` — `model.obj`, `model.mtl` and the textures, side by side.',
+                schema: { type: 'string', format: 'binary' },
+              },
               'image/png': { schema: { type: 'string', format: 'binary' } },
             },
           },

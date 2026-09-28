@@ -35,8 +35,8 @@ depends_on: [all]
 16. Upload a `.blend` holding a rig and several actions. «Извлечь клипы как
     анимации» lists every action; selecting them creates animation records with
     `command` pre-filled from the clip names, each with its own GLB.
-17. *(USDZ is disabled — decision 0022. Steps 17–18 apply only with
-    `HOLO_ENABLE_UNVERIFIED_USDZ=1`.)* Set `OUTPUT_FORMATS=glb,usdz` and restart `npm run dev` — both the
+17. Start with `OUTPUT_FORMATS=glb`, publish a model, then set
+    `OUTPUT_FORMATS=glb,usdz` (decision 0023) and restart `npm run dev` — both the
     functions and the worker read it at startup. The already-published model shows
     «не хватает формата usdz» and cannot be published. «Перегенерировать
     выходные форматы» produces the USDZ; publishing then succeeds and

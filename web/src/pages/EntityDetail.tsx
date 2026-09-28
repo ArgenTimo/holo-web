@@ -10,6 +10,7 @@ import type {
   ModelMetadata,
   RigDoc,
 } from '@holo/shared';
+import { formatsForKind } from '@holo/shared';
 
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -451,16 +452,16 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
                 file={entity.draftFiles.canonical}
                 note="из него строятся превью, метаданные и все форматы"
               />
-              {OUTPUT_FORMATS.map((format) => (
+              {formatsForKind(isModel ? 'models' : 'animations', OUTPUT_FORMATS).map((format) => (
                 <FileRow
                   key={format}
-                  label={`выход · ${format}`}
+                  label={`выход · ${format === 'obj' ? 'obj (.zip)' : format}`}
                   file={entity.draftFiles.outputs[format]}
                   note={
                     entity.draftFiles.outputs[format]
                       ? format === 'usdz'
                         ? 'не проверено на устройстве'
-                        : 'уходит на телефон'
+                        : 'отдаётся по API'
                       : 'не хватает для публикации'
                   }
                 />

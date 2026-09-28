@@ -33,6 +33,6 @@ describe('shared/schema/catalog.schema.json', () => {
   it('offers no way to describe a .blend file', () => {
     const schema = JSON.parse(generateCatalogSchema());
 
-    expect(schema.definitions.RuntimeFormat.enum).toEqual(['glb', 'usdz']);
+    expect(schema.definitions.RuntimeFormat.enum).toEqual(['glb', 'usdz', 'fbx', 'obj']);
   });
 });

@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, REPO_ROOT, '');
 
   const publicBaseUrl = env['PUBLIC_BASE_URL'] ?? '';
-  const outputFormats = env['OUTPUT_FORMATS'] ?? 'glb';
+  const outputFormats = env['OUTPUT_FORMATS'] ?? '';
 
   return {
     plugins: [react()],
@@ -20,7 +20,6 @@ export default defineConfig(({ mode }) => {
     define: {
       __PUBLIC_BASE_URL__: JSON.stringify(publicBaseUrl),
       __OUTPUT_FORMATS__: JSON.stringify(outputFormats),
-      __HOLO_ENABLE_UNVERIFIED_USDZ__: JSON.stringify(env['HOLO_ENABLE_UNVERIFIED_USDZ'] ?? ''),
     },
     server: {
       // The phone reaches the API on :5000; the operator gets hot reload here
