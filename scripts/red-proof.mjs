@@ -1207,6 +1207,17 @@ const MUTATIONS = [
     replace: '',
     expectFail: ['leaves a queued job alone while its code is stale, and says why'],
   },
+  {
+    id: 'heartbeat-only-between-jobs',
+    filter: 'worker-loop',
+    guarantee: 'a worker busy with a long job is not reported as not running',
+    workspace: '@holo/converter',
+    requires: 'emulator',
+    file: 'workers/converter/src/worker-loop.ts',
+    find: '        void beat(reportedStale).catch(() => undefined);',
+    replace: '        void 0;',
+    expectFail: ['keeps beating while a turn of the loop takes long'],
+  },
   // --- 2026-09-28: a record's bones against the rig it has now.
   {
     id: 'bones-not-rechecked',

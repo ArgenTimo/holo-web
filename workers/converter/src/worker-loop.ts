@@ -29,6 +29,8 @@ export interface WorkerLoopOptions {
    * loop too, and leaves it out: its worker is not the stand's.
    */
   status?: { blenderVersion: string; startedAt: Timestamp };
+  /** How often `status` is rewritten while the loop runs; tests shorten it. */
+  heartbeatMs?: number;
 }
 
 export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptions): Promise<void> {
@@ -57,72 +59,86 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
     lastBeat = Date.now();
   }
 
-  while (!options.shouldStop()) {
-    try {
-      const staleReason = (await options.staleReason?.()) ?? null;
-      if (staleReason !== reportedStale || Date.now() - lastBeat >= CONVERTER_HEARTBEAT_S * 1000) {
-        if (staleReason !== null && reportedStale === null) {
-          console.error(`[converter] ${staleReason}`);
+  // A job on a big model runs for minutes; the console calls a worker silent
+  // after 45 s without a beat (converter-status.ts). So it beats on a timer
+  // too, not only between jobs.
+  const timer = options.status
+    ? setInterval(() => {
+        void beat(reportedStale).catch(() => undefined);
+      }, options.heartbeatMs ?? CONVERTER_HEARTBEAT_S * 1000)
+    : null;
+  timer?.unref?.();
+
+  try {
+    while (!options.shouldStop()) {
+      try {
+        const staleReason = (await options.staleReason?.()) ?? null;
+        if (staleReason !== reportedStale || Date.now() - lastBeat >= CONVERTER_HEARTBEAT_S * 1000) {
+          if (staleReason !== null && reportedStale === null) {
+            console.error(`[converter] ${staleReason}`);
+          }
+          reportedStale = staleReason;
+          await beat(staleReason);
         }
-        reportedStale = staleReason;
-        await beat(staleReason);
-      }
 
-      // Stale: leave the queue alone. The jobs wait, and the next worker —
-      // started on the new code — takes them (11 §11.5).
-      if (staleReason !== null) {
+        // Stale: leave the queue alone. The jobs wait, and the next worker —
+        // started on the new code — takes them (11 §11.5).
+        if (staleReason !== null) {
+          await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
+          continue;
+        }
+
+        await reclaimExpiredLeases(db, claimOptions);
+        const job = await claimNextJob(db, claimOptions);
+
+        if (!job) {
+          await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
+          continue;
+        }
+
+        console.log(
+          `[converter] ${job.id} ${job.mode} ${job.entityType}/${job.entityId} попытка ${job.attempt}`,
+        );
+        // Never produce a set the functions did not ask for, or the reverse.
+        const mismatch = jobFormatsDisagree(job.entityType, job.targetFormats, config);
+        if (mismatch) {
+          await failJob(
+            db,
+            job,
+            { code: 'CONVERSION_FAILED', message: mismatch, blenderVersion: null, log: null, retryable: false },
+            config.maxAttempts,
+          );
+          console.error(`[converter] ${job.id}: ${mismatch}`);
+          continue;
+        }
+
+        const started = Date.now();
+        const result = await runJob(deps, job);
+        const seconds = ((Date.now() - started) / 1000).toFixed(1);
+
+        if (result.ok) {
+          await completeJob(db, job.id, result.details);
+          console.log(`[converter] ${job.id} готово за ${seconds}s`);
+        } else {
+          const outcome = await failJob(
+            db,
+            job,
+            { ...result.failure, ...result.details },
+            config.maxAttempts,
+          );
+          console.warn(
+            `[converter] ${job.id} ${outcome === 'retry' ? 'повтор' : 'не удалось'} за ${seconds}s: ` +
+              `${result.failure.code} — ${result.failure.message}`,
+          );
+        }
+      } catch (error) {
+        // One bad job must not take the worker down: its lease will expire and
+        // it will be picked up again (11 §11.5).
+        console.error('[converter] цикл упал', error);
         await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
-        continue;
       }
-
-      await reclaimExpiredLeases(db, claimOptions);
-      const job = await claimNextJob(db, claimOptions);
-
-      if (!job) {
-        await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
-        continue;
-      }
-
-      console.log(
-        `[converter] ${job.id} ${job.mode} ${job.entityType}/${job.entityId} попытка ${job.attempt}`,
-      );
-      // Never produce a set the functions did not ask for, or the reverse.
-      const mismatch = jobFormatsDisagree(job.entityType, job.targetFormats, config);
-      if (mismatch) {
-        await failJob(
-          db,
-          job,
-          { code: 'CONVERSION_FAILED', message: mismatch, blenderVersion: null, log: null, retryable: false },
-          config.maxAttempts,
-        );
-        console.error(`[converter] ${job.id}: ${mismatch}`);
-        continue;
-      }
-
-      const started = Date.now();
-      const result = await runJob(deps, job);
-      const seconds = ((Date.now() - started) / 1000).toFixed(1);
-
-      if (result.ok) {
-        await completeJob(db, job.id, result.details);
-        console.log(`[converter] ${job.id} готово за ${seconds}s`);
-      } else {
-        const outcome = await failJob(
-          db,
-          job,
-          { ...result.failure, ...result.details },
-          config.maxAttempts,
-        );
-        console.warn(
-          `[converter] ${job.id} ${outcome === 'retry' ? 'повтор' : 'не удалось'} за ${seconds}s: ` +
-            `${result.failure.code} — ${result.failure.message}`,
-        );
-      }
-    } catch (error) {
-      // One bad job must not take the worker down: its lease will expire and
-      // it will be picked up again (11 §11.5).
-      console.error('[converter] цикл упал', error);
-      await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
     }
+  } finally {
+    if (timer) clearInterval(timer);
   }
 }

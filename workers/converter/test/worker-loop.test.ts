@@ -93,6 +93,32 @@ describe.skipIf(!running)('runWorkerLoop', () => {
     expect(status.workerId).toBe('w-test');
   });
 
+  // A job on a big model takes minutes, and the console calls a worker
+  // silent after 45 s without a beat: the beat cannot wait for the job.
+  it('keeps beating while a turn of the loop takes long', async () => {
+    const beats: number[] = [];
+    let turns = 0;
+    await runWorkerLoop(
+      { db, config: CONFIG },
+      {
+        workerId: 'w-slow',
+        shouldStop: () => turns++ >= 1,
+        // Stands in for a long job: the turn takes 400 ms.
+        staleReason: async () => {
+          for (let i = 0; i < 4; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            const doc = (await statusRef().get()).data() as ConverterStatusDoc | undefined;
+            if (doc) beats.push(doc.heartbeatAt.toMillis());
+          }
+          return null;
+        },
+        status: { blenderVersion: '5.2.2 LTS', startedAt: Timestamp.now() },
+        heartbeatMs: 50,
+      },
+    );
+    expect(new Set(beats).size).toBeGreaterThan(1);
+  });
+
   it('reports itself healthy while its code is current', async () => {
     await loop(2, null);
 
