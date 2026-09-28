@@ -30,6 +30,7 @@ users other than the operator.
 | `10-implementation-plan.md` | Build order and stage exit criteria | all |
 | `11-conversion.md` | Upload formats, the converter worker, output formats | 02, 03, 04 |
 | `12-remote-access.md` | Reaching the service from outside this laptop | 02, 07, 08 |
+| `SHARING.md` | `npm run share`: the link, and what to send with it | 05, 12 |
 
 ## Terms
 

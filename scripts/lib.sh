@@ -33,12 +33,22 @@ check_prerequisites() {
 load_env() {
   [ -f "$ROOT/.env" ] || die ".env is missing. Copy .env.example to .env, then run 'npm run lan-ip' to fill PUBLIC_BASE_URL."
 
+  # These two may be given on the command line and then win over .env:
+  # `npm run share` sets PUBLIC_BASE_URL to the tunnel's address for one
+  # session without editing the file (12 §12.2), and
+  # `WEB_PORT=5174 npm run dev` gets around a port another project holds.
+  local cli_base_url="${PUBLIC_BASE_URL:-}" cli_web_port="${WEB_PORT:-}"
+
   set -a
   # shellcheck disable=SC1091
   . "$ROOT/.env"
   set +a
 
+  [ -n "$cli_base_url" ] && PUBLIC_BASE_URL="$cli_base_url"
+  [ -n "$cli_web_port" ] && WEB_PORT="$cli_web_port"
+
   [ -n "${PUBLIC_BASE_URL:-}" ] || die "PUBLIC_BASE_URL is not set in .env."
+  export PUBLIC_BASE_URL
 
   # The operator's dev server. Configurable because 5173 is a popular port and
   # a second project on this laptop may already have it.

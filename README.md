@@ -12,6 +12,8 @@ Pre-MVP. Runs locally on the Firebase Emulator Suite.
 - **The mobile team needs only**
   [`docs/MOBILE-INTEGRATION.md`](docs/MOBILE-INTEGRATION.md) and
   [`shared/schema/catalog.schema.json`](shared/schema/catalog.schema.json).
+- **Sharing the catalog with someone in another network or country:**
+  [`docs/SHARING.md`](docs/SHARING.md) — `npm run share`, one link.
 - Decisions that the specification left open are recorded in
   [`docs/decisions/`](docs/decisions/).
 
@@ -43,6 +45,7 @@ completely dead on the device.
 | Command | Does |
 |---|---|
 | `npm run dev` | Everything: emulators on `0.0.0.0` with persistence, converter, web |
+| `npm run share` | The same, plus a public HTTPS link to the API for someone outside your network ([`docs/SHARING.md`](docs/SHARING.md)) |
 | `npm run seed` | Operator account and a sample rig. Idempotent |
 | `npm test` | Builds, then every suite. Emulator-backed tests skip without emulators |
 | `npm run red-proof` | Breaks the code on purpose and checks the right tests go red |

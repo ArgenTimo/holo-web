@@ -103,7 +103,12 @@ for (const [bin, args, label, fix] of [
 }
 
 // --- 2. configuration -----------------------------------------------------
-const baseUrl = config?.PUBLIC_BASE_URL ?? '';
+// While `npm run share` runs, the service uses the tunnel's address, not the
+// one in .env; it leaves that address in .share/url for exactly this check.
+const sharePath = resolve(ROOT, '.share/url');
+const shareUrl = existsSync(sharePath) ? readFileSync(sharePath, 'utf8').trim() : '';
+const baseUrl = shareUrl || (config?.PUBLIC_BASE_URL ?? '');
+if (shareUrl) ok('запущен npm run share', shareUrl);
 
 if (baseUrl === '') {
   bad('PUBLIC_BASE_URL не задан', 'npm run lan-ip и впишите строку в .env');

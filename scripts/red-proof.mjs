@@ -1091,6 +1091,17 @@ const MUTATIONS = [
     replace: '  if (false) {',
     expectFail: ['restores the previous snapshot after an interrupted swap'],
   },
+  // --- `npm run share` (2026-09-28): the tunnel's address wins over .env.
+  {
+    id: 'share-url-overwritten-by-env',
+    filter: 'stand-config',
+    guarantee: 'npm run share serves the tunnel address, not the stale one in .env',
+    workspace: '@holo/functions',
+    file: 'scripts/lib.sh',
+    find: '  [ -n "$cli_base_url" ] && PUBLIC_BASE_URL="$cli_base_url"',
+    replace: '  :',
+    expectFail: ['keeps a PUBLIC_BASE_URL and WEB_PORT given on the command line, and the rest of .env'],
+  },
   {
     id: 'usdz-on-by-default',
     guarantee: 'usdz is off unless explicitly enabled (decision 0022)',

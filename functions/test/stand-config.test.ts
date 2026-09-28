@@ -6,7 +6,8 @@
  * vitest; nothing below is specific to the functions.
  */
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -121,4 +122,51 @@ describe.skipIf(!(await emulatorsRunning()))('a real snapshot of the running emu
       await rm(dir, { recursive: true, force: true });
     }
   }, 120_000);
+});
+
+describe('load_env — `npm run share` overrides .env for one session (12 §12.2)', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    // lib.sh finds the repository root from its own location, so a copy in a
+    // temporary scripts/ reads the temporary .env beside it.
+    dir = await mkdtemp(join(tmpdir(), 'holo-load-env-test-'));
+    await mkdir(join(dir, 'scripts'));
+    await copyFile(join(ROOT, 'scripts/lib.sh'), join(dir, 'scripts/lib.sh'));
+    await writeFile(
+      join(dir, '.env'),
+      'PUBLIC_BASE_URL=http://192.168.1.20:5000\nWEB_PORT=5173\nOPERATOR_EMAIL=op@holo.local\n',
+    );
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  function loadEnv(env: Record<string, string>): { status: number | null; stdout: string } {
+    const clean = { ...process.env };
+    delete clean['PUBLIC_BASE_URL'];
+    delete clean['WEB_PORT'];
+    const result = spawnSync(
+      'bash',
+      ['-c', `. "${dir}/scripts/lib.sh" && load_env && echo "$PUBLIC_BASE_URL $WEB_PORT $OPERATOR_EMAIL"`],
+      { env: { ...clean, ...env }, encoding: 'utf8' },
+    );
+    return { status: result.status, stdout: result.stdout.trim().split('\n').pop() ?? '' };
+  }
+
+  it('uses .env when nothing is given on the command line', () => {
+    expect(loadEnv({})).toEqual({ status: 0, stdout: 'http://192.168.1.20:5000 5173 op@holo.local' });
+  });
+
+  it('keeps a PUBLIC_BASE_URL and WEB_PORT given on the command line, and the rest of .env', () => {
+    expect(loadEnv({ PUBLIC_BASE_URL: 'https://a-b-c.trycloudflare.com', WEB_PORT: '5180' })).toEqual({
+      status: 0,
+      stdout: 'https://a-b-c.trycloudflare.com 5180 op@holo.local',
+    });
+  });
+
+  it('still refuses localhost when it comes from the command line', () => {
+    expect(loadEnv({ PUBLIC_BASE_URL: 'http://localhost:5000' }).status).toBe(1);
+  });
 });

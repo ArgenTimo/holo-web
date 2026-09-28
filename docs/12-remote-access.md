@@ -37,32 +37,26 @@ but the REST API (`01` §1.2), the API is read-only and serves published content
 only, and every URL it hands out is built from `PUBLIC_BASE_URL` (`02` §2.4
 rule 3) — which is exactly the knob a tunnel needs.
 
-**Expose port 5000 and nothing else.**
+**Expose port 5000 and nothing else.** One command does it:
 
 ```bash
-# once
-curl -L -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-chmod +x cloudflared && sudo mv cloudflared /usr/local/bin/
-
-# each session
-cloudflared tunnel --url http://localhost:5000
-#   →  https://random-words-1234.trycloudflare.com
+npm run share        # instead of npm run dev
 ```
 
-Then point the catalog at it, because every file URL in every response is built
-from this value:
+It downloads `cloudflared` into `.tools/bin` if it is not on `PATH`, opens a
+quick tunnel to `127.0.0.1:5000`, and starts `scripts/dev.sh` with
+`PUBLIC_BASE_URL` set to the tunnel's `https://….trycloudflare.com` address —
+every file URL in every response is built from that value. `.env` is not
+edited: `load_env` keeps a `PUBLIC_BASE_URL` (and `WEB_PORT`) given on the
+command line over the file's. The address is written to `.share/url` for
+`npm run doctor`, and the terminal prints the link once the API answers
+through the tunnel. Ctrl+C stops the service and the tunnel together.
 
-```bash
-# .env
-PUBLIC_BASE_URL=https://random-words-1234.trycloudflare.com
-```
+What to do with the link, and what to send with it, is `SHARING.md`. Verified
+end to end on 2026-09-28 (`SHARING.md`, first paragraph).
 
-and restart:
-
-```bash
-npm run dev          # the functions read PUBLIC_BASE_URL at startup
-npm run doctor       # confirms the chain, including that the URL answers
-```
+The quick tunnel's address is new on every start. For a stable one, see
+§12.2.1.
 
 `npm run doctor` will say *"адрес не из локальной сети — похоже на туннель"* and
 then check that the API actually answers there. That check is the point: a
@@ -88,9 +82,18 @@ address.
   say so rather than hanging.
 - **Nothing else.** The tunnel carries one port.
 
-The address is unguessable and lasts until you stop `cloudflared`. That is
+The address is unguessable and lasts until you stop `npm run share`. That is
 appropriate for showing a colleague; it is not a deployment, and `07` §7.2 is
 still the list that has to be done before one.
+
+### 12.2.1 A stable address
+
+A named Cloudflare tunnel keeps one hostname across restarts. It needs a
+Cloudflare account with a domain. Create the tunnel in the dashboard with a
+public hostname pointing at `http://127.0.0.1:5000`, then set
+`SHARE_TUNNEL_TOKEN` and `SHARE_PUBLIC_URL` in `.env`; `npm run share` runs
+that tunnel instead, passing the token through the environment rather than
+argv. **Not yet run against a real account.**
 
 ## 12.3 The colleague who wants the console: a private network, not a tunnel
 

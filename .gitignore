@@ -245,6 +245,12 @@ database-debug.log*
 pubsub-debug.log*
 storage-debug.log*
 dataconnect-debug.log*
+# Empty directories the Firebase CLI leaves behind when an export is cut short.
+firebase-export-*/
+
+# `npm run share`: the tunnel's address and log, and the downloaded cloudflared.
+.share/
+.tools/
 
 # The Python-oriented rules above ignore any directory named lib/, build/ or
 # dist/ at any depth. Our TypeScript sources live in src/lib — keep them.

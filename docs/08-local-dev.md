@@ -54,6 +54,7 @@ script prints the detected LAN address.
 |---|---|
 | `npm install` | Installs all workspaces |
 | `npm run dev` | Builds shared, functions and the converter, starts all emulators on `0.0.0.0` with `--import=./.emulator-data --export-on-exit`, starts the converter worker and the web dev server |
+| `npm run share` | `npm run dev` behind a public HTTPS tunnel to port 5000 only (`12` §12.2, `SHARING.md`) |
 | `npm run seed` | Creates the operator account and a sample rig |
 | `npm run schema` | Regenerates `shared/schema/catalog.schema.json` |
 | `npm test` | Unit tests plus emulator integration tests |
