@@ -358,7 +358,9 @@ export class HoloGlitch {
   private settings: GlitchSettings = DEFAULT_GLITCH_SETTINGS;
   private shimmer: ShimmerSettings | null = null;
   /** Each material's opacity as the file had it, for the shimmer's see-through. */
-  private readonly originals = new Map<THREE.Material, { opacity: number; transparent: boolean }>();
+  private readonly originals = new Map<THREE.Material, { opacity: number; transparent: boolean; depthFunc: THREE.DepthModes }>();
+  /** Depth-only twins of the model's meshes, for the see-through (`ensureDepthPass`). */
+  private readonly depthPass: { mesh: THREE.Mesh; depth: THREE.Mesh }[] = [];
   private top = 1.8;
   private bottom = 0;
   /** Per volume, the glitch per frame with the settings applied. */
@@ -380,7 +382,11 @@ export class HoloGlitch {
       if (!mesh.isMesh || !mesh.material) return;
       for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
         if (!this.originals.has(material)) {
-          this.originals.set(material, { opacity: material.opacity, transparent: material.transparent });
+          this.originals.set(material, {
+            opacity: material.opacity,
+            transparent: material.transparent,
+            depthFunc: material.depthFunc,
+          });
         }
       }
     });
@@ -453,12 +459,66 @@ export class HoloGlitch {
    * opacity times it, blended; back to what the file said at 1.
    */
   private applyOpacity(opacity: number): void {
+    const see = opacity < 0.999;
     for (const [material, original] of this.originals) {
-      const see = opacity < 0.999;
       const transparent = original.transparent || see;
       if (material.transparent !== transparent) material.needsUpdate = true;
       material.transparent = transparent;
       material.opacity = original.opacity * opacity;
+      // Only the nearest surface, which the depth pass below has laid down.
+      material.depthFunc = see ? THREE.LessEqualDepth : original.depthFunc;
+    }
+    if (see) this.ensureDepthPass();
+    for (const { mesh, depth } of this.depthPass) {
+      depth.visible = see;
+      // After everything opaque, depth first, then the colour over it.
+      mesh.renderOrder = see ? 2 : 0;
+    }
+  }
+
+  /**
+   * The model see-through *as a whole* (the owner): nothing of its own inside
+   * — no inner faces, no arm behind the torso — only the world behind it.
+   * Each mesh gets a twin that writes depth only, drawn just before it; the
+   * colour then lands on the nearest surface alone and blends with what is
+   * behind the model, never with the model itself.
+   */
+  private ensureDepthPass(): void {
+    if (this.depthPass.length > 0) return;
+    const depthOnly = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      // Among the transparent, so the opaque world is already there.
+      transparent: true,
+      // A hair behind, so the colour pass never loses the depth test to it.
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+    const meshes: THREE.Mesh[] = [];
+    this.root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh && mesh.name !== 'holo-depth') meshes.push(mesh);
+    });
+    for (const mesh of meshes) {
+      let depth: THREE.Mesh;
+      if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+        const skinned = mesh as THREE.SkinnedMesh;
+        const twin = new THREE.SkinnedMesh(skinned.geometry, depthOnly);
+        twin.bind(skinned.skeleton, skinned.bindMatrix);
+        twin.bindMode = skinned.bindMode;
+        depth = twin;
+      } else {
+        depth = new THREE.Mesh(mesh.geometry, depthOnly);
+      }
+      if (mesh.morphTargetInfluences) depth.morphTargetInfluences = mesh.morphTargetInfluences;
+      depth.name = 'holo-depth';
+      depth.renderOrder = 1;
+      depth.frustumCulled = false;
+      depth.visible = false;
+      // A child with no transform of its own: where the mesh is, it is.
+      mesh.add(depth);
+      this.depthPass.push({ mesh, depth });
     }
   }
 

@@ -46,3 +46,12 @@ MOBILE-INTEGRATION §11 has the shader.
   start is jittered only within what is left of it. A test proves it.
 - **Semi-transparency**: `opacity` 0.1..1, applied to every material's own
   opacity.
+
+### See-through as a whole (2026-09-29, the owner)
+
+"I must not see the inside, or the body behind the see-through part."
+Blending each triangle on its own showed exactly that. Now each mesh has a
+depth-only twin drawn first among the transparent (after the opaque world),
+a hair behind; the colour pass tests *less or equal* and lands on the
+nearest surface alone. Checked on a crouch: through the front knee, the
+floor — not the other leg.

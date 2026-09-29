@@ -564,8 +564,20 @@ band      = travelled outside [0, path] ? none
           : sweep_direction == "up" ? bottom − h + travelled : top + h − travelled
 ```
 
-**Opacity**: multiply every material's own opacity by `opacity` and blend
-(transparent) when it is below 1; at 1 leave the materials as they are.
+**Opacity** — the model see-through **as a whole**: through it you see the
+world behind, never its own inside or its other parts (an arm in front of
+the torso shows the room, not the torso). Below 1:
+
+1. after everything opaque (the camera feed, other content), draw the
+   model's meshes **depth only** (no colour, depth write on, a small polygon
+   offset pushing it back);
+2. then draw them in colour, blended, with each material's opacity ×
+   `opacity`, depth test *less or equal*, so only the nearest surface of the
+   model passes.
+
+At 1 draw the materials as they are. RealityKit: a depth-only
+`OcclusionMaterial` twin of the model entity, then the see-through
+materials; SceneKit/Metal: two passes as above.
 
 In the shader the band joins the glitch's mask (§8), so it glitches with the
 glitch's own look and style: `mask = max(mask, sweep_strength × (1 −
