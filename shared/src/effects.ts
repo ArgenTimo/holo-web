@@ -83,6 +83,10 @@ export interface GlitchSettings {
   radius_scale: number;
   /** `pixels` — fine broken pixels; `lines` — torn horizontal bands; `mixed`. */
   style: GlitchStyle;
+  /** Glitch where the model touches a real object, live (decision 0028). */
+  contact: boolean;
+  /** How close to a real object counts as touching, metres. */
+  contact_margin_m: number;
 }
 
 export type GlitchStyle = 'pixels' | 'lines' | 'mixed';
@@ -95,15 +99,18 @@ export const DEFAULT_GLITCH_SETTINGS: GlitchSettings = {
   fade_s: 0.15,
   radius_scale: 1,
   style: 'pixels',
+  contact: true,
+  contact_margin_m: 0.01,
 };
 
 /** The allowed range of each numeric setting. */
-export const GLITCH_LIMITS: Record<Exclude<keyof GlitchSettings, 'style'>, [number, number]> = {
+export const GLITCH_LIMITS: Record<Exclude<keyof GlitchSettings, 'style' | 'contact'>, [number, number]> = {
   sensitivity: [0, 1],
   strength: [0, 1],
   min_duration_s: [0, 2],
   fade_s: [0, 1],
   radius_scale: [0.5, 2],
+  contact_margin_m: [0, 0.1],
 };
 
 /** Stored, possibly partial or from before the settings (`effectIntensity`), → complete. */
@@ -118,6 +125,7 @@ export function glitchSettings(
     if (typeof value === 'number' && Number.isFinite(value)) out[key] = Math.min(high, Math.max(low, value));
   }
   if (stored?.style && GLITCH_STYLES.includes(stored.style)) out.style = stored.style;
+  if (typeof stored?.contact === 'boolean') out.contact = stored.contact;
   return out;
 }
 
@@ -252,6 +260,25 @@ export interface EffectTrackDoc {
   error: string | null;
   computedAt: unknown;
 }
+
+/** `contactPoints/{modelId}` — the model's contact points (decision 0028). */
+export interface ContactPointsDoc {
+  id: string;
+  modelId: string;
+  /** The canonical GLB they were taken from. */
+  modelHash: string;
+  /** Bumped when the sampling changes. */
+  algorithm: number;
+  /** The set as served, JSON; `null` when it failed. */
+  points: string | null;
+  contentHash: string | null;
+  sizeBytes: number;
+  pointCount: number;
+  error: string | null;
+  computedAt: unknown;
+}
+
+export const CONTACT_POINTS_ALGORITHM = 1;
 
 export function effectTrackId(modelId: string, animationId: string): string {
   return `${modelId}__${animationId}`;

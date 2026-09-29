@@ -14,6 +14,8 @@ export const COLLECTIONS = {
   audit: 'audit',
   /** Written by the converter only (decision 0027). */
   effectTracks: 'effectTracks',
+  /** Written by the converter only (decision 0028). */
+  contactPoints: 'contactPoints',
 } as const;
 
 export function collectionFor(kind: EntityKind): string {

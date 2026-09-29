@@ -377,3 +377,77 @@ model?** Then each volume *is* such an object: an invisible sphere of radius
 Bone names: as in the GLB/FBX. If your engine renames joints (USD paths do
 not allow `:`), compare after removing `[ ] . : /` and turning spaces into
 `_` on both sides — the service does the same when it binds animations.
+
+---
+
+## 9. The glitch where the model touches the real world (decision 0028)
+
+When the model, placed in AR, meets a real object — walks into a table,
+stands in a wall, a person's hand goes through it — glitch **that contact
+and a little more**. Nothing about the real object is known in advance, so
+this is computed live, each frame, on the device. The service does the part
+that can be done in advance: **the model's contact points**.
+
+### What you get
+
+`effects[].contact_points` on the model (`null` until computed):
+`{ url, content_hash, size_bytes, point_count }`. `GET url`:
+
+```jsonc
+{
+  "format": "holo-contact-points", "version": 1, "model_id": "mdl_…",
+  "bones": ["mixamorig:Hips", "mixamorig:LeftUpLeg", …],   // "" = the model itself (a static model)
+  "points": [ 1, 0.021, -0.113, 0.064,  0.31, -0.12, 0.94,   // bone index, x y z, nx ny nz
+              … ]                                            // 7 numbers per point, ~1500 points
+}
+```
+
+Points are spread over the surface by area, in their bone's space at bind —
+the same convention as the glitch volumes: **`world = boneWorld × point`**
+(the normal: the rotation part of `boneWorld` × normal). Bone `""`: the
+model's own transform. Settings on the effect: `contact` (on/off),
+`contact_margin_m`, and `strength` / `radius_scale` / `style` as for the rest.
+
+### Each frame
+
+1. Move the points: `world_i = boneWorld(bone_i) × point_i` — 1500 matrix ×
+   point, cheap; you never skin the mesh on the CPU.
+2. For each point, the **signed distance** `d_i` to the real world: negative
+   inside a real object, positive outside. Pick what the device gives you:
+   - **detected planes** (`ARPlaneAnchor`: floor, walls, table tops):
+     `d = dot(n_plane, p − p_plane)`, the smallest over nearby planes;
+     cheapest, no LiDAR needed;
+   - **scene reconstruction mesh** (LiDAR, `ARMeshAnchor`): the nearest
+     mesh face within a few cm, `d = dot(n_face, p − q_face)`;
+   - **depth map** (`ARFrame.sceneDepth`): project the point to the depth
+     image; `d ≈ realDepth(pixel) − pointDepth` (negative when the point is
+     behind the real surface, i.e. inside it). Per point, not per pixel: no
+     custom depth shader needed.
+   - **people** (`ARBodyAnchor` or person segmentation): the same, against
+     the person's depth.
+3. Turn the points into spheres — `contactSpheres` in `shared/src/contact.ts`:
+   ```
+   hit_i   = d_i < margin                                   # margin = contact_margin_m
+   s_i     = clamp((margin − d_i) / (margin + 0.02), 0, 1)  # deeper → harder
+   # greedy, deepest first: a hit joins the first group whose seed is within 6 cm
+   center  = mean of the group's points
+   radius  = clamp(max distance to center + 0.025, 0.03, 0.12)
+   intensity = s of the group's seed;   at most 8 spheres
+   ```
+4. Draw them exactly like the track's volumes: radius × `radius_scale`,
+   shown strength `contactShown(intensity, strength) = min(1, intensity ×
+   (0.6 + 0.8 × strength))`, same shader, same `style`. Add them after the
+   track's volumes (the viewer keeps up to 8 of 24 slots for them).
+5. Optional: smooth a sphere's strength over `fade_s`, so a brush does not
+   flicker — the viewer draws contacts as they are, frame by frame.
+
+**Already glitch where a foreign object passes through the model?** Then
+step 2–3 replaces your own detection and step 4 your drawing — or keep your
+drawing and feed it these spheres.
+
+### Checking your arithmetic
+
+`GET /api/v1/effects/holo_glitch/reference` returns worked examples —
+`shownIntensity`, the per-frame `glitchTimeline` (§8), `contactSpheres`,
+`contactShown` — with the outputs the service computes. Match them to four
+decimals and the phone glitches exactly as the console shows.

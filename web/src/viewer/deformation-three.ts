@@ -52,6 +52,41 @@ function primitiveOf(mesh: THREE.SkinnedMesh): SkinnedPrimitiveInput | null {
   };
 }
 
+/** The model's skinned meshes as the shared analyses take them. */
+export function modelPrimitives(root: THREE.Object3D): SkinnedPrimitiveInput[] {
+  return skinnedMeshes(root)
+    .map(primitiveOf)
+    .filter((p): p is SkinnedPrimitiveInput => p !== null);
+}
+
+/**
+ * For the contact points (decision 0028): every mesh, a static one as a
+ * primitive of the "bone" `''` — the model itself.
+ */
+export function contactPrimitives(root: THREE.Object3D): SkinnedPrimitiveInput[] {
+  const out = modelPrimitives(root);
+  root.updateMatrixWorld(true);
+  const rootInverse = root.matrixWorld.clone().invert();
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const position = mesh.geometry.getAttribute('position');
+    if (!position) return;
+    const count = position.count;
+    out.push({
+      positions: flatten(position, 3),
+      indices: mesh.geometry.index ? Uint32Array.from(mesh.geometry.index.array as ArrayLike<number>) : null,
+      joints: new Uint16Array(count * 4),
+      weights: Float32Array.from({ length: count * 4 }, (_, i) => (i % 4 === 0 ? 1 : 0)),
+      jointNames: [''],
+      inverseBindMatrices: [Array.from(new THREE.Matrix4().elements)],
+      // Relative to the model's root, as in the file.
+      bindMatrix: Array.from(rootInverse.clone().multiply(mesh.matrixWorld).elements),
+    });
+  });
+  return out;
+}
+
 function bonesOf(root: THREE.Object3D): Map<string, THREE.Bone> {
   const bones = new Map<string, THREE.Bone>();
   for (const mesh of skinnedMeshes(root)) for (const bone of mesh.skeleton.bones) bones.set(bone.name, bone);

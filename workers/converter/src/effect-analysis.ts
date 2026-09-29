@@ -15,6 +15,8 @@ import { KHRONOS_EXTENSIONS } from '@gltf-transform/extensions';
 
 import {
   analyzeDeformation,
+  contactPoints,
+  type ContactPointSet,
   compose,
   DEFORMATION_ALGORITHM,
   HOLO_GLITCH,
@@ -189,6 +191,43 @@ function worldMatrices(model: Document, parents: Map<Node, Node>, clip: Clip, ti
 }
 
 /** The holo glitch's track for one model and one animation file. */
+/**
+ * Meshes without a skin, as primitives of one "bone" named `''` — the model
+ * itself: a static model's contact points move with the model (decision 0028).
+ */
+function staticPrimitivesOf(doc: Document): SkinnedPrimitiveInput[] {
+  const out: SkinnedPrimitiveInput[] = [];
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh || node.getSkin()) continue;
+    for (const primitive of mesh.listPrimitives()) {
+      const position = primitive.getAttribute('POSITION');
+      if (primitive.getMode() !== TRIANGLES || !position) continue;
+      const count = position.getCount();
+      const positions = new Float32Array(count * 3);
+      const p: number[] = [];
+      for (let v = 0; v < count; v += 1) positions.set(position.getElement(v, p), v * 3);
+      const indices = primitive.getIndices();
+      out.push({
+        positions,
+        indices: indices ? Array.from(indices.getArray() ?? []) : null,
+        joints: new Uint16Array(count * 4),
+        weights: Float32Array.from({ length: count * 4 }, (_, i) => (i % 4 === 0 ? 1 : 0)),
+        jointNames: [''],
+        inverseBindMatrices: [identity()],
+        bindMatrix: node.getWorldMatrix(),
+      });
+    }
+  }
+  return out;
+}
+
+/** The model's contact points for the live contact glitch (decision 0028). */
+export async function computeContactPoints(modelId: string, modelBytes: Uint8Array): Promise<ContactPointSet> {
+  const doc = await read(modelBytes);
+  return contactPoints(modelId, [...primitivesOf(doc), ...staticPrimitivesOf(doc)]);
+}
+
 export async function computeEffectTrack(input: {
   modelId: string;
   animationId: string;

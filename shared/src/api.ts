@@ -7,6 +7,7 @@
 
 import type { Catalog, CatalogAnimation, CatalogModel, CatalogRig } from './catalog';
 import type { EffectTrack } from './effects';
+import type { ContactPointSet } from './contact';
 
 /** `GET /api/v1/health` */
 export interface HealthResponse {
@@ -50,3 +51,10 @@ export interface ApiErrorResponse {
  * bones, an intensity per frame.
  */
 export type EffectTrackResponse = EffectTrack;
+
+/**
+ * `GET /contact-points/{modelId}` (decision 0028): points over the model's
+ * surface, each pinned to a bone, for the live glitch where it touches a
+ * real object.
+ */
+export type ContactPointsResponse = ContactPointSet;

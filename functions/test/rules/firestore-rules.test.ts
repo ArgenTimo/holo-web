@@ -163,6 +163,10 @@ describe.skipIf(!running)('firestore.rules', () => {
       await assertFails(setDoc(doc(operator(), 'effectTracks', 'mdl_x__anim_y'), { track: '{}' }));
     });
 
+    it('cannot write contact points', async () => {
+      await assertFails(setDoc(doc(operator(), 'contactPoints', 'mdl_x'), { points: '{}' }));
+    });
+
     // The audit trail is the only record of what the phone was served when.
     it('cannot write the audit trail', async () => {
       await assertFails(

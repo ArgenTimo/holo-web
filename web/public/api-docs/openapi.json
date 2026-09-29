@@ -363,6 +363,129 @@
         }
       }
     },
+    "/contact-points/{modelId}": {
+      "get": {
+        "summary": "The model's contact points, for the live contact glitch",
+        "description": "Linked from a model's `effects[].contact_points.url`. ~1500 points over the surface, 7 numbers each: bone index into `bones`, position and normal in that bone's space at bind (`world = boneWorld × point`; bone `\"\"` is the model itself). Each frame, the points inside or within `contact_margin_m` of a real object become glitch spheres — see MOBILE-INTEGRATION §9.",
+        "operationId": "getContactPoints",
+        "parameters": [
+          {
+            "name": "modelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The points.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactPointsResponse"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the `If-None-Match` given. Empty body."
+          },
+          "400": {
+            "description": "`BAD_REQUEST` — e.g. an unknown `format`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — does not exist, or is not published. The API does not say which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/effects/{effectId}/reference": {
+      "get": {
+        "summary": "Worked examples of an effect's arithmetic",
+        "description": "Inputs and the outputs the service computes for them — for checking an app's implementation of the glitch (visible strength, the per-frame timeline, contact spheres) to 4 decimals.",
+        "operationId": "getEffectReference",
+        "parameters": [
+          {
+            "name": "effectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "holo_glitch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The examples.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`BAD_REQUEST` — e.g. an unknown `format`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — does not exist, or is not published. The API does not say which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/files/{kind}/{id}/v{version}/{filename}": {
       "get": {
         "summary": "A published file",
@@ -713,6 +836,30 @@
           "duration_s"
         ]
       },
+      "CatalogContactPointsRef": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "`GET` returns them (contact.ts `ContactPointSet`)."
+          },
+          "content_hash": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "number"
+          },
+          "point_count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "url",
+          "content_hash",
+          "size_bytes",
+          "point_count"
+        ]
+      },
       "CatalogEffect": {
         "type": "object",
         "properties": {
@@ -820,6 +967,14 @@
           "style": {
             "type": "string",
             "description": "`pixels` | `lines` | `mixed`; draw `pixels` for a value you do not know."
+          },
+          "contact": {
+            "type": "boolean",
+            "description": "Glitch where the model touches a real object, live (decision 0028)."
+          },
+          "contact_margin_m": {
+            "type": "number",
+            "description": "How close to a real object counts as touching, metres."
           }
         },
         "required": [
@@ -828,7 +983,9 @@
           "min_duration_s",
           "fade_s",
           "radius_scale",
-          "style"
+          "style",
+          "contact",
+          "contact_margin_m"
         ]
       },
       "CatalogImage": {
@@ -972,12 +1129,24 @@
               "$ref": "#/components/schemas/CatalogEffectTrackRef"
             },
             "description": "One per animation of the model's rig in this catalog that the service has analysed. An animation without a track: the analysis found nothing to cover, or has not finished — play it without the effect."
+          },
+          "contact_points": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogContactPointsRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model's contact points, for the live glitch where it touches a real object (decision 0028). `null` until computed."
           }
         },
         "required": [
           "effect_id",
           "settings",
-          "tracks"
+          "tracks",
+          "contact_points"
         ]
       },
       "CatalogResponse": {
@@ -1007,6 +1176,48 @@
           "root_bone"
         ],
         "description": "A skeleton referenced by published content.\n\nThe app never needs the bone names themselves: compatibility is decided by comparing `rig_id` (05 §5.5 rule 6). The counts are for display and support."
+      },
+      "ContactPointSet": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "holo-contact-points"
+          },
+          "version": {
+            "type": "number",
+            "const": 1
+          },
+          "model_id": {
+            "type": "string"
+          },
+          "bones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Bone node names, as in the model file. `''` is the model itself — the points of a mesh with no skeleton (a static model): world = the model's transform × point."
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "7 numbers per point: bone index into `bones`, position x y z (metres) and outward normal x y z, both in that bone's space at bind."
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "model_id",
+          "bones",
+          "points"
+        ],
+        "description": "The model's contact points, as served (`GET /contact-points/{model}`)."
+      },
+      "ContactPointsResponse": {
+        "$ref": "#/components/schemas/ContactPointSet",
+        "description": "`GET /contact-points/{modelId}` (decision 0028): points over the model's surface, each pinned to a bone, for the live glitch where it touches a real object."
       },
       "DeformationReason": {
         "type": "string",

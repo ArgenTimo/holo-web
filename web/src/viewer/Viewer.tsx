@@ -2,14 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-import { DEFAULT_GLITCH_SETTINGS, type EffectClipTrack, type GlitchSettings } from '@holo/shared';
+import {
+  contactPoints,
+  contactPointsInWorld,
+  contactSpheres,
+  DEFAULT_GLITCH_SETTINGS,
+  type ContactPointSet,
+  type EffectClipTrack,
+  type GlitchSettings,
+} from '@holo/shared';
 
 import { EffectReport, type EffectState } from '../components/EffectReport';
 
 import { useShortcuts, type Shortcut } from '../lib/shortcuts';
 import { describeBinding, reportClipBinding } from './clip-binding';
 import { addBoneBody } from './bone-body';
-import { DeformationAnalyzer } from './deformation-three';
+import { contactPrimitives, DeformationAnalyzer } from './deformation-three';
+import { Probe, type ProbeOptions } from './probe';
 import { HoloGlitch } from './glitch';
 import { retargetClip } from './retarget';
 import { REFERENCE_HEIGHT_M, createViewerScene, disposeSubtree, type ViewerScene } from './scene';
@@ -28,6 +37,8 @@ export interface ViewerProps {
    * reports under itself.
    */
   onEffectState?(state: EffectState): void;
+  /** An object to drag through the model, for the contact glitch (decision 0028). */
+  probe?: ProbeOptions | null;
 }
 
 
@@ -56,7 +67,7 @@ const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
 // should come from memory, not the network, the second time.
 THREE.Cache.enabled = true;
 
-export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effects, onEffectState }: ViewerProps) {
+export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effects, onEffectState, probe }: ViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<ViewerScene | null>(null);
@@ -65,6 +76,10 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
   const rootRef = useRef<THREE.Object3D | null>(null);
   const glitchRef = useRef<HoloGlitch | null>(null);
   const analyzerRef = useRef<DeformationAnalyzer | null>(null);
+  const probeRef = useRef<Probe | null>(null);
+  // The model's contact points (decision 0028) and its bones by name.
+  const contactRef = useRef<{ set: ContactPointSet; bones: Map<string, THREE.Object3D> } | null>(null);
+  const contactOnRef = useRef<{ on: boolean; margin: number }>({ on: false, margin: 0.01 });
   const loopRef = useRef(true);
   // Per clip key: the analysis is the costly part, the drawing is not.
   const tracksRef = useRef(new Map<string, EffectClipTrack>());
@@ -116,6 +131,18 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
       if (actionRef.current) setTime(actionRef.current.time);
       if (glitchRef.current && rootRef.current) {
         rootRef.current.updateMatrixWorld(true);
+        // The contact glitch is live: where the model is inside, or at the
+        // edge of, the probe this very frame — what the phone does with the
+        // real world (decision 0028).
+        const contact = contactRef.current;
+        const probeNow = probeRef.current;
+        if (contact && probeNow && contactOnRef.current.on) {
+          probeNow.beginFrame();
+          const world = contactPointsInWorld(contact.set, (bone) => contact.bones.get(bone)?.matrixWorld.elements);
+          glitchRef.current.setContacts(contactSpheres(world, probeNow.distance, { margin: contactOnRef.current.margin }));
+        } else {
+          glitchRef.current.setContacts([]);
+        }
         glitchRef.current.update(actionRef.current?.time ?? 0, loopRef.current, clock.elapsedTime);
       }
       viewer.controls.update();
@@ -187,6 +214,22 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
           tracksRef.current = new Map();
           tracksModelRef.current = modelUrl;
         }
+        // Contact points: the same the service sends the phone for this model.
+        const bones = new Map<string, THREE.Object3D>();
+        gltf.scene.traverse((node) => {
+          if ((node as THREE.Bone).isBone) bones.set(node.name, node);
+        });
+        const points = contactPoints(modelUrl, contactPrimitives(gltf.scene));
+        // `''` is the model itself (a static mesh), the others its bones.
+        bones.set('', gltf.scene);
+        contactRef.current = {
+          set: points,
+          bones: new Map(
+            points.bones
+              .map((bone) => [bone, bones.get(THREE.PropertyBinding.sanitizeNodeName(bone)) ?? bones.get(bone)] as const)
+              .filter((entry): entry is [string, THREE.Object3D] => entry[1] !== undefined),
+          ),
+        };
         // Keyed by the file: switching animations reloads the same model,
         // which need not be measured again.
         analyzerRef.current?.setModel(gltf.scene, modelUrl);
@@ -278,6 +321,30 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
   const holoGlitch = effects?.holoGlitch ?? false;
   const glitchSettings = effects?.settings ?? DEFAULT_GLITCH_SETTINGS;
   const showVolumes = effects?.showZones ?? ownShowZones;
+  contactOnRef.current = { on: holoGlitch && glitchSettings.contact, margin: glitchSettings.contact_margin_m };
+
+  // The probe: made when asked for, reshaped in place, gone when not.
+  const probeShape = probe?.shape;
+  const probeSize = probe?.size;
+  useEffect(() => {
+    const viewer = sceneRef.current;
+    if (!viewer || !probeShape || !probeSize) {
+      probeRef.current?.dispose();
+      probeRef.current = null;
+      return;
+    }
+    if (probeRef.current) probeRef.current.setOptions({ shape: probeShape, size: probeSize });
+    else probeRef.current = new Probe(viewer, { shape: probeShape, size: probeSize });
+    // For checking the contact glitch from the console.
+    if (import.meta.env.DEV) Object.assign(window, { __probe: probeRef.current });
+  }, [probeShape, probeSize]);
+  useEffect(
+    () => () => {
+      probeRef.current?.dispose();
+      probeRef.current = null;
+    },
+    [],
+  );
   useEffect(() => {
     glitchRef.current?.setSettings(glitchSettings);
   }, [glitchSettings, clips]);

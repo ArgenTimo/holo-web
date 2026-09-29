@@ -13,6 +13,7 @@ import type {
   AnimationReviewDoc,
   Catalog,
   EffectTrackDoc,
+  ContactPointsDoc,
   ModelDoc,
   RigDoc,
   RuntimeFormat,
@@ -40,7 +41,7 @@ export async function loadCatalog(
   catalogVersion: number,
   options: CatalogSourceOptions = {},
 ): Promise<CatalogBuildResult> {
-  const [models, animations, rigs, reviews, effectTracks] = await Promise.all([
+  const [models, animations, rigs, reviews, effectTracks, contactPoints] = await Promise.all([
     db.collection(COLLECTIONS.models).where('status', '==', 'published').get(),
     db.collection(COLLECTIONS.animations).where('status', '==', 'published').get(),
     db.collection(COLLECTIONS.rigs).get(),
@@ -50,6 +51,7 @@ export async function loadCatalog(
       .collection(COLLECTIONS.effectTracks)
       .select('modelId', 'animationId', 'effect', 'algorithm', 'modelHash', 'animationHash', 'contentHash', 'sizeBytes')
       .get(),
+    db.collection(COLLECTIONS.contactPoints).select('modelId', 'modelHash', 'contentHash', 'sizeBytes', 'pointCount').get(),
   ]);
 
   return buildCatalog({
@@ -60,6 +62,7 @@ export async function loadCatalog(
     animations: animations.docs.map((doc) => withId<AnimationDoc>(doc)),
     reviews: reviews.docs.map((doc) => withId<AnimationReviewDoc>(doc)),
     effectTracks: effectTracks.docs.map((doc) => withId<EffectTrackDoc>(doc)),
+    contactPoints: contactPoints.docs.map((doc) => withId<ContactPointsDoc>(doc)),
     fileUrls,
     ...(options.format ? { format: options.format } : {}),
   });
@@ -87,6 +90,16 @@ export async function loadEffectTrack(
   const doc = snap.data() as EffectTrackDoc | undefined;
   if (!doc?.track || !doc.contentHash) return null;
   return { track: doc.track, contentHash: doc.contentHash };
+}
+
+/** A model's contact points as served, or `null` (decision 0028). */
+export async function loadContactPoints(
+  db: Firestore,
+  modelId: string,
+): Promise<{ points: string; contentHash: string } | null> {
+  const doc = (await db.collection(COLLECTIONS.contactPoints).doc(modelId).get()).data() as ContactPointsDoc | undefined;
+  if (!doc?.points || !doc.contentHash) return null;
+  return { points: doc.points, contentHash: doc.contentHash };
 }
 
 export type { Catalog };

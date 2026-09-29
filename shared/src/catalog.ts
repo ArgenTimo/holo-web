@@ -107,6 +107,10 @@ export interface CatalogGlitchSettings {
   radius_scale: number;
   /** `pixels` | `lines` | `mixed`; draw `pixels` for a value you do not know. */
   style: string;
+  /** Glitch where the model touches a real object, live (decision 0028). */
+  contact: boolean;
+  /** How close to a real object counts as touching, metres. */
+  contact_margin_m: number;
 }
 
 export interface CatalogModelEffect {
@@ -122,6 +126,19 @@ export interface CatalogModelEffect {
    * to cover, or has not finished — play it without the effect.
    */
   tracks: CatalogEffectTrackRef[];
+  /**
+   * The model's contact points, for the live glitch where it touches a real
+   * object (decision 0028). `null` until computed.
+   */
+  contact_points: CatalogContactPointsRef | null;
+}
+
+export interface CatalogContactPointsRef {
+  /** `GET` returns them (contact.ts `ContactPointSet`). */
+  url: string;
+  content_hash: string;
+  size_bytes: number;
+  point_count: number;
 }
 
 export interface CatalogModel {

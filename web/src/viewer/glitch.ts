@@ -19,6 +19,8 @@ import {
   effectById,
   glitchTimeline,
   HOLO_GLITCH,
+  contactShown,
+  type ContactSphere,
   type EffectClipTrack,
   type GlitchSettings,
 } from '@holo/shared';
@@ -174,6 +176,8 @@ export class HoloGlitch {
   /** Per volume, the glitch per frame with the settings applied. */
   private timelines: number[][] | null = null;
   private timelinesLoop = true;
+  /** This frame's contacts with the probe (decision 0028), drawn after the track. */
+  private contacts: ContactSphere[] = [];
 
   constructor(private readonly root: THREE.Object3D) {
     const patched = new Set<THREE.Material>();
@@ -225,6 +229,11 @@ export class HoloGlitch {
     this.uniforms.uGlitchStyle.value = settings.style === 'lines' ? 1 : settings.style === 'mixed' ? 2 : 0;
   }
 
+  /** Where the model touches the probe this frame; `[]` for nowhere. */
+  setContacts(contacts: ContactSphere[]): void {
+    this.contacts = contacts;
+  }
+
   setDebug(on: boolean): void {
     this.uniforms.uGlitchDebug.value = on ? 1 : 0;
   }
@@ -233,10 +242,14 @@ export class HoloGlitch {
   update(clipTime: number, loop: boolean, elapsed: number): void {
     const track = this.track;
     this.uniforms.uGlitchTime.value = elapsed;
-    if (!track) return;
-    const volumes = track.volumes.slice(0, MAX_VOLUMES);
+    if (!track) {
+      this.uniforms.uGlitchCount.value = this.drawContacts(0);
+      return;
+    }
+    // Room for the contacts after the track's own.
+    const volumes = track.volumes.slice(0, MAX_VOLUMES - Math.min(this.contacts.length, 8));
     if (!this.timelines || this.timelinesLoop !== loop) {
-      this.timelines = volumes.map((volume) => glitchTimeline(volume, track.fps, this.settings, loop));
+      this.timelines = track.volumes.map((volume) => glitchTimeline(volume, track.fps, this.settings, loop));
       this.timelinesLoop = loop;
     }
     const duration = track.duration_s;
@@ -261,6 +274,18 @@ export class HoloGlitch {
       this.uniforms.uGlitchIntensity.value[count] = a + (b - a) * (position - index);
       count += 1;
     });
-    this.uniforms.uGlitchCount.value = count;
+    this.uniforms.uGlitchCount.value = this.drawContacts(count);
+  }
+
+  /** Appends this frame's contact spheres after `count` others; returns the new count. */
+  private drawContacts(count: number): number {
+    let next = count;
+    for (const contact of this.contacts) {
+      if (next >= MAX_VOLUMES) break;
+      (this.uniforms.uGlitchSpheres.value[next] as THREE.Vector4).set(...contact.center, contact.radius * this.settings.radius_scale);
+      this.uniforms.uGlitchIntensity.value[next] = contactShown(contact.intensity, this.settings.strength);
+      next += 1;
+    }
+    return next;
   }
 }

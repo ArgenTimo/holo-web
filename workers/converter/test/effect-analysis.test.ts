@@ -10,7 +10,7 @@
 import { Document, NodeIO } from '@gltf-transform/core';
 import { describe, expect, it } from 'vitest';
 
-import { computeEffectTrack } from '../src/effect-analysis';
+import { computeContactPoints, computeEffectTrack } from '../src/effect-analysis';
 
 async function legGlb(): Promise<Uint8Array> {
   const doc = new Document();
@@ -125,5 +125,26 @@ describe('computeEffectTrack (decision 0027)', () => {
       animationBytes: await bendGlb(20),
     });
     expect(track.clips[0]!.volumes).toEqual([]);
+  });
+});
+
+describe('computeContactPoints (decision 0028)', () => {
+  it('spreads points over a skinned model, pinned to its bones', async () => {
+    const set = await computeContactPoints('mdl_leg', await legGlb());
+    expect(set.points.length / 7).toBe(1500);
+    expect([...set.bones].sort()).toEqual(['mixamorig:Shin', 'mixamorig:Thigh']);
+  });
+
+  it('pins a static model\'s points to the model itself', async () => {
+    const doc = new Document();
+    const buffer = doc.createBuffer();
+    const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    const primitive = doc
+      .createPrimitive()
+      .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(positions).setBuffer(buffer));
+    doc.createScene().addChild(doc.createNode('Statue').setMesh(doc.createMesh('Statue').addPrimitive(primitive)));
+    const set = await computeContactPoints('mdl_statue', await new NodeIO().writeBinary(doc));
+    expect(set.bones).toEqual(['']);
+    expect(set.points.length / 7).toBe(1500);
   });
 });

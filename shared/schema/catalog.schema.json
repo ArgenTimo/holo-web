@@ -218,12 +218,24 @@
             "$ref": "#/definitions/CatalogEffectTrackRef"
           },
           "description": "One per animation of the model's rig in this catalog that the service has analysed. An animation without a track: the analysis found nothing to cover, or has not finished — play it without the effect."
+        },
+        "contact_points": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CatalogContactPointsRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The model's contact points, for the live glitch where it touches a real object (decision 0028). `null` until computed."
         }
       },
       "required": [
         "effect_id",
         "settings",
-        "tracks"
+        "tracks",
+        "contact_points"
       ]
     },
     "CatalogGlitchSettings": {
@@ -252,6 +264,14 @@
         "style": {
           "type": "string",
           "description": "`pixels` | `lines` | `mixed`; draw `pixels` for a value you do not know."
+        },
+        "contact": {
+          "type": "boolean",
+          "description": "Glitch where the model touches a real object, live (decision 0028)."
+        },
+        "contact_margin_m": {
+          "type": "number",
+          "description": "How close to a real object counts as touching, metres."
         }
       },
       "required": [
@@ -260,7 +280,9 @@
         "min_duration_s",
         "fade_s",
         "radius_scale",
-        "style"
+        "style",
+        "contact",
+        "contact_margin_m"
       ]
     },
     "CatalogEffectTrackRef": {
@@ -287,6 +309,30 @@
         "size_bytes"
       ],
       "description": "Where an effect goes for one animation on one model: a JSON file."
+    },
+    "CatalogContactPointsRef": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "`GET` returns them (contact.ts `ContactPointSet`)."
+        },
+        "content_hash": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "type": "number"
+        },
+        "point_count": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "url",
+        "content_hash",
+        "size_bytes",
+        "point_count"
+      ]
     },
     "CatalogImage": {
       "type": "object",

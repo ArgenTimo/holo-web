@@ -506,6 +506,8 @@ describe('buildCatalog — effects (decision 0027)', () => {
       fade_s: 0.15,
       radius_scale: 1,
       style: 'lines',
+      contact: true,
+      contact_margin_m: 0.01,
     });
   });
 
@@ -515,6 +517,21 @@ describe('buildCatalog — effects (decision 0027)', () => {
       models: [aPublishedModel({ enabledEffects: ['holo_glitch'], effectIntensity: { holo_glitch: 0.9 } })],
     });
     expect(catalog.models[0]?.effects[0]?.settings.sensitivity).toBe(0.9);
+  });
+
+  // Decision 0028: the points of exactly the published file, or none.
+  it('links the contact points of the published model file', () => {
+    const contact = (modelHash: string) =>
+      ({ id: glitchOn.id, modelId: glitchOn.id, modelHash, contentHash: 'sha256:pts', sizeBytes: 900, pointCount: 1500 }) as never;
+    const fresh = build({ models: [glitchOn], contactPoints: [contact(HASH)] });
+    expect(fresh.catalog.models[0]?.effects[0]?.contact_points).toEqual({
+      url: `${LAN_BASE}/api/v1/contact-points/${glitchOn.id}`,
+      content_hash: 'sha256:pts',
+      size_bytes: 900,
+      point_count: 1500,
+    });
+    const stale = build({ models: [glitchOn], contactPoints: [contact('sha256:old')] });
+    expect(stale.catalog.models[0]?.effects[0]?.contact_points).toBeNull();
   });
 
   it('gives a model no effects until one is turned on', () => {
@@ -538,7 +555,10 @@ describe('buildCatalog — effects (decision 0027)', () => {
           fade_s: 0.15,
           radius_scale: 1,
           style: 'pixels',
+          contact: true,
+          contact_margin_m: 0.01,
         },
+        contact_points: null,
         tracks: [
           {
             animation_id: 'anim_sit',

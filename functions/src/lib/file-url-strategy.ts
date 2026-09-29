@@ -25,6 +25,8 @@ export interface FileUrlStrategy {
   urlForPublishedFile(path: string): string;
   /** An effect track for a model and animation (decision 0027). */
   urlForEffectTrack(modelId: string, animationId: string): string;
+  /** A model's contact points (decision 0028). */
+  urlForContactPoints(modelId: string): string;
 }
 
 /** `published/{kind}/{entityId}/v{version}/{filename}` (03 §3.4). */
@@ -105,6 +107,10 @@ export class ProxyFileUrlStrategy implements FileUrlStrategy {
     if (!location) throw new InvalidPublishedPathError(path);
     const { kind, entityId, version, filename } = location;
     return `${this.base}/api/v1/files/${kind}/${encodeURIComponent(entityId)}/v${version}/${encodeURIComponent(filename)}`;
+  }
+
+  urlForContactPoints(modelId: string): string {
+    return `${this.base}/api/v1/contact-points/${encodeURIComponent(modelId)}`;
   }
 
   urlForEffectTrack(modelId: string, animationId: string): string {

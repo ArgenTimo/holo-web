@@ -14,8 +14,10 @@
 import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
 
 import {
+  CONTACT_POINTS_ALGORITHM,
   DEFORMATION_ALGORITHM,
   EFFECTS,
+  type ContactPointsDoc,
   effectTrackId,
   HOLO_GLITCH,
   type AnimationDoc,
@@ -24,10 +26,11 @@ import {
   type ModelDoc,
 } from '@holo/shared';
 
-import { computeEffectTrack } from './effect-analysis';
+import { computeContactPoints, computeEffectTrack } from './effect-analysis';
 import { contentHash } from './hashing';
 
 const TRACKS = 'effectTracks';
+const CONTACTS = 'contactPoints';
 
 function withId<T>(snap: FirebaseFirestore.QueryDocumentSnapshot): T {
   return { ...(snap.data() as object), id: snap.id } as T;
@@ -60,7 +63,12 @@ export async function sweepEffectTracks(deps: SweepDeps): Promise<boolean> {
     const model = withId<ModelDoc>(modelSnap);
     const modelFile = canonicalOf(model);
     const rigId = rigOf(model);
-    if (!modelFile || !rigId) continue;
+    if (!modelFile) continue;
+
+    // The model's contact points first: one set per model file, for the
+    // live contact glitch in the app (decision 0028).
+    if (await storeContactPoints(deps, model, modelFile)) return true;
+    if (!rigId) continue;
 
     const animations = await db.collection('animations').where('rigId', '==', rigId).get();
     const existing = await db.collection(TRACKS).where('modelId', '==', model.id).select(
@@ -166,4 +174,53 @@ async function computeAndStore(
   deps.log?.(
     `[effects] ${model.id} × ${animation.id}: ${error ? `ошибка — ${error}` : `мест ${volumeCount}, пик ${peak}`} за ${((Date.now() - started) / 1000).toFixed(1)}s`,
   );
+}
+
+/** @returns whether a set was computed (the file changed or never had one). */
+async function storeContactPoints(deps: SweepDeps, model: ModelDoc, modelFile: FileRef): Promise<boolean> {
+  const { db } = deps;
+  const ref = db.collection(CONTACTS).doc(model.id);
+  const have = (await ref.get()).data() as ContactPointsDoc | undefined;
+  if (have && have.modelHash === modelFile.contentHash && have.algorithm === CONTACT_POINTS_ALGORITHM) return false;
+
+  let points: string | null = null;
+  let error: string | null = null;
+  let pointCount = 0;
+  try {
+    const set = await computeContactPoints(model.id, await deps.readBytes(modelFile.path));
+    points = JSON.stringify(set);
+    pointCount = set.points.length / 7;
+  } catch (caught) {
+    error = caught instanceof Error ? caught.message : String(caught);
+  }
+  const bytes = points ? new TextEncoder().encode(points) : null;
+  const doc: ContactPointsDoc = {
+    id: model.id,
+    modelId: model.id,
+    modelHash: modelFile.contentHash,
+    algorithm: CONTACT_POINTS_ALGORITHM,
+    points,
+    contentHash: bytes ? contentHash(bytes) : null,
+    sizeBytes: bytes?.byteLength ?? 0,
+    pointCount,
+    error,
+    computedAt: Timestamp.now(),
+  };
+
+  // In the catalog when the model is published and they are of its file.
+  const visible =
+    points !== null &&
+    model.status === 'published' &&
+    model.publishedFiles?.canonical?.contentHash === modelFile.contentHash;
+  const metaRef = db.collection('meta').doc('catalog');
+  await db.runTransaction(async (tx) => {
+    const meta = await tx.get(metaRef);
+    tx.set(ref, doc);
+    if (visible && have?.contentHash !== doc.contentHash) {
+      const version = ((meta.data()?.['version'] as number | undefined) ?? 0) + 1;
+      tx.set(metaRef, { version, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    }
+  });
+  deps.log?.(`[effects] ${model.id}: точки касания — ${error ? `ошибка: ${error}` : pointCount}`);
+  return true;
 }

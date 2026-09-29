@@ -10,6 +10,7 @@ import express, { type Express, type Router } from 'express';
 
 import {
   RUNTIME_FORMATS,
+  glitchReference,
   isRuntimeFormat,
   type AnimationsResponse,
   type HealthResponse,
@@ -30,6 +31,8 @@ export interface ApiDependencies {
   catalogEtag?(catalogVersion: number, format?: RuntimeFormat): string;
   /** An effect track's JSON and hash (decision 0027). */
   loadEffectTrack?(modelId: string, animationId: string): Promise<{ track: string; contentHash: string } | null>;
+  /** A model's contact points and their hash (decision 0028). */
+  loadContactPoints?(modelId: string): Promise<{ points: string; contentHash: string } | null>;
 }
 
 /** `05` §5.3 — everything that is not the catalog or a file. */
@@ -197,6 +200,49 @@ function buildV1Router(deps: ApiDependencies): Router {
       }),
     );
   }
+
+  if (deps.loadCatalog && deps.loadContactPoints) {
+    const load = deps.loadCatalog;
+    const loadPoints = deps.loadContactPoints;
+    /**
+     * The model's contact points, for the live contact glitch (decision
+     * 0028). Only those the catalog lists: of the published file, the effect on.
+     */
+    router.get(
+      '/contact-points/:modelId',
+      asyncHandler(async (req, res) => {
+        const modelId = req.params['modelId'] as string;
+        const version = await deps.catalogVersion.currentVersion();
+        const { catalog } = await load(version);
+        const ref = catalog.models
+          .find((entry) => entry.id === modelId)
+          ?.effects.map((effect) => effect.contact_points)
+          .find((points) => points !== null);
+        if (!ref) throw notFound('No contact points for this model');
+        const found = await loadPoints(modelId);
+        if (!found || found.contentHash !== ref.content_hash) throw notFound('No contact points for this model');
+        const etag = `"${found.contentHash.replace('sha256:', '').slice(0, 32)}"`;
+        res.set('Cache-Control', NO_CACHE).set('ETag', etag);
+        if (req.headers['if-none-match'] === etag) {
+          res.status(304).end();
+          return;
+        }
+        res.type('application/json').send(found.points);
+      }),
+    );
+  }
+
+  /**
+   * Worked examples of the glitch's arithmetic, for checking an app's
+   * implementation against the service's (decision 0028).
+   */
+  router.get(
+    '/effects/:effectId/reference',
+    asyncHandler(async (req, res) => {
+      if (req.params['effectId'] !== 'holo_glitch') throw notFound('No reference for this effect');
+      res.set('Cache-Control', NO_CACHE).json(glitchReference());
+    }),
+  );
 
   if (deps.serveFile) {
     router.get('/files/:kind/:id/v:version/:filename', deps.serveFile);

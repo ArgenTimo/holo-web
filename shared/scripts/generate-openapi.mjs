@@ -30,6 +30,7 @@ const RESPONSE_TYPES = [
   'AnimationsResponse',
   'RigsResponse',
   'EffectTrackResponse',
+  'ContactPointsResponse',
   'ApiErrorResponse',
 ];
 
@@ -151,6 +152,39 @@ function paths() {
         responses: {
           200: json(ref('EffectTrackResponse'), 'The track.'),
           304: { description: 'Unchanged since the `If-None-Match` given. Empty body.' },
+          404: NOT_FOUND,
+          ...ERRORS,
+        },
+      },
+    },
+    '/contact-points/{modelId}': {
+      get: {
+        summary: "The model's contact points, for the live contact glitch",
+        description:
+          'Linked from a model\'s `effects[].contact_points.url`. ~1500 points over the surface, 7 numbers each: ' +
+          'bone index into `bones`, position and normal in that bone\'s space at bind (`world = boneWorld × point`; ' +
+          'bone `""` is the model itself). Each frame, the points inside or within `contact_margin_m` of a real object ' +
+          'become glitch spheres — see MOBILE-INTEGRATION §9.',
+        operationId: 'getContactPoints',
+        parameters: [{ name: 'modelId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: json(ref('ContactPointsResponse'), 'The points.'),
+          304: { description: 'Unchanged since the `If-None-Match` given. Empty body.' },
+          404: NOT_FOUND,
+          ...ERRORS,
+        },
+      },
+    },
+    '/effects/{effectId}/reference': {
+      get: {
+        summary: "Worked examples of an effect's arithmetic",
+        description:
+          'Inputs and the outputs the service computes for them — for checking an app\'s implementation of the ' +
+          'glitch (visible strength, the per-frame timeline, contact spheres) to 4 decimals.',
+        operationId: 'getEffectReference',
+        parameters: [{ name: 'effectId', in: 'path', required: true, schema: { type: 'string', example: 'holo_glitch' } }],
+        responses: {
+          200: json({ type: 'object', additionalProperties: true }, 'The examples.'),
           404: NOT_FOUND,
           ...ERRORS,
         },

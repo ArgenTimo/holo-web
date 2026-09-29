@@ -21,6 +21,7 @@ import { ModelScale } from '../components/ModelScale';
 import { AnimationReviewList } from '../components/AnimationReviewList';
 import { EffectPanel } from '../components/EffectPanel';
 import type { EffectState } from '../components/EffectReport';
+import type { ProbeOptions } from '../viewer/probe';
 import { ExtractClips } from '../components/ExtractClips';
 import { StatusCard } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
@@ -268,6 +269,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const [effectState, setEffectState] = useState<EffectState>({ status: 'off', progress: 0, track: null });
   const [showZones, setShowZones] = useState(false);
   const [panelTab, setPanelTab] = useState<'animations' | 'effects'>('animations');
+  // The object dragged through the model for the contact glitch (decision 0028).
+  const [probe, setProbe] = useState<ProbeOptions | null>(null);
   const embeddedAnimations =
     kind === 'models' && id ? allAnimations.filter((animation) => animation.sourceModelId === id) : [];
   const [guestAnimationId, setGuestAnimationId] = useState<string>('');
@@ -482,7 +485,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
             {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
             effects={{ holoGlitch: previewEffects.includes('holo_glitch'), settings: glitch, showZones }}
-            {...(isModel ? { onEffectState: setEffectState } : {})}
+            {...(isModel ? { onEffectState: setEffectState, probe } : {})}
             placeholder={
               // «Ждём» only while something is actually coming (11 §11.5): a
               // failed conversion leaves the record at `error`, not `pending`.
@@ -554,6 +557,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
                   state={effectState}
                   showZones={showZones}
                   onShowZones={setShowZones}
+                  probe={probe}
+                  onProbe={setProbe}
                 />
               )}
             </div>

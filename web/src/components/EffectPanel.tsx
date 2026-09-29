@@ -16,6 +16,7 @@ import {
 import { setModelEffect } from '../lib/callables';
 import { describeCallableError } from '../lib/errors';
 import { useToast } from '../lib/toast';
+import type { ProbeOptions } from '../viewer/probe';
 import { EffectReport, type EffectState } from './EffectReport';
 
 const EFFECT_ID = 'holo_glitch';
@@ -30,6 +31,8 @@ interface Props {
   state: EffectState;
   showZones: boolean;
   onShowZones(on: boolean): void;
+  probe: ProbeOptions | null;
+  onProbe(probe: ProbeOptions | null): void;
 }
 
 type NumericKey = keyof typeof GLITCH_LIMITS;
@@ -64,6 +67,13 @@ const SLIDERS: { key: NumericKey; label: string; hint: string; format(value: num
     step: 0.05,
   },
   {
+    key: 'contact_margin_m',
+    label: 'Зазор касания',
+    hint: 'На каком расстоянии от реального объекта уже глитчит. 0 — только при заходе внутрь.',
+    format: (v) => `${Math.round(v * 100)} см`,
+    step: 0.005,
+  },
+  {
     key: 'radius_scale',
     label: 'Размер зоны',
     hint: 'Во сколько раз зона шире места бага.',
@@ -88,6 +98,8 @@ export function EffectPanel({
   state,
   showZones,
   onShowZones,
+  probe,
+  onProbe,
 }: Props) {
   const toast = useToast();
   const [toggling, setToggling] = useState(false);
@@ -158,6 +170,62 @@ export function EffectPanel({
       </div>
 
       <EffectReport state={state} settings={settings} showZones={showZones} onShowZones={onShowZones} />
+
+      <div className="effect-probe">
+        <label className="switch" title="Глитч там, где модель касается реального объекта — в AR это стол, стена, рука">
+          <input
+            type="checkbox"
+            checked={settings.contact}
+            onChange={(e) => change({ ...settings, contact: e.target.checked })}
+          />
+          <span>Глитч при касании объектов</span>
+        </label>
+        <label className="switch">
+          <input
+            type="checkbox"
+            checked={probe !== null}
+            disabled={!settings.contact}
+            onChange={(e) => onProbe(e.target.checked ? { shape: 'sphere', size: 0.2 } : null)}
+          />
+          <span>Тестовый объект в просмотре</span>
+        </label>
+        {probe && (
+          <>
+            <p className="muted small">
+              Тяните стрелки в просмотре и проведите объект сквозь модель — так телефон будет глитчить
+              касание с реальным миром. Считается на лету, без подготовки.
+            </p>
+            <div className="segmented" role="radiogroup" aria-label="Форма объекта">
+              {(['sphere', 'box'] as const).map((shape) => (
+                <button
+                  key={shape}
+                  type="button"
+                  role="radio"
+                  aria-checked={probe.shape === shape}
+                  className={probe.shape === shape ? 'on' : ''}
+                  onClick={() => onProbe({ ...probe, shape })}
+                >
+                  {shape === 'sphere' ? 'Шар' : 'Куб'}
+                </button>
+              ))}
+            </div>
+            <label className="effect-slider">
+              <span className="effect-slider-label">
+                Размер объекта
+                <span className="mono">{Math.round(probe.size * 100)} см</span>
+              </span>
+              <input
+                type="range"
+                min={0.05}
+                max={0.6}
+                step={0.01}
+                value={probe.size}
+                onChange={(e) => onProbe({ ...probe, size: Number(e.target.value) })}
+              />
+            </label>
+          </>
+        )}
+      </div>
 
       <div className="effect-settings">
         <div className="effect-settings-head">

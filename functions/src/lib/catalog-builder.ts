@@ -23,6 +23,7 @@ import {
   EFFECTS,
   glitchSettings,
   type EffectTrackDoc,
+  type ContactPointsDoc,
   type CatalogModelEffect,
   type AnimationDoc,
   type Catalog,
@@ -53,6 +54,8 @@ export interface CatalogBuilderInput {
   reviews?: AnimationReviewDoc[];
   /** What the converter found per model × animation (decision 0027). */
   effectTracks?: EffectTrackDoc[];
+  /** The models' contact points (decision 0028). */
+  contactPoints?: ContactPointsDoc[];
   fileUrls: FileUrlStrategy;
   /**
    * `?format=` (05 §5.2). When set, every entry carries only this format and
@@ -276,6 +279,7 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
   const modelDocs = new Map(input.models.map((doc) => [doc.id, doc]));
   const animationDocs = new Map(input.animations.map((doc) => [doc.id, doc]));
   const tracks = new Map((input.effectTracks ?? []).map((track) => [track.id, track]));
+  const contacts = new Map((input.contactPoints ?? []).map((doc) => [doc.modelId, doc]));
   for (const model of models) {
     const doc = modelDocs.get(model.id);
     const modelHash = doc?.publishedFiles?.canonical?.contentHash;
@@ -283,6 +287,17 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
       (effect): CatalogModelEffect => ({
         effect_id: effect.id,
         settings: glitchSettings(doc?.effectSettings?.[effect.id], doc?.effectIntensity?.[effect.id]),
+        contact_points: (() => {
+          const found = contacts.get(model.id);
+          // Of exactly the published file, like the tracks.
+          if (!found?.contentHash || found.modelHash !== modelHash) return null;
+          return {
+            url: fileUrls.urlForContactPoints(model.id),
+            content_hash: found.contentHash,
+            size_bytes: found.sizeBytes,
+            point_count: found.pointCount,
+          };
+        })(),
         tracks: animations
           .filter((animation) => model.rig_id !== null && animation.rig_id === model.rig_id)
           .flatMap((animation) => {

@@ -1078,3 +1078,7 @@ table.queue input, table.queue select { width: 100%; }
 .effect-zone-reason { font-size: 0.75em; color: var(--muted); padding: 1px 6px; border-radius: 8px; background: var(--surface); white-space: nowrap; }
 .effect-zone-reason.through { color: #ff9be9; }
 .effect-zones-more { align-self: flex-start; margin: 0; padding: 3px 8px; font-size: 0.8em; }
+
+/* The contact glitch and its probe (decision 0028). */
+.effect-probe { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
+.effect-probe p { margin: 0; }

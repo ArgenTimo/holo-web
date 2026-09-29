@@ -19,6 +19,8 @@ import { FakeCatalogVersion } from './support/fakes';
 
 const fileUrls = new ProxyFileUrlStrategy('http://192.168.1.20:5000');
 
+const POINTS = JSON.stringify({ format: 'holo-contact-points', version: 1, bones: ['Hips'], points: [0, 0, 1, 0, 0, 0, 1] });
+const POINTS_HASH = 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const TRACK = JSON.stringify({ format: 'holo-effect-track', version: 1, clips: [] });
 const TRACK_HASH = 'sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
 
@@ -75,6 +77,20 @@ function fakeSource(version: number, format?: RuntimeFormat): Promise<CatalogBui
           computedAt: null,
         },
       ],
+      contactPoints: [
+        {
+          id: 'mdl_both',
+          modelId: 'mdl_both',
+          modelHash: model.publishedFiles!.canonical!.contentHash,
+          algorithm: 1,
+          points: null,
+          contentHash: POINTS_HASH,
+          sizeBytes: POINTS.length,
+          pointCount: 1,
+          error: null,
+          computedAt: null,
+        },
+      ],
       fileUrls,
       ...(format ? { format } : {}),
     }),
@@ -87,6 +103,8 @@ function app(version = 17, storedHash = TRACK_HASH) {
     catalogVersion,
     loadCatalog: (v, format) => fakeSource(v, format),
     catalogEtag,
+    loadContactPoints: (modelId) =>
+      Promise.resolve(modelId === 'mdl_both' ? { points: POINTS, contentHash: POINTS_HASH } : null),
     loadEffectTrack: (modelId, animationId) =>
       Promise.resolve(
         modelId === 'mdl_both' && animationId === 'anim_sit' ? { track: TRACK, contentHash: storedHash } : null,
@@ -329,6 +347,14 @@ describe('GET /api/v1/effect-tracks/{model}/{animation} (decision 0027)', () => 
           fade_s: 0.15,
           radius_scale: 1,
           style: 'pixels',
+          contact: true,
+          contact_margin_m: 0.01,
+        },
+        contact_points: {
+          url: 'http://192.168.1.20:5000/api/v1/contact-points/mdl_both',
+          content_hash: POINTS_HASH,
+          size_bytes: POINTS.length,
+          point_count: 1,
         },
         tracks: [
           {
@@ -340,5 +366,33 @@ describe('GET /api/v1/effect-tracks/{model}/{animation} (decision 0027)', () => 
         ],
       },
     ]);
+  });
+});
+
+describe('GET /api/v1/contact-points/{model} (decision 0028)', () => {
+  it('serves the points the catalog links to', async () => {
+    const response = await request(app()).get('/api/v1/contact-points/mdl_both');
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(JSON.parse(POINTS));
+  });
+
+  it('answers NOT_FOUND for a model whose effect is off', async () => {
+    const response = await request(app()).get('/api/v1/contact-points/mdl_glb_only');
+    expect(response.status).toBe(404);
+  });
+});
+
+describe('GET /api/v1/effects/holo_glitch/reference (decision 0028)', () => {
+  it('gives worked examples to check an implementation against', async () => {
+    const response = await request(app()).get('/api/v1/effects/holo_glitch/reference');
+    expect(response.status).toBe(200);
+    expect(response.body.shown.length).toBeGreaterThan(0);
+    expect(response.body.timelines[0]).toMatchObject({ name: expect.any(String), expected: expect.any(Array) });
+    expect(response.body.contacts[0].expected.length).toBeGreaterThan(0);
+    expect(response.body.contacts[1].expected).toEqual([]);
+  });
+
+  it('answers NOT_FOUND for an effect it does not know', async () => {
+    expect((await request(app()).get('/api/v1/effects/nope/reference')).status).toBe(404);
   });
 });

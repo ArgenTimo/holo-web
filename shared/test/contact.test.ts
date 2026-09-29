@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+
+import { contactPoints, contactPointsInWorld, contactSpheres } from '../src/contact';
+import type { SkinnedPrimitiveInput } from '../src/deformation';
+import { compose, identity } from '../src/mat4';
+
+/** A 1 m tube along +Y on bone "Leg", radius 7 cm, its bone origin at the tube's foot. */
+function tube(): SkinnedPrimitiveInput {
+  const rings = 21;
+  const sides = 16;
+  const positions: number[] = [];
+  const joints: number[] = [];
+  const weights: number[] = [];
+  const indices: number[] = [];
+  for (let r = 0; r < rings; r += 1) {
+    for (let s = 0; s < sides; s += 1) {
+      const angle = (s / sides) * Math.PI * 2;
+      positions.push(Math.cos(angle) * 0.07, r / (rings - 1), Math.sin(angle) * 0.07);
+      joints.push(0, 0, 0, 0);
+      weights.push(1, 0, 0, 0);
+    }
+  }
+  for (let r = 0; r < rings - 1; r += 1) {
+    for (let s = 0; s < sides; s += 1) {
+      const a = r * sides + s;
+      const b = r * sides + ((s + 1) % sides);
+      indices.push(a, b, a + sides, b, b + sides, a + sides);
+    }
+  }
+  return {
+    positions,
+    indices,
+    joints,
+    weights,
+    jointNames: ['Leg'],
+    inverseBindMatrices: [identity()],
+    bindMatrix: identity(),
+  };
+}
+
+/** A ball of `radius` at (x, y, z), as a signed distance. */
+const ball = (x: number, y: number, z: number, radius: number) => (px: number, py: number, pz: number) =>
+  Math.hypot(px - x, py - y, pz - z) - radius;
+
+describe('contact points (decision 0028)', () => {
+  it('spreads points over the surface, pinned to their bone, the same every time', () => {
+    const set = contactPoints('mdl_x', [tube()], 300);
+    expect(set.bones).toEqual(['Leg']);
+    expect(set.points).toHaveLength(300 * 7);
+    expect(contactPoints('mdl_x', [tube()], 300)).toEqual(set);
+    // On the surface: about 7 cm from the axis (a flat facet dips a little), between the ends.
+    for (let i = 0; i < 300; i += 1) {
+      const x = set.points[i * 7 + 1]!;
+      const y = set.points[i * 7 + 2]!;
+      const z = set.points[i * 7 + 3]!;
+      expect(Math.hypot(x, z)).toBeGreaterThan(0.065);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('moves the points with their bone', () => {
+    const set = contactPoints('mdl_x', [tube()], 50);
+    const moved = contactPointsInWorld(set, () => compose([1, 0, 0], [0, 0, 0, 1], [1, 1, 1]));
+    expect(moved[0]).toBeCloseTo(set.points[1]! + 1, 4);
+  });
+});
+
+describe('contactSpheres (decision 0028)', () => {
+  const world = contactPointsInWorld(contactPoints('mdl_x', [tube()]), () => identity());
+
+  it('glitches where a ball goes into the leg, and only there', () => {
+    // A 10 cm ball pushed 3 cm into the side of the leg, half a metre up.
+    const spheres = contactSpheres(world, ball(0.14, 0.5, 0, 0.1), { margin: 0.01 });
+    expect(spheres.length).toBeGreaterThan(0);
+    for (const sphere of spheres) {
+      expect(Math.abs(sphere.center[1] - 0.5)).toBeLessThan(0.12);
+      expect(sphere.center[0]).toBeGreaterThan(0.03);
+      expect(sphere.radius).toBeLessThanOrEqual(0.12);
+    }
+    expect(Math.max(...spheres.map((s) => s.intensity))).toBeGreaterThan(0.5);
+  });
+
+  it('does nothing while the ball is away, and starts within the margin', () => {
+    expect(contactSpheres(world, ball(0.3, 0.5, 0, 0.1), { margin: 0.01 })).toEqual([]);
+    // 1.5 cm off the surface: outside a 1 cm margin, inside a 3 cm one.
+    expect(contactSpheres(world, ball(0.185, 0.5, 0, 0.1), { margin: 0.01 })).toEqual([]);
+    expect(contactSpheres(world, ball(0.185, 0.5, 0, 0.1), { margin: 0.03 }).length).toBeGreaterThan(0);
+  });
+});

@@ -11,7 +11,7 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { createApi } from './api/app';
 import { createFileHandler } from './api/files';
 import { asyncHandler } from './api/errors';
-import { catalogEtag, loadCatalog, loadEffectTrack } from './lib/catalog-source';
+import { catalogEtag, loadCatalog, loadContactPoints, loadEffectTrack } from './lib/catalog-source';
 import { getConfig } from './lib/config';
 import { extractClips, regenerateOutputs, shareSource } from './callable/conversion';
 import { publish, unpublish } from './callable/publish';
@@ -63,6 +63,7 @@ export const api = onRequest(
       loadCatalog(db, getConfig().fileUrls, version, format ? { format } : {}),
     catalogEtag,
     loadEffectTrack: (modelId, animationId) => loadEffectTrack(db, modelId, animationId),
+    loadContactPoints: (modelId) => loadContactPoints(db, modelId),
     serveFile: asyncHandler(createFileHandler({ db })),
   }),
 );

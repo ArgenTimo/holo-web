@@ -35,3 +35,4 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0025](0025-second-batch.md) | Hidden rigs kept, alpha from colour cut, missing aux maps warned, basic rig for static models, failures page, favourites | 2026-09-28 |
 | [0026](0026-animation-approval.md) | An animation approved (or rejected) for a model; `approved_animations`, `/animations?model_id=` | 2026-09-28 |
 | [0027](0027-effects-holo-glitch.md) | Effects; a holo glitch where an animation breaks the model — the service finds the places, the app draws spheres | 2026-09-28 |
+| [0028](0028-contact-glitch.md) | The glitch where the model touches the real world: contact points precomputed, contact computed live | 2026-09-29 |

@@ -24,6 +24,11 @@ function validSettings(raw: unknown): Partial<GlitchSettings> | null {
   if (!raw || typeof raw !== 'object') return null;
   const out: Partial<GlitchSettings> = {};
   for (const [key, value] of Object.entries(raw)) {
+    if (key === 'contact') {
+      if (typeof value !== 'boolean') return null;
+      out.contact = value;
+      continue;
+    }
     if (key === 'style') {
       if (!GLITCH_STYLES.includes(value as GlitchSettings['style'])) return null;
       out.style = value as GlitchSettings['style'];
