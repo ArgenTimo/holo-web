@@ -342,7 +342,7 @@ if (gm > 0.001) {
   c *= scan;
   // bugged hologram pixels mixed in, cyan and magenta, a trace of the surface kept
   float3 holo = hash(px * 2.17 + tick * 5.1) < 0.5 ? color : color2;
-  if (hash(px * 0.73 + tick * 2.3) < 0.35 + 0.35 * look) c = mix(c, holo * (0.9 + 0.7 * scan), 0.75);
+  if (hash(px * 0.73 + tick * 2.3) < 0.12 + 0.18 * look) c = mix(c, holo * (0.9 + 0.7 * scan), 0.75);
   c = mix(c, color, 0.15 * look);                  // faint sheen
   out.color.rgb = mix(surfaceColor, c, look);
 }

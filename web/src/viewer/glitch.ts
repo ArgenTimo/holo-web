@@ -145,7 +145,8 @@ const FRAGMENT = /* glsl */ `
 
     // Bugged hologram pixels mixed in: more of them the harder it glitches.
     vec3 holo = glitchHash(px * 2.17 + tick * 5.1) < 0.5 ? uGlitchColor : uGlitchColor2;
-    float share = 0.35 + 0.35 * look;
+    // Mostly the surface's own colours; the hologram is an admixture.
+    float share = 0.12 + 0.18 * look;
     // Holo pixels keep a trace of the surface under them: bugged, not pasted on.
     vec3 result = glitchHash(px * 0.73 + tick * 2.3) < share ? mix(crushed, holo * (0.9 + 0.7 * scan), 0.75) : crushed;
     // A faint sheen over all of it.
@@ -190,7 +191,7 @@ export class HoloGlitch {
         )
         .replace('#include <dithering_fragment>', FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'holo-glitch-4';
+    material.customProgramCacheKey = () => 'holo-glitch-5';
     material.needsUpdate = true;
   }
 

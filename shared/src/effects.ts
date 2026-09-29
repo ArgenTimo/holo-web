@@ -63,7 +63,7 @@ export const HOLO_GLITCH = 'holo_glitch';
  * Bumped whenever the analysis would give different numbers for the same
  * files: the converter recomputes every track made by an older one.
  */
-export const DEFORMATION_ALGORITHM = 4;
+export const DEFORMATION_ALGORITHM = 5;
 
 /** The model's intensity when the operator has not set one: 0..1. */
 export const DEFAULT_EFFECT_INTENSITY = 0.5;

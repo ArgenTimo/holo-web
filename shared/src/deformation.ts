@@ -30,7 +30,57 @@
  */
 
 import type { DeformationReason, EffectClipTrack, EffectVolume } from './effects';
+import { humanoidKey } from './humanoid-map';
 import { invert, multiply, transformPoint, type Mat4 } from './mat4';
+
+/**
+ * The part of a body a bone moves, for "one part through another": a
+ * fingertip in a fist is the hand in the hand, not a bug. From the humanoid
+ * role (humanoid-map.ts); a bone of no known role is a part of its own, and
+ * only the bind-distance rule keeps its neighbours apart.
+ */
+function bodyPartOf(bone: string): string {
+  const key = humanoidKey(bone);
+  if (!key) {
+    // Roles the table does not name — UE5's `index_04_leaf_l` fingertips and
+    // `*_metacarpal_l`, a fourth finger joint — are still part of a hand.
+    const plain = bone.replace(/^mixamorig\d*:?/i, '');
+    if (/thumb|index|middle|ring|pinky|finger|metacarpal|hand|palm/i.test(plain)) {
+      const side = /left|(^|[_.\s-])l($|[_.\s-])/i.test(plain) ? 'l' : /right|(^|[_.\s-])r($|[_.\s-])/i.test(plain) ? 'r' : '';
+      if (side) return `${side}_hand`;
+    }
+    return `bone:${bone}`;
+  }
+  if (key === 'hips' || key === 'spine' || key === 'chest' || key === 'upperchest') return 'torso';
+  if (key === 'neck' || key === 'head') return key;
+  const side = key.slice(0, 1);
+  const role = key.slice(2);
+  if (role === 'hand' || /^(thumb|index|middle|ring|pinky)\d$/.test(role)) return `${side}_hand`;
+  return `${side}_${role}`;
+}
+
+/**
+ * Parts that meet at a joint, or rest against each other by design — an
+ * armpit, a crotch, inner thighs: pressed together, they are a body, not a
+ * bug. Everything else (a hand and a thigh, a forearm and the face) is apart.
+ */
+const TOUCHING: [string, string][] = [
+  ['torso', 'neck'],
+  ['neck', 'head'],
+  ...(['l', 'r'] as const).flatMap((s): [string, string][] => [
+    ['torso', `${s}_shoulder`],
+    ['torso', `${s}_upperarm`],
+    ['neck', `${s}_shoulder`],
+    [`${s}_shoulder`, `${s}_upperarm`],
+    [`${s}_upperarm`, `${s}_lowerarm`],
+    [`${s}_lowerarm`, `${s}_hand`],
+    ['torso', `${s}_upperleg`],
+    [`${s}_upperleg`, `${s}_lowerleg`],
+    [`${s}_lowerleg`, `${s}_foot`],
+    [`${s}_foot`, `${s}_toes`],
+  ]),
+  ['l_upperleg', 'r_upperleg'],
+];
 
 export interface SkinnedPrimitiveInput {
   /** Bind shape, xyz per vertex, in the mesh's own space. */
@@ -114,8 +164,8 @@ export const DEFAULT_THRESHOLDS: DeformationThresholds = {
   // thigh. Inner thighs brushing in a walk, an arm grazing the ribs — a few
   // millimetres, parts close by design — are how bodies move.
   intersectMinBindDistance: 0.12,
-  intersectDepthStart: 0.015,
-  intersectDepthFull: 0.035,
+  intersectDepthStart: 0.004,
+  intersectDepthFull: 0.015,
   intersectSamples: 15000,
   maxVolumes: 16,
 };
@@ -368,6 +418,8 @@ function intersections(
   posed: Float64Array[],
   normals: Float32Array[],
   boneIds: Int32Array[],
+  apart: Uint8Array,
+  partCount: number,
   stride: number,
   thresholds: DeformationThresholds,
 ): { primitive: number; vertex: number; severity: number }[] {
@@ -411,7 +463,7 @@ function intersections(
           if (!cell) continue;
           for (const j of cell) {
             const pj = points[j * 2] as number, vj = points[j * 2 + 1] as number;
-            if (((boneIds[pj] as Int32Array)[vj] as number) === bone) continue;
+            if (!apart[bone * partCount + ((boneIds[pj] as Int32Array)[vj] as number)]) continue;
             const other = posed[pj] as Float64Array;
             const ox = x - (other[vj * 3] as number), oy = y - (other[vj * 3 + 1] as number), oz = z - (other[vj * 3 + 2] as number);
             const d2 = ox * ox + oy * oy + oz * oz;
@@ -458,25 +510,41 @@ export function analyzeDeformation(
   const broken = new Float64Array(places.count * frameCount);
   const touched = new Float64Array(places.count * frameCount);
   const reasons = new Float64Array(places.count * REASONS.length);
+  // Per place and frame, one part inside another: how deep at worst, and at
+  // how many samples. Scored apart from the surface: fingers sunk into a
+  // thigh are a few square centimetres — nothing by area, glaring to see.
+  const insideWorst = new Float64Array(places.count * frameCount);
+  const insideCount = new Uint16Array(places.count * frameCount);
   // Per triangle, and per vertex for intersections: the worst it gets, for
   // where the spheres go.
   const worst = prepared.map((primitive) => new Float32Array(primitive.restArea.length));
   const worstVertex = prepared.map((primitive) => new Float32Array(primitive.vertexCount));
 
-  // Bones by name across meshes, so a shirt and a body on one bone are one part.
-  const boneIndex = new Map<string, number>();
+  // Parts of the body by bone name across meshes, so a shirt and a body on
+  // one part are one; and which parts may press into each other.
+  const partIndex = new Map<string, number>();
   const boneIds = prepared.map((primitive) =>
     Int32Array.from(primitive.vertexDominant, (joint) => {
       if (joint === -1) return -1;
-      const name = primitive.input.jointNames[joint] as string;
-      let id = boneIndex.get(name);
+      const part = bodyPartOf(primitive.input.jointNames[joint] as string);
+      let id = partIndex.get(part);
       if (id === undefined) {
-        id = boneIndex.size;
-        boneIndex.set(name, id);
+        id = partIndex.size;
+        partIndex.set(part, id);
       }
       return id;
     }),
   );
+  const partCount = partIndex.size;
+  const apart = new Uint8Array(partCount * partCount).fill(1);
+  for (let i = 0; i < partCount; i += 1) apart[i * partCount + i] = 0;
+  for (const [a, b] of TOUCHING) {
+    const i = partIndex.get(a);
+    const j = partIndex.get(b);
+    if (i === undefined || j === undefined) continue;
+    apart[i * partCount + j] = 0;
+    apart[j * partCount + i] = 0;
+  }
   const totalVertices = prepared.reduce((sum, primitive) => sum + primitive.vertexCount, 0);
   const stride = Math.max(1, Math.ceil(totalVertices / thresholds.intersectSamples));
 
@@ -635,13 +703,16 @@ export function analyzeDeformation(
 
     // One part of the body through another. A sample stands for `stride`
     // vertices' worth of surface.
-    for (const hit of intersections(prepared, posedAll, vertexNormals, boneIds, stride, thresholds)) {
+    for (const hit of intersections(prepared, posedAll, vertexNormals, boneIds, apart, partCount, stride, thresholds)) {
       const primitive = prepared[hit.primitive] as Prepared;
       const place = (places.vertexPlaceOf[hit.primitive] as Int32Array)[hit.vertex] as number;
       const area = (primitive.vertexArea[hit.vertex] as number) * stride;
       broken[place * frameCount + frame] = (broken[place * frameCount + frame] as number) + hit.severity * area;
       touched[place * frameCount + frame] = (touched[place * frameCount + frame] as number) + area;
       reasons[place * REASONS.length + INTERSECT] = (reasons[place * REASONS.length + INTERSECT] as number) + hit.severity * area;
+      const cell = place * frameCount + frame;
+      if (hit.severity > (insideWorst[cell] as number)) insideWorst[cell] = hit.severity;
+      insideCount[cell] = Math.min(65535, (insideCount[cell] as number) + 1);
       const worstOf = worstVertex[hit.primitive] as Float32Array;
       if (hit.severity > (worstOf[hit.vertex] as number)) worstOf[hit.vertex] = hit.severity;
     }
@@ -711,7 +782,10 @@ export function analyzeDeformation(
     for (let f = 0; f < frameCount; f += 1) {
       const area = broken[place * frameCount + f] as number;
       const surface = touched[place * frameCount + f] as number;
-      raw.push(surface > 0 ? (area / surface) * ramp(area, minArea, minArea * thresholds.fullAreaFactor) : 0);
+      const surfaceScore = surface > 0 ? (area / surface) * ramp(area, minArea, minArea * thresholds.fullAreaFactor) : 0;
+      // Two samples at least: one stray point is noise.
+      const inside = (insideCount[place * frameCount + f] as number) >= 2 ? (insideWorst[place * frameCount + f] as number) : 0;
+      raw.push(Math.max(surfaceScore, inside));
     }
     const peak = Math.max(...raw);
     if (peak < thresholds.minPeak) continue;
@@ -756,7 +830,7 @@ export function analyzeDeformation(
   // A knee's broken triangles belong half to the thigh, half to the shin,
   // and a bent knee spans several cells: overlapping spheres over one place.
   // They become one — the smallest sphere around both — while that stays
-  // within `maxRadius`. Not across bones for a body passing through another:
+  // within `maxRadius`. Not across parts for a body passing through another:
   // the hand's sphere must move with the hand, the thigh's with the thigh.
   found.sort((a, b) => b.weight - a.weight);
   const volumes: EffectVolume[] = [];
@@ -765,7 +839,8 @@ export function analyzeDeformation(
     let merged = false;
     for (const host of kept) {
       const crossing = host.volume.reason === 'intersect' || candidate.volume.reason === 'intersect';
-      if (crossing && host.volume.bone !== candidate.volume.bone) continue;
+      // The fingers of one hand are one hand; a hand and a thigh are two.
+      if (crossing && bodyPartOf(host.volume.bone) !== bodyPartOf(candidate.volume.bone)) continue;
       const d = Math.hypot(
         candidate.world[0] - host.world[0],
         candidate.world[1] - host.world[1],

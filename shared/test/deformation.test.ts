@@ -200,30 +200,39 @@ function tube(x: number, radius: number, joint: number, vertexOffset: number) {
   return { positions, joints, weights, indices };
 }
 
-function thighAndHand(): SkinnedPrimitiveInput {
+function thighAndHand(
+  handRadius = 0.03,
+  withBody = false,
+  names: [string, string] = ['Thigh', 'Hand'],
+): SkinnedPrimitiveInput {
   const thigh = tube(0, 0.07, 0, 0);
-  const hand = tube(0.4, 0.03, 1, thigh.positions.length / 3);
+  const hand = tube(0.4, handRadius, 1, thigh.positions.length / 3);
+  // The rest of a person, far off: a real body's surface, about 2 m², so a
+  // few square centimetres are as small a share of it as on a real model.
+  const body = withBody
+    ? tube(-2, 0.8, 0, (thigh.positions.length + hand.positions.length) / 3)
+    : { positions: [], indices: [], joints: [], weights: [] };
   return {
-    positions: [...thigh.positions, ...hand.positions],
-    indices: [...thigh.indices, ...hand.indices],
-    joints: [...thigh.joints, ...hand.joints],
-    weights: [...thigh.weights, ...hand.weights],
-    jointNames: ['Thigh', 'Hand'],
+    positions: [...thigh.positions, ...hand.positions, ...body.positions],
+    indices: [...thigh.indices, ...hand.indices, ...body.indices],
+    joints: [...thigh.joints, ...hand.joints, ...body.joints],
+    weights: [...thigh.weights, ...hand.weights, ...body.weights],
+    jointNames: names,
     inverseBindMatrices: [identity(), identity()],
     bindMatrix: identity(),
   };
 }
 
 /** The hand slides `to` metres towards the thigh's axis over the second. */
-function slide(to: number) {
+function slide(to: number, names: [string, string] = ['Thigh', 'Hand']) {
   return {
     clip: 'Through',
     duration: 1,
     fps: 15,
     jointWorld: (time: number) =>
       new Map<string, Mat4>([
-        ['Thigh', identity()],
-        ['Hand', compose([-to * time, 0, 0], [0, 0, 0, 1], [1, 1, 1])],
+        [names[0], identity()],
+        [names[1], compose([-to * time, 0, 0], [0, 0, 0, 1], [1, 1, 1])],
       ]),
   };
 }
@@ -242,6 +251,33 @@ describe('analyzeDeformation — one part through another (decision 0027)', () =
     // Not while the hand is still outside: the first frames are clear.
     expect(hand.intensity.slice(0, 5).every((value) => value === 0)).toBe(true);
     expect(hand.peak).toBeGreaterThan(0.5);
+  });
+
+  // Fingers resting on a thigh, sunk a centimetre into it (the owner's
+  // sitting girl): a few square centimetres, and plain to see.
+  it('glitches a finger sunk a centimetre into the thigh, at the default intensity', () => {
+    const track = analyzeDeformation([thighAndHand(0.012, true)], slide(0.33));
+    const shown = Math.max(
+      0,
+      ...track.volumes.flatMap((v) => v.intensity.map((score) => shownIntensity(score, DEFAULT_EFFECT_INTENSITY))),
+    );
+    expect(track.volumes.some((v) => v.reason === 'intersect')).toBe(true);
+    expect(shown).toBeGreaterThan(0.3);
+  });
+
+  // The same geometry under Mixamo names: what the two parts are decides.
+  it('glitches a hand in a thigh, but not a fingertip in its own palm', () => {
+    const through = (names: [string, string]) =>
+      analyzeDeformation([thighAndHand(0.012, true, names)], slide(0.33, names)).volumes.some(
+        (v) => v.reason === 'intersect',
+      );
+    expect(through(['mixamorig:LeftUpLeg', 'mixamorig:RightHand'])).toBe(true);
+    expect(through(['mixamorig:LeftHand', 'mixamorig:LeftHandIndex3'])).toBe(false);
+    // UE5's fingertip "leaf" bones are not in the role table: still the hand.
+    expect(through(['middle_03_l', 'ring_04_leaf_l'])).toBe(false);
+    expect(through(['thigh_l', 'index_04_leaf_r'])).toBe(true);
+    // Inner thighs pressed together in a walk: a body, not a bug.
+    expect(through(['mixamorig:LeftUpLeg', 'mixamorig:RightUpLeg'])).toBe(false);
   });
 
   it('does not glitch a hand that only comes close', () => {

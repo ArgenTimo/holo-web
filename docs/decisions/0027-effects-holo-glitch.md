@@ -95,18 +95,27 @@ anything. `DEFORMATION_ALGORITHM` 3.
   the slider still never reaches ordinary movement.
 - **One part through another** ("a hand through a leg — that zone and a
   little more"): each frame every vertex (15 000 samples at most) looks for
-  the nearest point of a *different bone* within 4 cm that was at least
-  12 cm away in the bind shape — so an armpit, a crotch, fingers never
-  count — and is inside when it lies behind that point's surface by 1.5 cm
-  or more. Its spheres are pinned to its own bone: the hand's glitch moves
-  with the hand, the thigh's with the thigh; they are never merged across.
+  the nearest point of *another part of the body* within 4 cm that was at
+  least 12 cm away in the bind shape, and is inside when it lies behind that
+  point's surface by 4 mm or more (full at 1.5 cm). Parts come from the
+  humanoid role of the bone (a hand with its fingers — UE5's `*_leaf` tips
+  included — forearm, upper arm, shoulder, torso, neck, head, thigh, shin,
+  foot); parts that meet at a joint or press together by design (a fist, an
+  armpit, a crotch, inner thighs) never count. Scored by depth, at two
+  samples or more — not by area: fingers sunk into a thigh are a few square
+  centimetres and glaring. Its spheres are pinned to its own part's bone and
+  never merged across parts. (2026-09-29: the owner saw nothing on the
+  sitting Mixamo girl whose fingers sink into her jeans; the area rule had
+  hidden it. Now it glitches there; a walk and an idle on the superheroes
+  stay clean.)
 - Spheres are small: places are 8 cm cells per bone, a sphere is the zone
   plus 1.5 cm, 15 cm at most; overlapping ones of the same place merge into
   the smallest sphere around both.
 - The look: 2-pt pixels; the surface's own colours bit-crushed, noisy,
   channels pulled apart band by band; cyan and magenta hologram pixels mixed
-  in, keeping a trace of the surface; fine pixels and torn blocks drop out
-  for the see-through. `DEFORMATION_ALGORITHM` 4.
+  in (12–30 % of them — an admixture, the surface's colours lead), keeping a
+  trace of the surface; fine pixels and torn blocks drop out
+  for the see-through. `DEFORMATION_ALGORITHM` 5.
 
 ## Not covered
 
