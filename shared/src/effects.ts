@@ -60,17 +60,19 @@ export const EFFECTS: readonly EffectDefinition[] = [
     name: 'Голо-дождь',
     trigger: 'signal',
     params: {
-      /** The two hologram colours a drop flashes in. */
+      /** The two hologram colours of the rain. */
       color: '#63e6ff',
       color2: '#ff4fd8',
-      /** How often a pixel can take a new drop, per second. */
+      /** Width of a falling drop's column, metres. */
+      column_m: 0.004,
+      /** A splash pixel's clock, per second, and how long its flash lasts. */
       rate_hz: 5,
-      /** How long a drop's flash lasts, seconds. */
       drop_life_s: 0.18,
-      /** A surface facing up at least this much (normal·up) gets drops, full at 0.75. */
+      /** A surface facing up at least this much (normal·up) splashes, fully at 0.75. */
       up_from: 0.15,
-      /** Share of pixels hit per slot at intensity 1. */
-      density: 0.07,
+      /** Water runs down this slowly, metres a second, in tails this long. */
+      trickle_speed_m_s: 0.07,
+      trickle_m: 0.035,
     },
   },
 ];
@@ -84,21 +86,62 @@ export const HOLO_RAIN = 'holo_rain';
 
 /**
  * The rain on one model (decision 0029). The app turns it on by its own
- * signal and may scale it: drawn density = `intensity` × the signal's 0..1.
+ * signal and may scale it: everything below uses `intensity × signal`.
  */
 export interface RainSettings {
-  /** 0..1: how many drops at full rain. */
+  /** 0..1: from a couple of drops (0) to a downpour (1) — not linear, see `rainLevels`. */
   intensity: number;
-  /** Side of a drop, screen points: 1 — a single pixel. */
+  /** How fast a drop falls through the model, metres a second. */
+  speed_m_s: number;
+  /** A falling drop's tail, metres. */
+  streak_m: number;
+  /** 0..1: how much water runs down the surface after it lands. */
+  trickle: number;
+  /** Side of a splash pixel, screen points. */
   drop_px: number;
 }
 
-export const DEFAULT_RAIN_SETTINGS: RainSettings = { intensity: 0.5, drop_px: 1 };
+export const DEFAULT_RAIN_SETTINGS: RainSettings = {
+  intensity: 0.35,
+  speed_m_s: 3,
+  streak_m: 0.12,
+  trickle: 0.5,
+  drop_px: 1,
+};
 
 export const RAIN_LIMITS: Record<keyof RainSettings, [number, number]> = {
   intensity: [0, 1],
+  speed_m_s: [0.5, 8],
+  streak_m: [0.02, 0.4],
+  trickle: [0, 1],
   drop_px: [1, 4],
 };
+
+/**
+ * What the rain shader is fed, from the settings and the app's signal —
+ * the one place the knobs become numbers (decision 0029, MOBILE-INTEGRATION §10).
+ * Falling drops live in 4 mm vertical columns over the model: `falling` is
+ * the share of columns with a drop in them — 0.0006 (a couple of drops on a
+ * person) at intensity 0, 0.14 (a downpour) at 1, on a square curve.
+ */
+export function rainLevels(settings: RainSettings, signal = 1) {
+  const k = Math.min(1, Math.max(0, settings.intensity * signal));
+  const on = signal > 0;
+  return {
+    on,
+    /** Share of 4 mm columns with falling drops, two layers. */
+    falling: on ? 0.0006 + 0.14 * k * k : 0,
+    /** Metres between one drop and the next in a column: sparse → dense. */
+    gap_m: 1.5 - 1.2 * k,
+    /** Share of 3 mm columns with water running down the surface. */
+    trickling: on ? settings.trickle * (0.002 + 0.03 * k) : 0,
+    /** Share of pixels on up-facing surfaces splashing per slot. */
+    splashing: on ? 0.005 + 0.06 * k : 0,
+    speed: settings.speed_m_s,
+    tail: settings.streak_m,
+    drop_px: settings.drop_px,
+  };
+}
 
 /** Stored, possibly partial → complete and in range. */
 export function rainSettings(stored: Partial<RainSettings> | undefined): RainSettings {

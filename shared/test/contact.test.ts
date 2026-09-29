@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { contactPoints, contactPointsInWorld, contactSpheres } from '../src/contact';
-import { rainSettings } from '../src/effects';
+import { rainLevels, rainSettings } from '../src/effects';
 import type { SkinnedPrimitiveInput } from '../src/deformation';
 import { compose, identity } from '../src/mat4';
 
@@ -90,9 +90,27 @@ describe('contactSpheres (decision 0028)', () => {
   });
 });
 
-describe('rainSettings (decision 0029)', () => {
+describe('rainSettings and rainLevels (decision 0029)', () => {
   it('fills and clamps what is stored', () => {
-    expect(rainSettings(undefined)).toEqual({ intensity: 0.5, drop_px: 1 });
-    expect(rainSettings({ intensity: 3, drop_px: 0 })).toEqual({ intensity: 1, drop_px: 1 });
+    expect(rainSettings(undefined)).toEqual({ intensity: 0.35, speed_m_s: 3, streak_m: 0.12, trickle: 0.5, drop_px: 1 });
+    expect(rainSettings({ intensity: 3, drop_px: 0, speed_m_s: 99 })).toMatchObject({ intensity: 1, drop_px: 1, speed_m_s: 8 });
+  });
+
+  // "From a couple of drops to a downpour."
+  it('goes from a couple of drops to a downpour', () => {
+    const settings = rainSettings(undefined);
+    const few = rainLevels({ ...settings, intensity: 0 });
+    const pour = rainLevels({ ...settings, intensity: 1 });
+    // A person's footprint, ~0.5 × 0.3 m, is ~9 400 columns of 4 mm.
+    const columns = (0.5 * 0.3) / (0.004 * 0.004);
+    expect(few.falling * columns).toBeGreaterThan(2);
+    expect(few.falling * columns).toBeLessThan(10);
+    expect(pour.falling * columns).toBeGreaterThan(1000);
+  });
+
+  it('stops with the app signal at 0, and scales with it', () => {
+    const settings = rainSettings({ intensity: 1 });
+    expect(rainLevels(settings, 0)).toMatchObject({ on: false, falling: 0, trickling: 0, splashing: 0 });
+    expect(rainLevels(settings, 0.5).falling).toBeLessThan(rainLevels(settings, 1).falling);
   });
 });

@@ -118,9 +118,15 @@ export interface CatalogGlitchSettings {
  * so; drawn density = `intensity` × the signal's strength.
  */
 export interface CatalogRainSettings {
-  /** 0..1: how many drops at full rain. */
+  /** 0..1: a couple of drops … a downpour (`rainLevels`). */
   intensity: number;
-  /** Side of a drop, screen points. */
+  /** Falling speed, metres a second. */
+  speed_m_s: number;
+  /** A falling drop's tail, metres. */
+  streak_m: number;
+  /** 0..1: water running down the surface. */
+  trickle: number;
+  /** Side of a splash pixel, screen points. */
   drop_px: number;
 }
 

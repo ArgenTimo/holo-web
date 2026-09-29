@@ -24,6 +24,7 @@ import {
   type ContactSphere,
   type EffectClipTrack,
   type GlitchSettings,
+  rainLevels,
   type RainSettings,
 } from '@holo/shared';
 
@@ -35,7 +36,14 @@ const rainParam = (name: string, fallback: number) => {
   const value = RAIN_PARAMS[name];
   return typeof value === 'number' ? value : fallback;
 };
-const RAIN_DENSITY = rainParam('density', 0.04);
+const RAIN = {
+  column: rainParam('column_m', 0.004),
+  rate: rainParam('rate_hz', 5),
+  life: rainParam('drop_life_s', 0.18),
+  upFrom: rainParam('up_from', 0.15),
+  trickleSpeed: rainParam('trickle_speed_m_s', 0.07),
+  trickleTail: rainParam('trickle_m', 0.035),
+};
 const param = (name: string, fallback: number) => {
   const value = PARAMS[name];
   return typeof value === 'number' ? value : fallback;
@@ -59,12 +67,16 @@ export interface GlitchUniforms {
   uGlitchDebug: { value: number };
   /** 0 pixels, 1 lines, 2 mixed. */
   uGlitchStyle: { value: number };
-  /** The rain (decision 0029): density 0 — none. */
-  uRain: { value: number };
+  /** The rain (decision 0029), from `rainLevels`: 0 — off. */
+  uRainOn: { value: number };
+  uRainFalling: { value: number };
+  uRainTrickling: { value: number };
+  uRainSplashing: { value: number };
+  uRainSpeed: { value: number };
+  uRainTail: { value: number };
   uRainPx: { value: number };
-  uRainRate: { value: number };
-  uRainLife: { value: number };
-  uRainUpFrom: { value: number };
+  /** Metres between drops in a column. */
+  uRainGap: { value: number };
 }
 
 function createUniforms(): GlitchUniforms {
@@ -84,11 +96,14 @@ function createUniforms(): GlitchUniforms {
     uGlitchFalloff: { value: param('falloff', 0.35) },
     uGlitchDebug: { value: 0 },
     uGlitchStyle: { value: 0 },
-    uRain: { value: 0 },
+    uRainOn: { value: 0 },
+    uRainFalling: { value: 0 },
+    uRainTrickling: { value: 0 },
+    uRainSplashing: { value: 0 },
+    uRainSpeed: { value: 3 },
+    uRainTail: { value: 0.12 },
     uRainPx: { value: 1 },
-    uRainRate: { value: rainParam('rate_hz', 5) },
-    uRainLife: { value: rainParam('drop_life_s', 0.18) },
-    uRainUpFrom: { value: rainParam('up_from', 0.15) },
+    uRainGap: { value: 1 },
   };
 }
 
@@ -119,6 +134,32 @@ float glitchMask(vec3 world) {
     mask = max(mask, edge * strength);
   }
   return mask;
+}
+`;
+
+const RAIN_COMMON = /* glsl */ `
+uniform float uRainOn;
+uniform float uRainFalling;
+uniform float uRainTrickling;
+uniform float uRainSplashing;
+uniform float uRainSpeed;
+uniform float uRainTail;
+uniform float uRainPx;
+uniform float uRainGap;
+
+// Drops in this point's vertical column, if the column has them: one every
+// \`gap\` metres, falling at \`speed\`; 1 at a drop's head, fading up its
+// tail, 0 between. Columns are \`cell\` metres square in the world, so a drop
+// keeps its place on the model as the camera moves.
+float rainStreak(vec3 p, float seed, float cell, float speed, float tail, float gap, float density) {
+  vec2 column = floor(p.xz / cell);
+  if (glitchHash(column + seed) > density) return 0.0;
+  float phase = glitchHash(column * 1.91 + seed * 3.7);
+  // Height above the drop's head below this point, wrapped every gap.
+  float d = mod(p.y + uGlitchTime * speed * (0.8 + 0.4 * phase) + phase * gap * 7.0, gap);
+  if (d > tail) return 0.0;
+  float k = 1.0 - d / tail;
+  return k * k;
 }
 `;
 
@@ -184,24 +225,43 @@ const FRAGMENT = /* glsl */ `
   }
 }
 {
-  // The rain (decision 0029): on what faces up, now and then a single
-  // pixel flashes in a hologram colour and fades — drops, not water.
-  if (uRain > 0.0001) {
-    vec3 facet = normalize(cross(dFdx(vGlitchWorld), dFdy(vGlitchWorld)));
-    float up = smoothstep(uRainUpFrom, 0.75, facet.y);
+  // The rain (decision 0029). Not water: the hologram being rained on.
+  if (uRainOn > 0.5) {
+    vec3 p = vGlitchWorld;
+    vec3 facet = normalize(cross(dFdx(p), dFdy(p)));
+
+    // Falling: drops cross the model top to bottom in thin columns, a
+    // bright head and a fading tail, two layers at different speeds.
+    float fall = max(
+      rainStreak(p, 0.0, ${RAIN.column.toFixed(4)}, uRainSpeed, uRainTail, uRainGap, uRainFalling),
+      rainStreak(p, 17.0, ${RAIN.column.toFixed(4)}, uRainSpeed * 1.35, uRainTail * 0.75, uRainGap * 1.3, uRainFalling * 0.6)
+    );
+    // Running: water crawling down whatever does not face down.
+    float wetSide = smoothstep(-0.35, 0.2, facet.y);
+    float run = rainStreak(p, 41.0, ${(RAIN.column * 0.75).toFixed(4)}, ${RAIN.trickleSpeed.toFixed(3)}, ${RAIN.trickleTail.toFixed(3)}, 0.25, uRainTrickling) * wetSide;
+    // Splashing: single pixels flashing where the rain lands, facing up.
+    float up = smoothstep(${RAIN.upFrom.toFixed(3)}, 0.75, facet.y);
+    float splash = 0.0;
     if (up > 0.0) {
       vec2 cell = floor(gl_FragCoord.xy / uRainPx);
-      // Each pixel on its own clock, so drops do not fall in step.
-      float t = uGlitchTime * uRainRate + glitchHash(cell * 0.37) * 17.0;
+      float t = uGlitchTime * ${RAIN.rate.toFixed(2)} + glitchHash(cell * 0.37) * 17.0;
       float slot = floor(t);
-      float age = fract(t) / max(uRainRate * uRainLife, 0.001);
-      if (age < 1.0 && glitchHash(cell + slot * 1.7) < uRain * up) {
-        float fade = (1.0 - age) * (1.0 - age);
-        float kind = glitchHash(cell * 3.1 + slot);
-        if (kind < 0.2 && fade > 0.4) discard;
-        vec3 drop = kind < 0.6 ? uGlitchColor : uGlitchColor2;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, drop * 1.4, fade * 0.95);
-      }
+      float age = fract(t) / ${(RAIN.rate * RAIN.life).toFixed(3)};
+      if (age < 1.0 && glitchHash(cell + slot * 1.7) < uRainSplashing * up) splash = (1.0 - age) * (1.0 - age);
+    }
+
+    float wet = max(max(fall, run * 0.85), splash);
+    if (wet > 0.01) {
+      float tick = floor(uGlitchTime * uGlitchFlicker);
+      vec2 column = floor(p.xz / ${RAIN.column.toFixed(4)});
+      // Each drop keeps a colour; the head burns near white.
+      vec3 tint = glitchHash(column * 0.61) < 0.55 ? uGlitchColor : uGlitchColor2;
+      vec3 drop = mix(tint, vec3(1.0), smoothstep(0.75, 1.0, wet) * 0.6);
+      // A torn pixel here and there, as the rest of the hologram does.
+      if (wet > 0.6 && glitchHash(gl_FragCoord.xy + tick * 2.9) < 0.12) discard;
+      // The surface shows through the tail: colours bent, not painted over.
+      vec3 under = gl_FragColor.rgb * vec3(0.8, 1.0, 1.15);
+      gl_FragColor.rgb = mix(under, drop * (1.1 + 0.5 * wet), clamp(wet * 1.1, 0.0, 0.95));
     }
   }
 }
@@ -243,11 +303,11 @@ export class HoloGlitch {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform vec3 uGlitchColor2;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;\nuniform float uGlitchStyle;\nuniform float uRain;\nuniform float uRainPx;\nuniform float uRainRate;\nuniform float uRainLife;\nuniform float uRainUpFrom;`,
+          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform vec3 uGlitchColor2;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;\nuniform float uGlitchStyle;\n${RAIN_COMMON}`,
         )
         .replace('#include <dithering_fragment>', FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'holo-glitch-7';
+    material.customProgramCacheKey = () => 'holo-glitch-9';
     material.needsUpdate = true;
   }
 
@@ -272,8 +332,20 @@ export class HoloGlitch {
 
   /** The rain, or `null` for none; `signal` 0..1 scales it as the app's signal does. */
   setRain(rain: RainSettings | null, signal = 1): void {
-    this.uniforms.uRain.value = rain ? rain.intensity * signal * RAIN_DENSITY : 0;
-    this.uniforms.uRainPx.value = rain?.drop_px ?? 1;
+    const u = this.uniforms;
+    if (!rain) {
+      u.uRainOn.value = 0;
+      return;
+    }
+    const levels = rainLevels(rain, signal);
+    u.uRainOn.value = levels.on ? 1 : 0;
+    u.uRainFalling.value = levels.falling;
+    u.uRainTrickling.value = levels.trickling;
+    u.uRainSplashing.value = levels.splashing;
+    u.uRainSpeed.value = levels.speed;
+    u.uRainTail.value = levels.tail;
+    u.uRainPx.value = levels.drop_px;
+    u.uRainGap.value = levels.gap_m;
   }
 
   /** Where the model touches the probe this frame; `[]` for nowhere. */

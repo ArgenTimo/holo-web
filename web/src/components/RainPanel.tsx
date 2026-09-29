@@ -14,6 +14,59 @@ import { useToast } from '../lib/toast';
 
 const EFFECT_ID = 'holo_rain';
 
+/** How loud the rain sounds, in words, for the intensity. */
+function rainWord(intensity: number): string {
+  if (intensity < 0.1) return 'пара капель';
+  if (intensity < 0.35) return 'морось';
+  if (intensity < 0.6) return 'дождь';
+  if (intensity < 0.85) return 'сильный дождь';
+  return 'ливень';
+}
+
+const RAIN_SLIDERS: {
+  key: keyof RainSettings;
+  label: string;
+  hint: string;
+  step: number;
+  format(value: number): string;
+}[] = [
+  {
+    key: 'intensity',
+    label: 'Интенсивность',
+    hint: 'От пары капель до ливня. Сохраняется в модели; в приложении умножается на его сигнал.',
+    step: 0.01,
+    format: (v) => `${Math.round(v * 100)}% · ${rainWord(v)}`,
+  },
+  {
+    key: 'speed_m_s',
+    label: 'Скорость падения',
+    hint: 'Как быстро капля проходит сквозь модель сверху вниз.',
+    step: 0.1,
+    format: (v) => `${v.toFixed(1)} м/с`,
+  },
+  {
+    key: 'streak_m',
+    label: 'Хвост капли',
+    hint: 'Длина светящегося следа за падающей каплей.',
+    step: 0.01,
+    format: (v) => `${Math.round(v * 100)} см`,
+  },
+  {
+    key: 'trickle',
+    label: 'Стекание',
+    hint: 'Сколько воды медленно ползёт вниз по телу после удара.',
+    step: 0.05,
+    format: (v) => `${Math.round(v * 100)}%`,
+  },
+  {
+    key: 'drop_px',
+    label: 'Брызги',
+    hint: 'Размер пикселя-брызги там, где капля бьёт в то, что смотрит вверх.',
+    step: 1,
+    format: (v) => `${v} px`,
+  },
+];
+
 interface Props {
   modelId: string;
   enabledForApp: boolean;
@@ -75,8 +128,9 @@ export function RainPanel({ modelId, enabledForApp, preview, onPreview, settings
       <div className="effect-panel-head">
         <strong>Голо-дождь</strong>
         <p className="muted small">
-          Сам дождь не рисуется: сверху по модели — на голове, плечах, всём, что смотрит вверх — вспыхивают и
-          гаснут крошечные голо-пиксели. В приложении включается по его сигналу.
+          Воду не рисуем — голограмма «попадает под дождь»: капли проходят сквозь модель сверху вниз со
+          светящимся хвостом, бьют брызгами по голове и плечам и стекают по телу. В приложении включается по
+          его сигналу.
         </p>
       </div>
 
@@ -101,35 +155,26 @@ export function RainPanel({ modelId, enabledForApp, preview, onPreview, settings
             по умолчанию
           </button>
         </div>
-        <label className="effect-slider">
-          <span className="effect-slider-label">
-            Интенсивность
-            <span className="mono">{Math.round(settings.intensity * 100)}%</span>
-          </span>
-          <input
-            type="range"
-            min={RAIN_LIMITS.intensity[0]}
-            max={RAIN_LIMITS.intensity[1]}
-            step={0.05}
-            value={settings.intensity}
-            onChange={(e) => change({ ...settings, intensity: Number(e.target.value) })}
-          />
-          <span className="muted small">Сколько капель при полном дожде. Сохраняется в модели.</span>
-        </label>
-        <label className="effect-slider">
-          <span className="effect-slider-label">
-            Размер капли
-            <span className="mono">{settings.drop_px} px</span>
-          </span>
-          <input
-            type="range"
-            min={RAIN_LIMITS.drop_px[0]}
-            max={RAIN_LIMITS.drop_px[1]}
-            step={1}
-            value={settings.drop_px}
-            onChange={(e) => change({ ...settings, drop_px: Number(e.target.value) })}
-          />
-        </label>
+        {RAIN_SLIDERS.map((slider) => {
+          const [low, high] = RAIN_LIMITS[slider.key];
+          return (
+            <label key={slider.key} className="effect-slider" title={slider.hint}>
+              <span className="effect-slider-label">
+                {slider.label}
+                <span className="mono">{slider.format(settings[slider.key])}</span>
+              </span>
+              <input
+                type="range"
+                min={low}
+                max={high}
+                step={slider.step}
+                value={settings[slider.key]}
+                onChange={(e) => change({ ...settings, [slider.key]: Number(e.target.value) })}
+              />
+              <span className="muted small">{slider.hint}</span>
+            </label>
+          );
+        })}
         <label className="effect-slider">
           <span className="effect-slider-label">
             Сигнал приложения

@@ -297,15 +297,30 @@
       "properties": {
         "intensity": {
           "type": "number",
-          "description": "0..1: how many drops at full rain."
+          "description": "0..1: a couple of drops … a downpour (`rainLevels`)."
+        },
+        "speed_m_s": {
+          "type": "number",
+          "description": "Falling speed, metres a second."
+        },
+        "streak_m": {
+          "type": "number",
+          "description": "A falling drop's tail, metres."
+        },
+        "trickle": {
+          "type": "number",
+          "description": "0..1: water running down the surface."
         },
         "drop_px": {
           "type": "number",
-          "description": "Side of a drop, screen points."
+          "description": "Side of a splash pixel, screen points."
         }
       },
       "required": [
         "intensity",
+        "speed_m_s",
+        "streak_m",
+        "trickle",
         "drop_px"
       ],
       "description": "The rain (`holo_rain`, decision 0029): on when the app's own signal says so; drawn density = `intensity` × the signal's strength."

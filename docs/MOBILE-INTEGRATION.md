@@ -456,38 +456,67 @@ decimals and the phone glitches exactly as the console shows.
 
 ## 10. The holo rain (decision 0029)
 
-Rain without drawing rain: on everything of the model that faces up — the
-head, the shoulders, the top of a thigh — single pixels now and then flash
-in a hologram colour and fade. **You turn it on, by your own signal**
-(weather, a scene, a button); the service only says the model may have it
-and how much.
+The hologram being rained on, without drawing water: drops cross the model
+**top to bottom** in thin columns, a bright head and a fading tail; where
+they land on something facing up they splash single pixels; water crawls
+down the body after. **You turn it on, by your own signal** (weather, a
+scene, a button) and may scale it with that signal, 0..1; the service says
+the model may have it and how.
 
 In the catalog: the definition `{ "id": "holo_rain", "trigger": "signal",
-"params": { color, color2, rate_hz, drop_life_s, up_from, density } }`, and on
-a model that has it, `effects: [{ "effect_id": "holo_rain", "settings": {
-"intensity": 0.5, "drop_px": 1 }, "tracks": [], "contact_points": null }]`.
-Nothing to download, nothing precomputed — a shader.
+"params": { color, color2, column_m, rate_hz, drop_life_s, up_from,
+trickle_speed_m_s, trickle_m } }`, and on a model that has it
+`effects: [{ "effect_id": "holo_rain", "settings": { "intensity": 0.35,
+"speed_m_s": 3, "streak_m": 0.12, "trickle": 0.5, "drop_px": 1 },
+"tracks": [], "contact_points": null }]`. Nothing to download — a shader.
 
-Per fragment (the reference is `web/src/viewer/glitch.ts`, the rain block):
+**Once, when the settings or your signal change** (`rainLevels` in
+`shared/src/effects.ts`):
+
+```
+k         = clamp(intensity × signal, 0, 1)          # signal 0 → rain off
+falling   = 0.0006 + 0.14 × k²     # share of 4 mm columns with drops: a couple of drops … a downpour
+gap       = 1.5 − 1.2 × k          # metres between drops in a column
+trickling = trickle × (0.002 + 0.03 × k)
+splashing = 0.005 + 0.06 × k
+```
+
+**Per fragment** (the reference is `web/src/viewer/glitch.ts`, the rain block):
 
 ```metal
-float rain = settings.intensity * signal * params.density;   // signal: yours, 0..1
-float3 facet = normalize(cross(dfdx(worldPos), dfdy(worldPos)));  // this pixel's surface
-float up = smoothstep(params.up_from, 0.75, facet.y);        // faces up → drops
-if (rain > 0 && up > 0) {
-  float2 cell = floor(screenPos.xy / settings.drop_px);      // 1 px drops at drop_px 1
-  float t = time * params.rate_hz + hash(cell * 0.37) * 17;  // each pixel on its own clock
-  float slot = floor(t);
-  float age = fract(t) / (params.rate_hz * params.drop_life_s);
-  if (age < 1 && hash(cell + slot * 1.7) < rain * up) {
-    float fade = (1 - age) * (1 - age);
-    float kind = hash(cell * 3.1 + slot);
-    if (kind < 0.2 && fade > 0.4) discard_fragment();        // a few drops punch through
-    float3 drop = kind < 0.6 ? params.color : params.color2;
-    out.color.rgb = mix(out.color.rgb, drop * 1.4, fade * 0.95);
-  }
+// Drops in this point's vertical column: 1 at a head, fading up the tail.
+float rainStreak(float3 p, float seed, float cell, float speed, float tail, float gap, float density) {
+  float2 column = floor(p.xz / cell);
+  if (hash(column + seed) > density) return 0;
+  float phase = hash(column * 1.91 + seed * 3.7);
+  float d = fmod(p.y + time * speed * (0.8 + 0.4 * phase) + phase * gap * 7, gap);  // positive fmod
+  if (d > tail) return 0;
+  float k = 1 - d / tail;
+  return k * k;
+}
+
+float3 facet = normalize(cross(dfdx(worldPos), dfdy(worldPos)));
+float fall = max(rainStreak(worldPos, 0,  column_m, speed_m_s,        streak_m,        gap,       falling),
+                 rainStreak(worldPos, 17, column_m, speed_m_s * 1.35, streak_m * 0.75, gap * 1.3, falling * 0.6));
+float run  = rainStreak(worldPos, 41, column_m * 0.75, trickle_speed_m_s, trickle_m, 0.25, trickling)
+             * smoothstep(-0.35, 0.2, facet.y);                         // not on what faces down
+float up = smoothstep(up_from, 0.75, facet.y), splash = 0;
+if (up > 0) {                                                            // pixel splashes, as before
+  float2 cell = floor(screenPos.xy / drop_px);
+  float t = time * rate_hz + hash(cell * 0.37) * 17, slot = floor(t);
+  float age = fract(t) / (rate_hz * drop_life_s);
+  if (age < 1 && hash(cell + slot * 1.7) < splashing * up) splash = (1 - age) * (1 - age);
+}
+float wet = max(max(fall, run * 0.85), splash);
+if (wet > 0.01) {
+  float3 tint = hash(floor(worldPos.xz / column_m) * 0.61) < 0.55 ? color : color2;  // a drop keeps its colour
+  float3 drop = mix(tint, float3(1), smoothstep(0.75, 1, wet) * 0.6);               // the head burns white
+  if (wet > 0.6 && hash(screenPos.xy + tick * 2.9) < 0.12) discard_fragment();       // torn pixels
+  float3 under = out.color.rgb * float3(0.8, 1.0, 1.15);
+  out.color.rgb = mix(under, drop * (1.1 + 0.5 * wet), clamp(wet * 1.1, 0.0, 0.95));
 }
 ```
 
-`hash` is the same as the glitch's (§8). Drops land on the screen's pixels,
-not the surface: they live 0.18 s, too short to be seen sliding.
+Columns are in the world, so a drop keeps its place on the model as the
+camera moves; `hash` and `tick` are the glitch's (§8). Positions in metres,
+the model at its real size.

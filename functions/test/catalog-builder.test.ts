@@ -541,7 +541,12 @@ describe('buildCatalog — effects (decision 0027)', () => {
       models: [aPublishedModel({ enabledEffects: ['holo_rain'], effectSettings: { holo_rain: { intensity: 0.8 } } })],
     });
     expect(catalog.models[0]?.effects).toEqual([
-      { effect_id: 'holo_rain', settings: { intensity: 0.8, drop_px: 1 }, contact_points: null, tracks: [] },
+      {
+        effect_id: 'holo_rain',
+        settings: { intensity: 0.8, speed_m_s: 3, streak_m: 0.12, trickle: 0.5, drop_px: 1 },
+        contact_points: null,
+        tracks: [],
+      },
     ]);
   });
 
