@@ -185,7 +185,7 @@ export function EffectPanel({
             type="checkbox"
             checked={probe !== null}
             disabled={!settings.contact}
-            onChange={(e) => onProbe(e.target.checked ? { shape: 'sphere', size: 0.2 } : null)}
+            onChange={(e) => onProbe(e.target.checked ? { shape: 'sphere', size: 0.2, opacity: 0.35 } : null)}
           />
           <span>Тестовый объект в просмотре</span>
         </label>
@@ -221,6 +221,20 @@ export function EffectPanel({
                 step={0.01}
                 value={probe.size}
                 onChange={(e) => onProbe({ ...probe, size: Number(e.target.value) })}
+              />
+            </label>
+            <label className="effect-slider" title="100% — сплошной объект: закрывает модель за собой, как настоящий">
+              <span className="effect-slider-label">
+                Непрозрачность объекта
+                <span className="mono">{Math.round(probe.opacity * 100)}%</span>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={probe.opacity}
+                onChange={(e) => onProbe({ ...probe, opacity: Number(e.target.value) })}
               />
             </label>
           </>

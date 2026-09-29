@@ -10,7 +10,13 @@ import type {
   ModelMetadata,
   RigDoc,
 } from '@holo/shared';
-import { formatsForKind, glitchSettings, type GlitchSettings } from '@holo/shared';
+import {
+  formatsForKind,
+  glitchSettings,
+  rainSettings,
+  type GlitchSettings,
+  type RainSettings,
+} from '@holo/shared';
 
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -20,6 +26,7 @@ import { EmbeddedAnimations } from '../components/EmbeddedAnimations';
 import { ModelScale } from '../components/ModelScale';
 import { AnimationReviewList } from '../components/AnimationReviewList';
 import { EffectPanel } from '../components/EffectPanel';
+import { RainPanel } from '../components/RainPanel';
 import type { EffectState } from '../components/EffectReport';
 import type { ProbeOptions } from '../viewer/probe';
 import { ExtractClips } from '../components/ExtractClips';
@@ -261,7 +268,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   // until a knob moves (decision 0027).
   const savedModel = kind === 'models' ? (entity as ModelDoc | null | undefined) : undefined;
   const savedGlitch = useMemo(
-    () => glitchSettings(savedModel?.effectSettings?.['holo_glitch'], savedModel?.effectIntensity?.['holo_glitch']),
+    () => glitchSettings(savedModel?.effectSettings?.['holo_glitch'] as Partial<GlitchSettings> | undefined, savedModel?.effectIntensity?.['holo_glitch']),
     [savedModel?.effectSettings, savedModel?.effectIntensity],
   );
   const [editedGlitch, setEditedGlitch] = useState<GlitchSettings | null>(null);
@@ -271,6 +278,19 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const [panelTab, setPanelTab] = useState<'animations' | 'effects'>('animations');
   // The object dragged through the model for the contact glitch (decision 0028).
   const [probe, setProbe] = useState<ProbeOptions | null>(null);
+  // The rain (decision 0029): shown on demand; the signal stands in for the app's.
+  const savedRain = useMemo(
+    () => rainSettings(savedModel?.effectSettings?.['holo_rain'] as Partial<RainSettings> | undefined),
+    [savedModel?.effectSettings],
+  );
+  const [editedRain, setEditedRain] = useState<RainSettings | null>(null);
+  const rain = editedRain ?? savedRain;
+  const [rainPreview, setRainPreview] = useState(false);
+  const [rainSignal, setRainSignal] = useState(1);
+  const rainShown = useMemo(
+    () => (rainPreview ? { ...rain, intensity: rain.intensity * rainSignal } : null),
+    [rainPreview, rain, rainSignal],
+  );
   const embeddedAnimations =
     kind === 'models' && id ? allAnimations.filter((animation) => animation.sourceModelId === id) : [];
   const [guestAnimationId, setGuestAnimationId] = useState<string>('');
@@ -484,7 +504,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
             {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
             {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
-            effects={{ holoGlitch: previewEffects.includes('holo_glitch'), settings: glitch, showZones }}
+            effects={{ holoGlitch: previewEffects.includes('holo_glitch'), settings: glitch, showZones, rain: rainShown }}
             {...(isModel ? { onEffectState: setEffectState, probe } : {})}
             placeholder={
               // «Ждём» only while something is actually coming (11 §11.5): a
@@ -559,6 +579,18 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
                   onShowZones={setShowZones}
                   probe={probe}
                   onProbe={setProbe}
+                />
+              )}
+              {panelTab === 'effects' && (
+                <RainPanel
+                  modelId={entity.id}
+                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_rain') ?? false}
+                  preview={rainPreview}
+                  onPreview={setRainPreview}
+                  settings={rain}
+                  onSettings={setEditedRain}
+                  signal={rainSignal}
+                  onSignal={setRainSignal}
                 />
               )}
             </div>

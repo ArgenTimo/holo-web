@@ -15,6 +15,8 @@ export interface ProbeOptions {
   shape: ProbeShape;
   /** Diameter of the ball, or edge of the cube, metres. */
   size: number;
+  /** 0..1; at 1 the probe is solid and hides the model behind it, like a real object. */
+  opacity: number;
 }
 
 export class Probe {
@@ -29,7 +31,7 @@ export class Probe {
     this.options = options;
     this.mesh = new THREE.Mesh(
       this.geometry(options),
-      new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.28, depthWrite: false }),
+      new THREE.MeshStandardMaterial({ color: 0xffb84d, roughness: 0.6, metalness: 0 }),
     );
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(this.mesh.geometry, 20),
@@ -41,6 +43,7 @@ export class Probe {
     // Beside the model at hip height, to be pushed in.
     this.mesh.position.set(0.45, 0.9, 0.15);
     viewer.scene.add(this.mesh);
+    this.applyOpacity(options.opacity);
 
     this.controls = new TransformControls(viewer.camera, viewer.renderer.domElement);
     this.controls.setSize(0.8);
@@ -58,8 +61,21 @@ export class Probe {
       : new THREE.SphereGeometry(options.size / 2, 24, 16);
   }
 
+  private applyOpacity(opacity: number): void {
+    const material = this.mesh.material as THREE.MeshStandardMaterial;
+    material.opacity = opacity;
+    // Solid: it writes depth and hides what is behind it, as a real object would.
+    material.transparent = opacity < 0.999;
+    material.depthWrite = opacity >= 0.999;
+    material.needsUpdate = true;
+  }
+
   setOptions(options: ProbeOptions): void {
-    if (options.shape === this.options.shape && options.size === this.options.size) return;
+    if (options.opacity !== this.options.opacity) this.applyOpacity(options.opacity);
+    if (options.shape === this.options.shape && options.size === this.options.size) {
+      this.options = options;
+      return;
+    }
     this.options = options;
     this.mesh.geometry.dispose();
     this.mesh.geometry = this.geometry(options);

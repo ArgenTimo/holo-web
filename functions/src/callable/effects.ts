@@ -6,7 +6,18 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
-import { effectById, GLITCH_LIMITS, GLITCH_STYLES, glitchSettings, type GlitchSettings, type ModelDoc } from '@holo/shared';
+import {
+  effectById,
+  GLITCH_LIMITS,
+  GLITCH_STYLES,
+  glitchSettings,
+  HOLO_RAIN,
+  RAIN_LIMITS,
+  rainSettings,
+  type GlitchSettings,
+  type ModelDoc,
+  type RainSettings,
+} from '@holo/shared';
 
 import { COLLECTIONS } from '../lib/collections';
 
@@ -16,7 +27,21 @@ interface EffectRequest {
   /** On or off for the app; left as it is when absent. */
   enabled?: boolean;
   /** Settings to change; the others are left as they are. */
-  settings?: Partial<GlitchSettings>;
+  settings?: Partial<GlitchSettings> | Partial<RainSettings>;
+}
+
+/** The rain's settings request, checked; `null` when anything is off. */
+function validRain(raw: unknown): Partial<RainSettings> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const out: Partial<RainSettings> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const limits = RAIN_LIMITS[key as keyof RainSettings];
+    if (!limits || typeof value !== 'number' || !Number.isFinite(value) || value < limits[0] || value > limits[1]) {
+      return null;
+    }
+    out[key as keyof RainSettings] = value;
+  }
+  return out;
 }
 
 /** The settings request, checked field by field; `null` when anything is off. */
@@ -46,7 +71,14 @@ function validSettings(raw: unknown): Partial<GlitchSettings> | null {
 export const setModelEffect = onCall<EffectRequest>({ timeoutSeconds: 30 }, async (request) => {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Требуется вход оператора.');
   const { modelId, effectId, enabled } = request.data ?? ({} as EffectRequest);
-  const settings = request.data?.settings === undefined ? undefined : validSettings(request.data.settings);
+  const rawSettings: unknown = request.data?.settings;
+  const rain = effectId === HOLO_RAIN;
+  const settings =
+    request.data?.settings === undefined
+      ? undefined
+      : rain
+        ? validRain(rawSettings)
+        : validSettings(rawSettings);
   if (
     !modelId ||
     !effectById(effectId) ||
@@ -76,8 +108,13 @@ export const setModelEffect = onCall<EffectRequest>({ timeoutSeconds: 30 }, asyn
     const toggled = after.length !== before.length;
     if (toggled) tx.update(modelRef, { enabledEffects: after });
 
-    const old = glitchSettings(model.effectSettings?.[effectId], model.effectIntensity?.[effectId]);
-    const next = settings ? glitchSettings({ ...old, ...settings }) : old;
+    const stored = model.effectSettings?.[effectId] as never;
+    const old = rain ? rainSettings(stored) : glitchSettings(stored, model.effectIntensity?.[effectId]);
+    const next = settings
+      ? rain
+        ? rainSettings({ ...old, ...settings } as never)
+        : glitchSettings({ ...old, ...settings } as never)
+      : old;
     const settingsChanged = JSON.stringify(old) !== JSON.stringify(next);
     if (settingsChanged) tx.update(modelRef, { [`effectSettings.${effectId}`]: next });
 

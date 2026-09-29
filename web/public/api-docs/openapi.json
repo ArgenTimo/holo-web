@@ -1120,7 +1120,14 @@
             "type": "string"
           },
           "settings": {
-            "$ref": "#/components/schemas/CatalogGlitchSettings",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogGlitchSettings"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogRainSettings"
+              }
+            ],
             "description": "How it behaves on this model, set by the operator: apply to every track exactly as `glitchTimeline` does (decision 0027, MOBILE-INTEGRATION §8)."
           },
           "tracks": {
@@ -1148,6 +1155,24 @@
           "tracks",
           "contact_points"
         ]
+      },
+      "CatalogRainSettings": {
+        "type": "object",
+        "properties": {
+          "intensity": {
+            "type": "number",
+            "description": "0..1: how many drops at full rain."
+          },
+          "drop_px": {
+            "type": "number",
+            "description": "Side of a drop, screen points."
+          }
+        },
+        "required": [
+          "intensity",
+          "drop_px"
+        ],
+        "description": "The rain (`holo_rain`, decision 0029): on when the app's own signal says so; drawn density = `intensity` × the signal's strength."
       },
       "CatalogResponse": {
         "$ref": "#/components/schemas/Catalog",

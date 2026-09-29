@@ -14,7 +14,11 @@
  * do; finding a collapsing triangle on a phone's GPU is not.
  */
 
-export type EffectTrigger = 'deformation';
+/**
+ * `deformation` — where an animation breaks the model (the service finds the
+ * places); `signal` — when the app says so (rain: the app's weather).
+ */
+export type EffectTrigger = 'deformation' | 'signal';
 
 export interface EffectDefinition {
   /** Stable key; the app maps its renderer to it and ignores unknown ones. */
@@ -51,6 +55,24 @@ export const EFFECTS: readonly EffectDefinition[] = [
       falloff: 0.35,
     },
   },
+  {
+    id: 'holo_rain',
+    name: 'Голо-дождь',
+    trigger: 'signal',
+    params: {
+      /** The two hologram colours a drop flashes in. */
+      color: '#63e6ff',
+      color2: '#ff4fd8',
+      /** How often a pixel can take a new drop, per second. */
+      rate_hz: 5,
+      /** How long a drop's flash lasts, seconds. */
+      drop_life_s: 0.18,
+      /** A surface facing up at least this much (normal·up) gets drops, full at 0.75. */
+      up_from: 0.15,
+      /** Share of pixels hit per slot at intensity 1. */
+      density: 0.07,
+    },
+  },
 ];
 
 export function effectById(id: string): EffectDefinition | undefined {
@@ -58,6 +80,35 @@ export function effectById(id: string): EffectDefinition | undefined {
 }
 
 export const HOLO_GLITCH = 'holo_glitch';
+export const HOLO_RAIN = 'holo_rain';
+
+/**
+ * The rain on one model (decision 0029). The app turns it on by its own
+ * signal and may scale it: drawn density = `intensity` × the signal's 0..1.
+ */
+export interface RainSettings {
+  /** 0..1: how many drops at full rain. */
+  intensity: number;
+  /** Side of a drop, screen points: 1 — a single pixel. */
+  drop_px: number;
+}
+
+export const DEFAULT_RAIN_SETTINGS: RainSettings = { intensity: 0.5, drop_px: 1 };
+
+export const RAIN_LIMITS: Record<keyof RainSettings, [number, number]> = {
+  intensity: [0, 1],
+  drop_px: [1, 4],
+};
+
+/** Stored, possibly partial → complete and in range. */
+export function rainSettings(stored: Partial<RainSettings> | undefined): RainSettings {
+  const out: RainSettings = { ...DEFAULT_RAIN_SETTINGS };
+  for (const [key, [low, high]] of Object.entries(RAIN_LIMITS) as [keyof RainSettings, [number, number]][]) {
+    const value = stored?.[key];
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = Math.min(high, Math.max(low, value));
+  }
+  return out;
+}
 
 /**
  * Bumped whenever the analysis would give different numbers for the same

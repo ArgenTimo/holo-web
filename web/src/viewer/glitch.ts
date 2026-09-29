@@ -19,15 +19,23 @@ import {
   effectById,
   glitchTimeline,
   HOLO_GLITCH,
+  HOLO_RAIN,
   contactShown,
   type ContactSphere,
   type EffectClipTrack,
   type GlitchSettings,
+  type RainSettings,
 } from '@holo/shared';
 
 const MAX_VOLUMES = 24;
 
 const PARAMS = effectById(HOLO_GLITCH)?.params ?? {};
+const RAIN_PARAMS = effectById(HOLO_RAIN)?.params ?? {};
+const rainParam = (name: string, fallback: number) => {
+  const value = RAIN_PARAMS[name];
+  return typeof value === 'number' ? value : fallback;
+};
+const RAIN_DENSITY = rainParam('density', 0.04);
 const param = (name: string, fallback: number) => {
   const value = PARAMS[name];
   return typeof value === 'number' ? value : fallback;
@@ -51,6 +59,12 @@ export interface GlitchUniforms {
   uGlitchDebug: { value: number };
   /** 0 pixels, 1 lines, 2 mixed. */
   uGlitchStyle: { value: number };
+  /** The rain (decision 0029): density 0 — none. */
+  uRain: { value: number };
+  uRainPx: { value: number };
+  uRainRate: { value: number };
+  uRainLife: { value: number };
+  uRainUpFrom: { value: number };
 }
 
 function createUniforms(): GlitchUniforms {
@@ -70,6 +84,11 @@ function createUniforms(): GlitchUniforms {
     uGlitchFalloff: { value: param('falloff', 0.35) },
     uGlitchDebug: { value: 0 },
     uGlitchStyle: { value: 0 },
+    uRain: { value: 0 },
+    uRainPx: { value: 1 },
+    uRainRate: { value: rainParam('rate_hz', 5) },
+    uRainLife: { value: rainParam('drop_life_s', 0.18) },
+    uRainUpFrom: { value: rainParam('up_from', 0.15) },
   };
 }
 
@@ -164,6 +183,28 @@ const FRAGMENT = /* glsl */ `
     gl_FragColor.rgb = mix(gl_FragColor.rgb, result, look);
   }
 }
+{
+  // The rain (decision 0029): on what faces up, now and then a single
+  // pixel flashes in a hologram colour and fades — drops, not water.
+  if (uRain > 0.0001) {
+    vec3 facet = normalize(cross(dFdx(vGlitchWorld), dFdy(vGlitchWorld)));
+    float up = smoothstep(uRainUpFrom, 0.75, facet.y);
+    if (up > 0.0) {
+      vec2 cell = floor(gl_FragCoord.xy / uRainPx);
+      // Each pixel on its own clock, so drops do not fall in step.
+      float t = uGlitchTime * uRainRate + glitchHash(cell * 0.37) * 17.0;
+      float slot = floor(t);
+      float age = fract(t) / max(uRainRate * uRainLife, 0.001);
+      if (age < 1.0 && glitchHash(cell + slot * 1.7) < uRain * up) {
+        float fade = (1.0 - age) * (1.0 - age);
+        float kind = glitchHash(cell * 3.1 + slot);
+        if (kind < 0.2 && fade > 0.4) discard;
+        vec3 drop = kind < 0.6 ? uGlitchColor : uGlitchColor2;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, drop * 1.4, fade * 0.95);
+      }
+    }
+  }
+}
 `;
 
 /** Makes every material under `root` able to glitch; returns the controller. */
@@ -202,11 +243,11 @@ export class HoloGlitch {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform vec3 uGlitchColor2;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;\nuniform float uGlitchStyle;`,
+          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform vec3 uGlitchColor2;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;\nuniform float uGlitchStyle;\nuniform float uRain;\nuniform float uRainPx;\nuniform float uRainRate;\nuniform float uRainLife;\nuniform float uRainUpFrom;`,
         )
         .replace('#include <dithering_fragment>', FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'holo-glitch-6';
+    material.customProgramCacheKey = () => 'holo-glitch-7';
     material.needsUpdate = true;
   }
 
@@ -227,6 +268,12 @@ export class HoloGlitch {
     // Harder glitches jump further.
     this.uniforms.uGlitchJitter.value = param('jitter_m', 0.012) * (0.5 + settings.strength);
     this.uniforms.uGlitchStyle.value = settings.style === 'lines' ? 1 : settings.style === 'mixed' ? 2 : 0;
+  }
+
+  /** The rain, or `null` for none; `signal` 0..1 scales it as the app's signal does. */
+  setRain(rain: RainSettings | null, signal = 1): void {
+    this.uniforms.uRain.value = rain ? rain.intensity * signal * RAIN_DENSITY : 0;
+    this.uniforms.uRainPx.value = rain?.drop_px ?? 1;
   }
 
   /** Where the model touches the probe this frame; `[]` for nowhere. */

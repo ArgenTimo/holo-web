@@ -113,13 +113,24 @@ export interface CatalogGlitchSettings {
   contact_margin_m: number;
 }
 
+/**
+ * The rain (`holo_rain`, decision 0029): on when the app's own signal says
+ * so; drawn density = `intensity` × the signal's strength.
+ */
+export interface CatalogRainSettings {
+  /** 0..1: how many drops at full rain. */
+  intensity: number;
+  /** Side of a drop, screen points. */
+  drop_px: number;
+}
+
 export interface CatalogModelEffect {
   effect_id: string;
   /**
    * How it behaves on this model, set by the operator: apply to every track
    * exactly as `glitchTimeline` does (decision 0027, MOBILE-INTEGRATION §8).
    */
-  settings: CatalogGlitchSettings;
+  settings: CatalogGlitchSettings | CatalogRainSettings;
   /**
    * One per animation of the model's rig in this catalog that the service
    * has analysed. An animation without a track: the analysis found nothing

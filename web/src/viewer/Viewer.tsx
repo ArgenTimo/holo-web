@@ -10,6 +10,7 @@ import {
   type ContactPointSet,
   type EffectClipTrack,
   type GlitchSettings,
+  type RainSettings,
 } from '@holo/shared';
 
 import { EffectReport, type EffectState } from '../components/EffectReport';
@@ -31,7 +32,7 @@ export interface ViewerProps {
   onThumbnail?(blob: Blob): void | Promise<void>;
   placeholder?: string;
   /** Effects drawn over the model (decision 0027). */
-  effects?: { holoGlitch: boolean; settings?: GlitchSettings; showZones?: boolean };
+  effects?: { holoGlitch: boolean; settings?: GlitchSettings; showZones?: boolean; rain?: RainSettings | null };
   /**
    * The glitch's state, for a panel beside the viewer. Without it the viewer
    * reports under itself.
@@ -326,6 +327,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
   // The probe: made when asked for, reshaped in place, gone when not.
   const probeShape = probe?.shape;
   const probeSize = probe?.size;
+  const probeOpacity = probe?.opacity ?? 0.3;
   useEffect(() => {
     const viewer = sceneRef.current;
     if (!viewer || !probeShape || !probeSize) {
@@ -333,11 +335,12 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
       probeRef.current = null;
       return;
     }
-    if (probeRef.current) probeRef.current.setOptions({ shape: probeShape, size: probeSize });
-    else probeRef.current = new Probe(viewer, { shape: probeShape, size: probeSize });
+    const options = { shape: probeShape, size: probeSize, opacity: probeOpacity };
+    if (probeRef.current) probeRef.current.setOptions(options);
+    else probeRef.current = new Probe(viewer, options);
     // For checking the contact glitch from the console.
     if (import.meta.env.DEV) Object.assign(window, { __probe: probeRef.current });
-  }, [probeShape, probeSize]);
+  }, [probeShape, probeSize, probeOpacity]);
   useEffect(
     () => () => {
       probeRef.current?.dispose();
@@ -348,6 +351,12 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
   useEffect(() => {
     glitchRef.current?.setSettings(glitchSettings);
   }, [glitchSettings, clips]);
+
+  // The rain (decision 0029): live, nothing to compute first.
+  const rain = effects?.rain ?? null;
+  useEffect(() => {
+    glitchRef.current?.setRain(rain);
+  }, [rain, clips]);
   useEffect(() => {
     const glitch = glitchRef.current;
     const root = rootRef.current;

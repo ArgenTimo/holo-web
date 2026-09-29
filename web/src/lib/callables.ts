@@ -133,7 +133,7 @@ export const setModelEffect = httpsCallable<
     modelId: string;
     effectId: string;
     enabled?: boolean;
-    settings?: Partial<import('@holo/shared').GlitchSettings>;
+    settings?: Partial<import('@holo/shared').GlitchSettings> | Partial<import('@holo/shared').RainSettings>;
   },
   { enabledEffects: string[]; catalogVersion: number; catalogChanged: boolean }
 >(functions, 'setModelEffect');

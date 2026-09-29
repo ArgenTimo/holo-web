@@ -16,7 +16,6 @@ import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore'
 import {
   CONTACT_POINTS_ALGORITHM,
   DEFORMATION_ALGORITHM,
-  EFFECTS,
   type ContactPointsDoc,
   effectTrackId,
   HOLO_GLITCH,
@@ -56,8 +55,8 @@ export interface SweepDeps {
 /** @returns whether a track was computed (then call again soon). */
 export async function sweepEffectTracks(deps: SweepDeps): Promise<boolean> {
   const { db } = deps;
-  const effectIds = EFFECTS.map((effect) => effect.id);
-  const models = await db.collection('models').where('enabledEffects', 'array-contains-any', effectIds).get();
+  // Only the glitch needs tracks and contact points; the rain is live (0029).
+  const models = await db.collection('models').where('enabledEffects', 'array-contains', HOLO_GLITCH).get();
 
   for (const modelSnap of models.docs) {
     const model = withId<ModelDoc>(modelSnap);

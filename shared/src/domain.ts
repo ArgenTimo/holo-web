@@ -249,7 +249,10 @@ export interface ModelDoc {
   /** Before the settings: the glitch's intensity, read as its sensitivity. */
   effectIntensity?: Record<string, number>;
   /** Per effect: how it behaves on this model (`GlitchSettings`, possibly partial). */
-  effectSettings?: Record<string, Partial<import('./effects').GlitchSettings>>;
+  effectSettings?: Record<
+    string,
+    Partial<import('./effects').GlitchSettings> | Partial<import('./effects').RainSettings>
+  >;
 }
 
 export interface AnimationDoc {

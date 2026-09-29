@@ -451,3 +451,43 @@ drawing and feed it these spheres.
 `shownIntensity`, the per-frame `glitchTimeline` (§8), `contactSpheres`,
 `contactShown` — with the outputs the service computes. Match them to four
 decimals and the phone glitches exactly as the console shows.
+
+---
+
+## 10. The holo rain (decision 0029)
+
+Rain without drawing rain: on everything of the model that faces up — the
+head, the shoulders, the top of a thigh — single pixels now and then flash
+in a hologram colour and fade. **You turn it on, by your own signal**
+(weather, a scene, a button); the service only says the model may have it
+and how much.
+
+In the catalog: the definition `{ "id": "holo_rain", "trigger": "signal",
+"params": { color, color2, rate_hz, drop_life_s, up_from, density } }`, and on
+a model that has it, `effects: [{ "effect_id": "holo_rain", "settings": {
+"intensity": 0.5, "drop_px": 1 }, "tracks": [], "contact_points": null }]`.
+Nothing to download, nothing precomputed — a shader.
+
+Per fragment (the reference is `web/src/viewer/glitch.ts`, the rain block):
+
+```metal
+float rain = settings.intensity * signal * params.density;   // signal: yours, 0..1
+float3 facet = normalize(cross(dfdx(worldPos), dfdy(worldPos)));  // this pixel's surface
+float up = smoothstep(params.up_from, 0.75, facet.y);        // faces up → drops
+if (rain > 0 && up > 0) {
+  float2 cell = floor(screenPos.xy / settings.drop_px);      // 1 px drops at drop_px 1
+  float t = time * params.rate_hz + hash(cell * 0.37) * 17;  // each pixel on its own clock
+  float slot = floor(t);
+  float age = fract(t) / (params.rate_hz * params.drop_life_s);
+  if (age < 1 && hash(cell + slot * 1.7) < rain * up) {
+    float fade = (1 - age) * (1 - age);
+    float kind = hash(cell * 3.1 + slot);
+    if (kind < 0.2 && fade > 0.4) discard_fragment();        // a few drops punch through
+    float3 drop = kind < 0.6 ? params.color : params.color2;
+    out.color.rgb = mix(out.color.rgb, drop * 1.4, fade * 0.95);
+  }
+}
+```
+
+`hash` is the same as the glitch's (§8). Drops land on the screen's pixels,
+not the surface: they live 0.18 s, too short to be seen sliding.

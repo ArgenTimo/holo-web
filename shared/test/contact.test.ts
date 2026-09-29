@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { contactPoints, contactPointsInWorld, contactSpheres } from '../src/contact';
+import { rainSettings } from '../src/effects';
 import type { SkinnedPrimitiveInput } from '../src/deformation';
 import { compose, identity } from '../src/mat4';
 
@@ -86,5 +87,12 @@ describe('contactSpheres (decision 0028)', () => {
     // 1.5 cm off the surface: outside a 1 cm margin, inside a 3 cm one.
     expect(contactSpheres(world, ball(0.185, 0.5, 0, 0.1), { margin: 0.01 })).toEqual([]);
     expect(contactSpheres(world, ball(0.185, 0.5, 0, 0.1), { margin: 0.03 }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('rainSettings (decision 0029)', () => {
+  it('fills and clamps what is stored', () => {
+    expect(rainSettings(undefined)).toEqual({ intensity: 0.5, drop_px: 1 });
+    expect(rainSettings({ intensity: 3, drop_px: 0 })).toEqual({ intensity: 1, drop_px: 1 });
   });
 });

@@ -486,7 +486,8 @@ describe('buildCatalog — effects (decision 0027)', () => {
 
   it('lists every effect the service knows, for the app to map its renderers', () => {
     const { catalog } = build();
-    expect(catalog.effects.map((effect) => effect.id)).toEqual(['holo_glitch']);
+    expect(catalog.effects.map((effect) => effect.id)).toEqual(['holo_glitch', 'holo_rain']);
+    expect(catalog.effects[1]).toMatchObject({ trigger: 'signal' });
     expect(catalog.effects[0]).toMatchObject({ trigger: 'deformation', params: { color: expect.any(String) } });
   });
 
@@ -532,6 +533,16 @@ describe('buildCatalog — effects (decision 0027)', () => {
     });
     const stale = build({ models: [glitchOn], contactPoints: [contact('sha256:old')] });
     expect(stale.catalog.models[0]?.effects[0]?.contact_points).toBeNull();
+  });
+
+  // Decision 0029: the rain is live — settings only, nothing precomputed.
+  it('gives the rain its settings and nothing else', () => {
+    const { catalog } = build({
+      models: [aPublishedModel({ enabledEffects: ['holo_rain'], effectSettings: { holo_rain: { intensity: 0.8 } } })],
+    });
+    expect(catalog.models[0]?.effects).toEqual([
+      { effect_id: 'holo_rain', settings: { intensity: 0.8, drop_px: 1 }, contact_points: null, tracks: [] },
+    ]);
   });
 
   it('gives a model no effects until one is turned on', () => {

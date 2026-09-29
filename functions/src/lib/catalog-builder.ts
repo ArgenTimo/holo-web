@@ -21,7 +21,9 @@ import {
   RUNTIME_FORMATS,
   approvedAnimationsFor,
   EFFECTS,
+  HOLO_RAIN,
   glitchSettings,
+  rainSettings,
   type EffectTrackDoc,
   type ContactPointsDoc,
   type CatalogModelEffect,
@@ -284,9 +286,18 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
     const doc = modelDocs.get(model.id);
     const modelHash = doc?.publishedFiles?.canonical?.contentHash;
     model.effects = EFFECTS.filter((effect) => doc?.enabledEffects?.includes(effect.id)).map(
-      (effect): CatalogModelEffect => ({
+      (effect): CatalogModelEffect =>
+        // The rain needs nothing precomputed: settings only (decision 0029).
+        effect.id === HOLO_RAIN
+          ? {
+              effect_id: effect.id,
+              settings: rainSettings(doc?.effectSettings?.[effect.id] as never),
+              contact_points: null,
+              tracks: [],
+            }
+          : ({
         effect_id: effect.id,
-        settings: glitchSettings(doc?.effectSettings?.[effect.id], doc?.effectIntensity?.[effect.id]),
+        settings: glitchSettings(doc?.effectSettings?.[effect.id] as never, doc?.effectIntensity?.[effect.id]),
         contact_points: (() => {
           const found = contacts.get(model.id);
           // Of exactly the published file, like the tracks.
