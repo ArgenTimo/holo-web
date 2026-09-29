@@ -148,6 +148,21 @@ describe.skipIf(!running)('firestore.rules', () => {
       );
     });
 
+    // Decision 0027: the console reads what the converter found.
+    it('can read effect tracks', async () => {
+      await env.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), 'effectTracks', 'mdl_x__anim_y'), { peak: 1 });
+      });
+
+      await assertSucceeds(getDoc(doc(operator(), 'effectTracks', 'mdl_x__anim_y')));
+    });
+
+    // A track decides where the app hides the model; a client that could write
+    // one could hide any part of it, and around the catalog version.
+    it('cannot write effect tracks', async () => {
+      await assertFails(setDoc(doc(operator(), 'effectTracks', 'mdl_x__anim_y'), { track: '{}' }));
+    });
+
     // The audit trail is the only record of what the phone was served when.
     it('cannot write the audit trail', async () => {
       await assertFails(

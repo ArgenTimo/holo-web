@@ -104,6 +104,7 @@ describe('buildCatalog — the wire shape (05 §5.2)', () => {
       unlocked_by: [],
       default_animation_id: null,
       approved_animations: [],
+      effects: [],
       tags: [],
       thumbnail: {
         url: 'http://192.168.1.20:5000/api/v1/files/models/mdl_iris/v3/thumbnail.png',
@@ -457,5 +458,88 @@ describe('buildCatalog — approved animations (decision 0026)', () => {
       reviews: [review('anim_other', 'approved', 1)],
     });
     expect(catalog.models[0]?.approved_animations).toEqual([{ animation_id: 'anim_other', same_rig: false }]);
+  });
+});
+
+describe('buildCatalog — effects (decision 0027)', () => {
+  const HASH = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
+  const ANIMATION_HASH = 'sha256:3333333333333333333333333333333333333333333333333333333333333333';
+  const track = (animationId: string, overrides: Record<string, unknown> = {}) =>
+    ({
+      id: `${aPublishedModel().id}__${animationId}`,
+      modelId: aPublishedModel().id,
+      animationId,
+      effect: 'holo_glitch',
+      algorithm: 1,
+      modelHash: HASH,
+      animationHash: ANIMATION_HASH,
+      track: null,
+      contentHash: `sha256:${animationId}`,
+      sizeBytes: 321,
+      volumeCount: 1,
+      peak: 1,
+      error: null,
+      computedAt: null,
+      ...overrides,
+    }) as never;
+  const glitchOn = aPublishedModel({ enabledEffects: ['holo_glitch'] });
+
+  it('lists every effect the service knows, for the app to map its renderers', () => {
+    const { catalog } = build();
+    expect(catalog.effects.map((effect) => effect.id)).toEqual(['holo_glitch']);
+    expect(catalog.effects[0]).toMatchObject({ trigger: 'deformation', params: { color: expect.any(String) } });
+  });
+
+  it('gives a model no effects until one is turned on', () => {
+    const { catalog } = build({ effectTracks: [track('anim_sit')] });
+    expect(catalog.models[0]?.effects).toEqual([]);
+  });
+
+  it('links a turned-on effect to the track of each animation of the rig', () => {
+    const { catalog } = build({
+      models: [glitchOn],
+      animations: [aPublishedAnimation({ id: 'anim_sit' })],
+      effectTracks: [track('anim_sit')],
+    });
+    expect(catalog.models[0]?.effects).toEqual([
+      {
+        effect_id: 'holo_glitch',
+        tracks: [
+          {
+            animation_id: 'anim_sit',
+            url: `${LAN_BASE}/api/v1/effect-tracks/${glitchOn.id}/anim_sit`,
+            content_hash: 'sha256:anim_sit',
+            size_bytes: 321,
+          },
+        ],
+      },
+    ]);
+  });
+
+  // The track of a file since replaced would put the glitch in the wrong place.
+  it('leaves out a track computed from other files, or that failed', () => {
+    const { catalog } = build({
+      models: [glitchOn],
+      animations: [
+        aPublishedAnimation({ id: 'anim_sit' }),
+        aPublishedAnimation({ id: 'anim_wave' }),
+        aPublishedAnimation({ id: 'anim_bow' }),
+      ],
+      effectTracks: [
+        track('anim_sit', { modelHash: 'sha256:old' }),
+        track('anim_wave', { animationHash: 'sha256:old' }),
+        track('anim_bow', { contentHash: null, error: 'boom' }),
+      ],
+    });
+    expect(catalog.models[0]?.effects[0]?.tracks).toEqual([]);
+  });
+
+  it('leaves out the track of an animation the catalog does not carry', () => {
+    const { catalog } = build({
+      models: [glitchOn],
+      animations: [aPublishedAnimation({ id: 'anim_sit', status: 'draft' })],
+      effectTracks: [track('anim_sit')],
+    });
+    expect(catalog.models[0]?.effects[0]?.tracks).toEqual([]);
   });
 });

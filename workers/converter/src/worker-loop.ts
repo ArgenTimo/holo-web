@@ -18,6 +18,8 @@ import { jobFormatsDisagree } from './config';
 import type { PipelineDeps } from './pipeline';
 import { runJob } from './pipeline';
 import { claimNextJob, completeJob, failJob, reclaimExpiredLeases } from './queue';
+import { sweepEffectTracks } from './effect-sweep';
+import { readStoredBytes } from './storage';
 
 export interface WorkerLoopOptions {
   workerId: string;
@@ -31,7 +33,15 @@ export interface WorkerLoopOptions {
   status?: { blenderVersion: string; startedAt: Timestamp };
   /** How often `status` is rewritten while the loop runs; tests shorten it. */
   heartbeatMs?: number;
+  /**
+   * Keep effect tracks up to date while the queue is empty (decision 0027).
+   * The stand's worker does; the format matrix's does not.
+   */
+  effects?: boolean;
 }
+
+/** How often an idle worker looks for stale effect tracks. */
+const EFFECT_SWEEP_MS = 5000;
 
 export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptions): Promise<void> {
   const { db, config } = deps;
@@ -44,6 +54,7 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
 
   let lastBeat = 0;
   let reportedStale: string | null = null;
+  let lastSweep = 0;
 
   async function beat(staleReason: string | null): Promise<void> {
     if (!options.status) return;
@@ -92,6 +103,18 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
         const job = await claimNextJob(db, claimOptions);
 
         if (!job) {
+          if (options.effects && Date.now() - lastSweep >= EFFECT_SWEEP_MS) {
+            const worked = await sweepEffectTracks({ db, readBytes: readStoredBytes, log: console.log }).catch(
+              (error: unknown) => {
+                console.error('[effects] обход упал', error);
+                return false;
+              },
+            );
+            // Nothing left to do: wait a while. A track computed: look again
+            // at once — but after the queue, which always comes first.
+            if (!worked) lastSweep = Date.now();
+            if (worked) continue;
+          }
           await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
           continue;
         }

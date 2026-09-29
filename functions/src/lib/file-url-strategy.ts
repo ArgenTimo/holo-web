@@ -23,6 +23,8 @@ export interface FileUrlStrategy {
    *         the catalog, and a silent fallback would hide exactly that bug.
    */
   urlForPublishedFile(path: string): string;
+  /** An effect track for a model and animation (decision 0027). */
+  urlForEffectTrack(modelId: string, animationId: string): string;
 }
 
 /** `published/{kind}/{entityId}/v{version}/{filename}` (03 §3.4). */
@@ -103,5 +105,9 @@ export class ProxyFileUrlStrategy implements FileUrlStrategy {
     if (!location) throw new InvalidPublishedPathError(path);
     const { kind, entityId, version, filename } = location;
     return `${this.base}/api/v1/files/${kind}/${encodeURIComponent(entityId)}/v${version}/${encodeURIComponent(filename)}`;
+  }
+
+  urlForEffectTrack(modelId: string, animationId: string): string {
+    return `${this.base}/api/v1/effect-tracks/${encodeURIComponent(modelId)}/${encodeURIComponent(animationId)}`;
   }
 }

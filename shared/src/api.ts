@@ -6,6 +6,7 @@
  */
 
 import type { Catalog, CatalogAnimation, CatalogModel, CatalogRig } from './catalog';
+import type { EffectTrack } from './effects';
 
 /** `GET /api/v1/health` */
 export interface HealthResponse {
@@ -42,3 +43,10 @@ export interface ApiErrorResponse {
     message: string;
   };
 }
+
+/**
+ * `GET /effect-tracks/{modelId}/{animationId}` (decision 0027): where the
+ * effect goes while that animation plays on that model — spheres pinned to
+ * bones, an intensity per frame.
+ */
+export type EffectTrackResponse = EffectTrack;

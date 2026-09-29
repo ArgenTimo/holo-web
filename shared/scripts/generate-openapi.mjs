@@ -29,6 +29,7 @@ const RESPONSE_TYPES = [
   'ModelResponse',
   'AnimationsResponse',
   'RigsResponse',
+  'EffectTrackResponse',
   'ApiErrorResponse',
 ];
 
@@ -132,6 +133,27 @@ function paths() {
         operationId: 'listRigs',
         parameters: [FORMAT],
         responses: { 200: json(ref('RigsResponse'), 'The rigs.'), ...ERRORS },
+      },
+    },
+    '/effect-tracks/{modelId}/{animationId}': {
+      get: {
+        summary: 'Where an effect goes for one animation on one model',
+        description:
+          'Linked from a model\'s `effects[].tracks[].url` — only a track listed there is served. ' +
+          'Each clip of the animation has `volumes`: spheres pinned to bones (`world = boneWorld × center`), ' +
+          'with an intensity 0..1 per frame at `fps`. Draw the effect inside them; outside, the model as is. ' +
+          'Cache by `content_hash` from the catalog, or revalidate with `If-None-Match`.',
+        operationId: 'getEffectTrack',
+        parameters: [
+          { name: 'modelId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'animationId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          200: json(ref('EffectTrackResponse'), 'The track.'),
+          304: { description: 'Unchanged since the `If-None-Match` given. Empty body.' },
+          404: NOT_FOUND,
+          ...ERRORS,
+        },
       },
     },
     '/files/{kind}/{id}/v{version}/{filename}': {

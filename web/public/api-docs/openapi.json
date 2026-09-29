@@ -293,6 +293,76 @@
         }
       }
     },
+    "/effect-tracks/{modelId}/{animationId}": {
+      "get": {
+        "summary": "Where an effect goes for one animation on one model",
+        "description": "Linked from a model's `effects[].tracks[].url` — only a track listed there is served. Each clip of the animation has `volumes`: spheres pinned to bones (`world = boneWorld × center`), with an intensity 0..1 per frame at `fps`. Draw the effect inside them; outside, the model as is. Cache by `content_hash` from the catalog, or revalidate with `If-None-Match`.",
+        "operationId": "getEffectTrack",
+        "parameters": [
+          {
+            "name": "modelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "animationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The track.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectTrackResponse"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the `If-None-Match` given. Empty body."
+          },
+          "400": {
+            "description": "`BAD_REQUEST` — e.g. an unknown `format`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — does not exist, or is not published. The API does not say which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/files/{kind}/{id}/v{version}/{filename}": {
       "get": {
         "summary": "A published file",
@@ -532,6 +602,13 @@
             "items": {
               "$ref": "#/components/schemas/CatalogAnimation"
             }
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEffect"
+            },
+            "description": "Every effect the service knows, whether or not a model uses it (decision 0027)."
           }
         },
         "required": [
@@ -540,7 +617,8 @@
           "generated_at",
           "rigs",
           "models",
-          "animations"
+          "animations",
+          "effects"
         ],
         "description": "The full catalog — the response of `GET /api/v1/catalog`.\n\n`catalog_version` is the global counter behind the `ETag` (03 §3.1); it is the only way the app learns that anything changed."
       },
@@ -634,6 +712,63 @@
           "name",
           "duration_s"
         ]
+      },
+      "CatalogEffect": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "trigger": {
+            "type": "string",
+            "description": "What makes it appear; `deformation` — where an animation breaks the mesh."
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "description": "How it looks; the app may ignore any it cannot honour."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "trigger",
+          "params"
+        ],
+        "description": "An effect the app draws over models (decision 0027). The app keys its renderer off `id` and skips an id it does not know."
+      },
+      "CatalogEffectTrackRef": {
+        "type": "object",
+        "properties": {
+          "animation_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "`GET` returns the track (effects.ts `EffectTrack`)."
+          },
+          "content_hash": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "animation_id",
+          "url",
+          "content_hash",
+          "size_bytes"
+        ],
+        "description": "Where an effect goes for one animation on one model: a JSON file."
       },
       "CatalogFile": {
         "type": "object",
@@ -738,6 +873,13 @@
             },
             "description": "Animations an operator watched on this model and approved (decision 0026), published ones only. `same_rig: false` was approved on a retargeted preview: the app must retarget by bone role to play it. An app that ignores this field plays every animation of the same `rig_id`, as before."
           },
+          "effects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogModelEffect"
+            },
+            "description": "Effects turned on for this model, with their tracks (decision 0027)."
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -770,10 +912,30 @@
           "unlocked_by",
           "default_animation_id",
           "approved_animations",
+          "effects",
           "tags",
           "thumbnail",
           "files",
           "published_at"
+        ]
+      },
+      "CatalogModelEffect": {
+        "type": "object",
+        "properties": {
+          "effect_id": {
+            "type": "string"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEffectTrackRef"
+            },
+            "description": "One per animation of the model's rig in this catalog that the service has analysed. An animation without a track: the analysis found nothing to cover, or has not finished — play it without the effect."
+          }
+        },
+        "required": [
+          "effect_id",
+          "tracks"
         ]
       },
       "CatalogResponse": {
@@ -803,6 +965,130 @@
           "root_bone"
         ],
         "description": "A skeleton referenced by published content.\n\nThe app never needs the bone names themselves: compatibility is decided by comparing `rig_id` (05 §5.5 rule 6). The counts are for display and support."
+      },
+      "DeformationReason": {
+        "type": "string",
+        "enum": [
+          "collapse",
+          "stretch",
+          "crease"
+        ],
+        "description": "Why a volume glitches — for the operator; the app need not care."
+      },
+      "EffectClipTrack": {
+        "type": "object",
+        "properties": {
+          "clip": {
+            "type": "string",
+            "description": "The clip's name in the animation file."
+          },
+          "duration_s": {
+            "type": "number"
+          },
+          "fps": {
+            "type": "number"
+          },
+          "volumes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectVolume"
+            }
+          }
+        },
+        "required": [
+          "clip",
+          "duration_s",
+          "fps",
+          "volumes"
+        ]
+      },
+      "EffectTrack": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "holo-effect-track"
+          },
+          "version": {
+            "type": "number",
+            "const": 1
+          },
+          "effect": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "number"
+          },
+          "model_id": {
+            "type": "string"
+          },
+          "animation_id": {
+            "type": "string"
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectClipTrack"
+            }
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "effect",
+          "algorithm",
+          "model_id",
+          "animation_id",
+          "clips"
+        ],
+        "description": "One model × one animation (05 §5.2, decision 0027)."
+      },
+      "EffectTrackResponse": {
+        "$ref": "#/components/schemas/EffectTrack",
+        "description": "`GET /effect-tracks/{modelId}/{animationId}` (decision 0027): where the effect goes while that animation plays on that model — spheres pinned to bones, an intensity per frame."
+      },
+      "EffectVolume": {
+        "type": "object",
+        "properties": {
+          "bone": {
+            "type": "string",
+            "description": "The bone's node name, as in the model file."
+          },
+          "center": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "radius": {
+            "type": "number",
+            "description": "Metres."
+          },
+          "intensity": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "0..1 per frame, `fps` frames a second from time 0; linear in between."
+          },
+          "peak": {
+            "type": "number"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/DeformationReason"
+          }
+        },
+        "required": [
+          "bone",
+          "center",
+          "radius",
+          "intensity",
+          "peak",
+          "reason"
+        ],
+        "description": "A sphere pinned to a bone. Its centre is in the bone's space at bind: it moves exactly as a vertex bound 100% to that bone would — `world = boneWorldMatrix(t) × center`."
       },
       "HealthResponse": {
         "type": "object",

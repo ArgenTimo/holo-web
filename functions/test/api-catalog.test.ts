@@ -19,6 +19,9 @@ import { FakeCatalogVersion } from './support/fakes';
 
 const fileUrls = new ProxyFileUrlStrategy('http://192.168.1.20:5000');
 
+const TRACK = JSON.stringify({ format: 'holo-effect-track', version: 1, clips: [] });
+const TRACK_HASH = 'sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
+
 function fakeSource(version: number, format?: RuntimeFormat): Promise<CatalogBuildResult> {
   const model = aPublishedModel({ id: 'mdl_both' });
   return Promise.resolve(
@@ -29,6 +32,8 @@ function fakeSource(version: number, format?: RuntimeFormat): Promise<CatalogBui
       models: [
         {
           ...model,
+          // The glitch on for mdl_both, with a track for anim_sit (decision 0027).
+          enabledEffects: ['holo_glitch'],
           publishedFiles: withUsdz(
             model.publishedFiles!,
             'published/models/mdl_both/v3/model.usdz',
@@ -52,18 +57,40 @@ function fakeSource(version: number, format?: RuntimeFormat): Promise<CatalogBui
           history: [],
         },
       ],
+      effectTracks: [
+        {
+          id: 'mdl_both__anim_sit',
+          modelId: 'mdl_both',
+          animationId: 'anim_sit',
+          effect: 'holo_glitch',
+          algorithm: 1,
+          modelHash: model.publishedFiles!.canonical!.contentHash,
+          animationHash: aPublishedAnimation().publishedFiles!.canonical!.contentHash,
+          track: null,
+          contentHash: TRACK_HASH,
+          sizeBytes: TRACK.length,
+          volumeCount: 0,
+          peak: 0,
+          error: null,
+          computedAt: null,
+        },
+      ],
       fileUrls,
       ...(format ? { format } : {}),
     }),
   );
 }
 
-function app(version = 17) {
+function app(version = 17, storedHash = TRACK_HASH) {
   const catalogVersion = new FakeCatalogVersion(version);
   return createApi({
     catalogVersion,
     loadCatalog: (v, format) => fakeSource(v, format),
     catalogEtag,
+    loadEffectTrack: (modelId, animationId) =>
+      Promise.resolve(
+        modelId === 'mdl_both' && animationId === 'anim_sit' ? { track: TRACK, contentHash: storedHash } : null,
+      ),
   });
 }
 
@@ -257,5 +284,53 @@ describe('GET /api/v1/rigs', () => {
       bone_count: 5,
       root_bone: 'Hips',
     });
+  });
+});
+
+describe('GET /api/v1/effect-tracks/{model}/{animation} (decision 0027)', () => {
+  it('serves a track the catalog links to', async () => {
+    const response = await request(app()).get('/api/v1/effect-tracks/mdl_both/anim_sit');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(JSON.parse(TRACK));
+    expect(response.headers['etag']).toBeDefined();
+  });
+
+  it('answers 304 to a client that already has it', async () => {
+    const first = await request(app()).get('/api/v1/effect-tracks/mdl_both/anim_sit');
+    const again = await request(app())
+      .get('/api/v1/effect-tracks/mdl_both/anim_sit')
+      .set('If-None-Match', first.headers['etag'] as string);
+    expect(again.status).toBe(304);
+  });
+
+  it('answers NOT_FOUND for a model whose effect is off', async () => {
+    const response = await request(app()).get('/api/v1/effect-tracks/mdl_glb_only/anim_sit');
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe('NOT_FOUND');
+  });
+
+  // Recomputed since the catalog was built: serving it would not match the
+  // hash the app was told to expect.
+  it('answers NOT_FOUND when the stored track is not the one the catalog lists', async () => {
+    const response = await request(app(17, 'sha256:other')).get('/api/v1/effect-tracks/mdl_both/anim_sit');
+    expect(response.status).toBe(404);
+  });
+
+  it('links the track from the model in the catalog', async () => {
+    const response = await request(app()).get('/api/v1/models/mdl_both');
+    expect(response.body.effects).toEqual([
+      {
+        effect_id: 'holo_glitch',
+        tracks: [
+          {
+            animation_id: 'anim_sit',
+            url: 'http://192.168.1.20:5000/api/v1/effect-tracks/mdl_both/anim_sit',
+            content_hash: TRACK_HASH,
+            size_bytes: TRACK.length,
+          },
+        ],
+      },
+    ]);
   });
 });

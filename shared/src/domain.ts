@@ -240,6 +240,12 @@ export interface ModelDoc {
   autoRig?: boolean;
   /** Pinned by the operator: a star in the library, and a filter. */
   favorite?: boolean;
+  /**
+   * Effects turned on for the app (decision 0027), by id from `EFFECTS`.
+   * Read live, like reviews: set only by the `setModelEffect` callable,
+   * which moves the catalog version with it.
+   */
+  enabledEffects?: string[];
 }
 
 export interface AnimationDoc {

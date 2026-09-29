@@ -1,0 +1,209 @@
+/**
+ * The holo glitch, drawn (decision 0027).
+ *
+ * Inside each volume of an effect track — a sphere pinned to a bone — the
+ * surface turns into a hologram: tinted, scan-lined, broken into blocks that
+ * drop out and flicker, slices of it jumping sideways. Outside, the model is
+ * untouched. Translucency is by dropped blocks, not by alpha blending, so the
+ * material stays opaque and nothing about draw order changes.
+ *
+ * This is the reference the app's renderer follows (docs/MOBILE-INTEGRATION.md).
+ */
+
+import * as THREE from 'three';
+
+import { effectById, HOLO_GLITCH, intensityAt, type EffectClipTrack } from '@holo/shared';
+
+const MAX_VOLUMES = 16;
+
+const PARAMS = effectById(HOLO_GLITCH)?.params ?? {};
+const param = (name: string, fallback: number) => {
+  const value = PARAMS[name];
+  return typeof value === 'number' ? value : fallback;
+};
+
+export interface GlitchUniforms {
+  uGlitchCount: { value: number };
+  uGlitchSpheres: { value: THREE.Vector4[] };
+  uGlitchIntensity: { value: number[] };
+  uGlitchTime: { value: number };
+  uGlitchColor: { value: THREE.Color };
+  uGlitchOpacity: { value: number };
+  uGlitchBlock: { value: number };
+  uGlitchDropout: { value: number };
+  uGlitchJitter: { value: number };
+  uGlitchFlicker: { value: number };
+  uGlitchScan: { value: number };
+  uGlitchFalloff: { value: number };
+  /** Draw every volume at full strength — "show me what it covers". */
+  uGlitchDebug: { value: number };
+}
+
+function createUniforms(): GlitchUniforms {
+  return {
+    uGlitchCount: { value: 0 },
+    uGlitchSpheres: { value: Array.from({ length: MAX_VOLUMES }, () => new THREE.Vector4()) },
+    uGlitchIntensity: { value: new Array<number>(MAX_VOLUMES).fill(0) },
+    uGlitchTime: { value: 0 },
+    uGlitchColor: { value: new THREE.Color(String(PARAMS['color'] ?? '#63e6ff')) },
+    uGlitchOpacity: { value: param('opacity', 0.35) },
+    uGlitchBlock: { value: param('block_px', 6) },
+    uGlitchDropout: { value: param('dropout', 0.35) },
+    uGlitchJitter: { value: param('jitter_m', 0.012) },
+    uGlitchFlicker: { value: param('flicker_hz', 14) },
+    uGlitchScan: { value: param('scanlines_per_m', 180) },
+    uGlitchFalloff: { value: param('falloff', 0.35) },
+    uGlitchDebug: { value: 0 },
+  };
+}
+
+const COMMON = /* glsl */ `
+uniform int uGlitchCount;
+uniform vec4 uGlitchSpheres[${MAX_VOLUMES}];
+uniform float uGlitchIntensity[${MAX_VOLUMES}];
+uniform float uGlitchTime;
+uniform float uGlitchJitter;
+uniform float uGlitchFlicker;
+uniform float uGlitchFalloff;
+uniform float uGlitchDebug;
+varying vec3 vGlitchWorld;
+
+float glitchHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// 0 outside every volume, its intensity inside, a soft edge between.
+float glitchMask(vec3 world) {
+  float mask = 0.0;
+  for (int i = 0; i < ${MAX_VOLUMES}; i++) {
+    if (i >= uGlitchCount) break;
+    vec4 sphere = uGlitchSpheres[i];
+    float d = distance(world, sphere.xyz);
+    float edge = 1.0 - smoothstep(sphere.w * (1.0 - uGlitchFalloff), sphere.w, d);
+    float strength = uGlitchDebug > 0.5 ? 1.0 : uGlitchIntensity[i];
+    mask = max(mask, edge * strength);
+  }
+  return mask;
+}
+`;
+
+const VERTEX = /* glsl */ `
+#include <project_vertex>
+{
+  vec4 glitchWorld = modelMatrix * vec4(transformed, 1.0);
+  vGlitchWorld = glitchWorld.xyz;
+  float gm = glitchMask(glitchWorld.xyz);
+  if (gm > 0.001) {
+    // Horizontal slices jump sideways, a few at a time.
+    float slice = floor(glitchWorld.y * 60.0);
+    float tick = floor(uGlitchTime * uGlitchFlicker);
+    if (glitchHash(vec2(slice, tick)) > 0.55) {
+      mvPosition.x += (glitchHash(vec2(slice + 7.0, tick)) - 0.5) * 2.0 * uGlitchJitter * gm;
+      gl_Position = projectionMatrix * mvPosition;
+    }
+  }
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+#include <dithering_fragment>
+{
+  float gm = glitchMask(vGlitchWorld);
+  if (gm > 0.001) {
+    float tick = floor(uGlitchTime * uGlitchFlicker);
+    vec2 block = floor(gl_FragCoord.xy / uGlitchBlock);
+    // See-through: blocks, and finer pixels, drop out.
+    float dropped = gm * max(uGlitchDropout, 1.0 - uGlitchOpacity);
+    if (glitchHash(block + tick * 13.1) < dropped * 0.6) discard;
+    if (glitchHash(gl_FragCoord.xy + tick * 3.7) < dropped * 0.5) discard;
+    float scan = 0.5 + 0.5 * sin(vGlitchWorld.y * uGlitchScan * 6.2831 - uGlitchTime * 12.0);
+    vec3 holo = uGlitchColor * (0.45 + 0.75 * scan);
+    // A few blocks flash bright, a few go dark.
+    float flash = glitchHash(block * 1.7 + tick);
+    holo += flash > 0.93 ? vec3(0.7) : vec3(0.0);
+    holo *= flash < 0.05 ? 0.2 : 1.0;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, holo, clamp(gm * 0.9, 0.0, 1.0));
+  }
+}
+`;
+
+/** Makes every material under `root` able to glitch; returns the controller. */
+export class HoloGlitch {
+  readonly uniforms = createUniforms();
+  private track: EffectClipTrack | null = null;
+  private bones: (THREE.Object3D | null)[] = [];
+  private readonly point = new THREE.Vector3();
+
+  constructor(private readonly root: THREE.Object3D) {
+    const patched = new Set<THREE.Material>();
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (patched.has(material)) continue;
+        patched.add(material);
+        this.patch(material);
+      }
+    });
+  }
+
+  private patch(material: THREE.Material): void {
+    const uniforms = this.uniforms;
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${COMMON}`)
+        .replace('#include <project_vertex>', VERTEX);
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;`,
+        )
+        .replace('#include <dithering_fragment>', FRAGMENT);
+    };
+    material.customProgramCacheKey = () => 'holo-glitch-1';
+    material.needsUpdate = true;
+  }
+
+  /** The volumes to draw, or `null` for none. */
+  setTrack(track: EffectClipTrack | null): void {
+    this.track = track;
+    this.bones = (track?.volumes ?? [])
+      .slice(0, MAX_VOLUMES)
+      .map((volume) => this.root.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(volume.bone)) ?? null);
+    if (!track) this.uniforms.uGlitchCount.value = 0;
+  }
+
+  setDebug(on: boolean): void {
+    this.uniforms.uGlitchDebug.value = on ? 1 : 0;
+  }
+
+  /** Call every frame, after the mixer: clip time drives the intensities. */
+  update(clipTime: number, loop: boolean, elapsed: number): void {
+    const track = this.track;
+    this.uniforms.uGlitchTime.value = elapsed;
+    if (!track) return;
+    const volumes = track.volumes.slice(0, MAX_VOLUMES);
+    let count = 0;
+    volumes.forEach((volume, index) => {
+      const bone = this.bones[index];
+      if (!bone) return;
+      this.point.set(...volume.center).applyMatrix4(bone.matrixWorld);
+      (this.uniforms.uGlitchSpheres.value[count] as THREE.Vector4).set(
+        this.point.x,
+        this.point.y,
+        this.point.z,
+        volume.radius,
+      );
+      this.uniforms.uGlitchIntensity.value[count] = intensityAt(
+        volume,
+        track.fps,
+        clipTime,
+        loop,
+        track.duration_s,
+      );
+      count += 1;
+    });
+    this.uniforms.uGlitchCount.value = count;
+  }
+}

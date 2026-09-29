@@ -12,6 +12,7 @@ import type {
   AnimationDoc,
   AnimationReviewDoc,
   Catalog,
+  EffectTrackDoc,
   ModelDoc,
   RigDoc,
   RuntimeFormat,
@@ -39,11 +40,16 @@ export async function loadCatalog(
   catalogVersion: number,
   options: CatalogSourceOptions = {},
 ): Promise<CatalogBuildResult> {
-  const [models, animations, rigs, reviews] = await Promise.all([
+  const [models, animations, rigs, reviews, effectTracks] = await Promise.all([
     db.collection(COLLECTIONS.models).where('status', '==', 'published').get(),
     db.collection(COLLECTIONS.animations).where('status', '==', 'published').get(),
     db.collection(COLLECTIONS.rigs).get(),
     db.collection('animationReviews').where('verdict', '==', 'approved').get(),
+    // Without the tracks themselves: the catalog only links to them.
+    db
+      .collection(COLLECTIONS.effectTracks)
+      .select('modelId', 'animationId', 'effect', 'algorithm', 'modelHash', 'animationHash', 'contentHash', 'sizeBytes')
+      .get(),
   ]);
 
   return buildCatalog({
@@ -53,6 +59,7 @@ export async function loadCatalog(
     models: models.docs.map((doc) => withId<ModelDoc>(doc)),
     animations: animations.docs.map((doc) => withId<AnimationDoc>(doc)),
     reviews: reviews.docs.map((doc) => withId<AnimationReviewDoc>(doc)),
+    effectTracks: effectTracks.docs.map((doc) => withId<EffectTrackDoc>(doc)),
     fileUrls,
     ...(options.format ? { format: options.format } : {}),
   });
@@ -68,6 +75,18 @@ export async function loadCatalog(
  */
 export function catalogEtag(catalogVersion: number, format?: RuntimeFormat): string {
   return format ? `"c${catalogVersion}.${format}"` : `"c${catalogVersion}"`;
+}
+
+/** One effect track as served, or `null` (decision 0027). */
+export async function loadEffectTrack(
+  db: Firestore,
+  modelId: string,
+  animationId: string,
+): Promise<{ track: string; contentHash: string } | null> {
+  const snap = await db.collection(COLLECTIONS.effectTracks).doc(`${modelId}__${animationId}`).get();
+  const doc = snap.data() as EffectTrackDoc | undefined;
+  if (!doc?.track || !doc.contentHash) return null;
+  return { track: doc.track, contentHash: doc.contentHash };
 }
 
 export type { Catalog };

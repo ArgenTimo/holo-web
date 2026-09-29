@@ -18,3 +18,6 @@ export * from './archive';
 export * from './standard-skeletons';
 export * from './humanoid-map';
 export * from './animation-review';
+export * from './mat4';
+export * from './effects';
+export * from './deformation';

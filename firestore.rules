@@ -47,6 +47,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Decision 0027: where the glitch goes, per model and animation. The
+    // converter computes them; nobody else writes one.
+    match /effectTracks/{trackId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
     // The audit trail is written server-side only.
     match /audit/{entryId} {
       allow read: if signedIn();

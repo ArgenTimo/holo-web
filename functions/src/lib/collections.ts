@@ -12,6 +12,8 @@ export const COLLECTIONS = {
   conversionJobs: 'conversionJobs',
   meta: 'meta',
   audit: 'audit',
+  /** Written by the converter only (decision 0027). */
+  effectTracks: 'effectTracks',
 } as const;
 
 export function collectionFor(kind: EntityKind): string {

@@ -28,6 +28,8 @@ export interface ApiDependencies {
   /** Streams a published file. Absent in tests that do not need it. */
   serveFile?: express.RequestHandler;
   catalogEtag?(catalogVersion: number, format?: RuntimeFormat): string;
+  /** An effect track's JSON and hash (decision 0027). */
+  loadEffectTrack?(modelId: string, animationId: string): Promise<{ track: string; contentHash: string } | null>;
 }
 
 /** `05` §5.3 — everything that is not the catalog or a file. */
@@ -156,6 +158,42 @@ function buildV1Router(deps: ApiDependencies): Router {
 
         const body: RigsResponse = { rigs: catalog.rigs };
         res.set('Cache-Control', NO_CACHE).json(body);
+      }),
+    );
+  }
+
+  if (deps.loadCatalog && deps.loadEffectTrack) {
+    const load = deps.loadCatalog;
+    const loadTrack = deps.loadEffectTrack;
+    /**
+     * Where an effect goes for an animation on a model (decision 0027). Only
+     * a track the catalog lists: a model not published, an effect turned
+     * off, a track computed from files since replaced — all 404.
+     */
+    router.get(
+      '/effect-tracks/:modelId/:animationId',
+      asyncHandler(async (req, res) => {
+        const modelId = req.params['modelId'] as string;
+        const animationId = req.params['animationId'] as string;
+        const version = await deps.catalogVersion.currentVersion();
+        const { catalog } = await load(version);
+        const ref = catalog.models
+          .find((entry) => entry.id === modelId)
+          ?.effects.flatMap((effect) => effect.tracks)
+          .find((track) => track.animation_id === animationId);
+        if (!ref) throw notFound('No effect track for this model and animation');
+
+        const found = await loadTrack(modelId, animationId);
+        if (!found || found.contentHash !== ref.content_hash) {
+          throw notFound('No effect track for this model and animation');
+        }
+        const etag = `"${found.contentHash.replace('sha256:', '').slice(0, 32)}"`;
+        res.set('Cache-Control', NO_CACHE).set('ETag', etag);
+        if (req.headers['if-none-match'] === etag) {
+          res.status(304).end();
+          return;
+        }
+        res.type('application/json').send(found.track);
       }),
     );
   }

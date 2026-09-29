@@ -18,6 +18,7 @@ Only **published** content is ever returned.
 | GET | `/health` | `{ "ok": true, "catalog_version": n }` |
 | GET | `/catalog` | Full catalog. Supports `If-None-Match` → `304` and `?format=` |
 | GET | `/models/{id}` | One published model entry |
+| GET | `/effect-tracks/{model_id}/{animation_id}` | Where an effect goes for that animation on that model (decision 0027); linked from the catalog |
 | GET | `/animations?rig_id={id}&model_id={id}` | Published animations; optional rig filter; `model_id` — only those approved for that model (decision 0026) |
 | GET | `/rigs` | Rigs referenced by published content |
 | GET | `/files/{kind}/{id}/v{version}/{filename}` | File bytes. `kind` ∈ `models`, `animations` |
@@ -111,6 +112,10 @@ cannot use.
   and approved, in the order approved — `[{ "animation_id", "same_rig" }]`,
   `[]` when none. `same_rig: false` was approved on a retargeted preview; rule
   6 of §5.5 still applies (decision 0026).
+- `effects` on a model: the effects turned on for it, each with a track per
+  animation of its rig (`url`, `content_hash`). Top-level `effects`: every
+  effect the service knows. The app skips an `effect_id` it has no renderer
+  for (decision 0027).
 - `unlocked_by: []` means free. In pre-MVP it is always empty. **Do not omit it.**
 - `capabilities` lists what the entry supports. The app queries membership and
   **must ignore unknown values** — never switch exhaustively over the list.

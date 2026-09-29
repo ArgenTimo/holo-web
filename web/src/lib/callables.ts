@@ -126,3 +126,9 @@ export const reviewAnimation = httpsCallable<
   { modelId: string; animationId: string; verdict: 'approved' | 'rejected' | null },
   { verdict: 'approved' | 'rejected' | null; catalogVersion: number; catalogChanged: boolean }
 >(functions, 'reviewAnimation');
+
+/** An effect on or off for the app, per model (decision 0027). */
+export const setModelEffect = httpsCallable<
+  { modelId: string; effectId: string; enabled: boolean },
+  { enabledEffects: string[]; catalogVersion: number; catalogChanged: boolean }
+>(functions, 'setModelEffect');

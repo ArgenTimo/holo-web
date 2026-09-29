@@ -19,6 +19,7 @@ import { EntityProperties } from '../components/EntityProperties';
 import { EmbeddedAnimations } from '../components/EmbeddedAnimations';
 import { ModelScale } from '../components/ModelScale';
 import { AnimationReviewList } from '../components/AnimationReviewList';
+import { EffectList } from '../components/EffectList';
 import { ExtractClips } from '../components/ExtractClips';
 import { StatusCard } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
@@ -250,6 +251,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
     kind === 'models' ? allAnimations.filter((animation) => animation.draftFiles.canonical) : [];
   // Approved first, rejected last, greyed (decision 0026).
   const verdicts = useModelReviews(kind === 'models' ? id : undefined);
+  // Effects shown in the viewer (decision 0027); what the app gets is on the record.
+  const [previewEffects, setPreviewEffects] = useState<string[]>([]);
   const embeddedAnimations =
     kind === 'models' && id ? allAnimations.filter((animation) => animation.sourceModelId === id) : [];
   const [guestAnimationId, setGuestAnimationId] = useState<string>('');
@@ -391,6 +394,19 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
           />
         )}
 
+        {kind === 'models' && (
+          <EffectList
+            modelId={entity.id}
+            enabled={(entity as ModelDoc).enabledEffects ?? []}
+            preview={previewEffects}
+            onPreview={(effectId, on) =>
+              setPreviewEffects((current) =>
+                on ? [...new Set([...current, effectId])] : current.filter((e) => e !== effectId),
+              )
+            }
+          />
+        )}
+
         {isStatic && (
           <div className="row wrap viewer-host">
             <button
@@ -457,6 +473,15 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             <span className="muted small">
               Тот же риг: {sameRigModels.length}, другие скелеты: {otherModels.length}.
             </span>
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={previewEffects.includes('holo_glitch')}
+                onChange={(e) => setPreviewEffects(e.target.checked ? ['holo_glitch'] : [])}
+                disabled={!hostUrl}
+              />
+              голо-глитч
+            </label>
           </div>
         )}
 
@@ -465,6 +490,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
             {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
             {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
+            effects={{ holoGlitch: previewEffects.includes('holo_glitch') }}
             placeholder={
               // «Ждём» only while something is actually coming (11 §11.5): a
               // failed conversion leaves the record at `error`, not `pending`.

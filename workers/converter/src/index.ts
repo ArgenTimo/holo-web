@@ -67,6 +67,7 @@ async function main(): Promise<void> {
     shouldStop: () => stopping,
     staleReason: () => codeWatch.staleReason(),
     status: { blenderVersion: version, startedAt: Timestamp.now() },
+    effects: true,
   });
 
   console.log('[converter] остановлен');

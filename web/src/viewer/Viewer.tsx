@@ -2,9 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
+import type { EffectClipTrack } from '@holo/shared';
+
 import { useShortcuts, type Shortcut } from '../lib/shortcuts';
 import { describeBinding, reportClipBinding } from './clip-binding';
 import { addBoneBody } from './bone-body';
+import { analyzeClip } from './deformation-three';
+import { HoloGlitch } from './glitch';
 import { retargetClip } from './retarget';
 import { REFERENCE_HEIGHT_M, createViewerScene, disposeSubtree, type ViewerScene } from './scene';
 
@@ -15,7 +19,36 @@ export interface ViewerProps {
   animationUrl?: string | null;
   onThumbnail?(blob: Blob): void | Promise<void>;
   placeholder?: string;
+  /** Effects drawn over the model (decision 0027). */
+  effects?: { holoGlitch: boolean };
 }
+
+/** Human names for the bones a glitch most often lands on, with their gender. */
+const BONE_WORDS: [RegExp, string, 'f' | 'n' | 'm'][] = [
+  [/(up)?leg|thigh|calf|shin|knee/i, 'нога', 'f'],
+  [/forearm|lowerarm/i, 'предплечье', 'n'],
+  [/arm|shoulder|clavicle/i, 'плечо', 'n'],
+  [/hand|finger|thumb|index|middle|ring|pinky/i, 'кисть', 'f'],
+  [/foot|toe|ball/i, 'стопа', 'f'],
+  [/spine|chest|hips|pelvis/i, 'корпус', 'm'],
+  [/neck|head/i, 'шея', 'f'],
+];
+
+const SIDES = {
+  left: { f: 'левая', n: 'левое', m: 'левый' },
+  right: { f: 'правая', n: 'правое', m: 'правый' },
+} as const;
+
+function boneWord(bone: string): string {
+  const plain = bone.replace(/^mixamorig\d*:?/i, '');
+  const found = BONE_WORDS.find(([pattern]) => pattern.test(plain));
+  if (!found) return bone;
+  const [, word, gender] = found;
+  const side = /left|_l$|\.l$|^l_/i.test(plain) ? 'left' : /right|_r$|\.r$|^r_/i.test(plain) ? 'right' : null;
+  return side ? `${SIDES[side][gender]} ${word}` : word;
+}
+
+const REASON_WORDS = { collapse: 'схлопывается', stretch: 'растягивается', crease: 'ломается складкой' } as const;
 
 interface LoadedClip {
   clip: THREE.AnimationClip;
@@ -37,13 +70,19 @@ function directCoverage(root: THREE.Object3D, clip: THREE.AnimationClip): number
 const THUMBNAIL_PX = 1024;
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
 
-export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: ViewerProps) {
+export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effects }: ViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<ViewerScene | null>(null);
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
   const actionRef = useRef<THREE.AnimationAction | null>(null);
   const rootRef = useRef<THREE.Object3D | null>(null);
+  const glitchRef = useRef<HoloGlitch | null>(null);
+  const loopRef = useRef(true);
+  // Per clip key: the analysis is the costly part, the drawing is not.
+  const tracksRef = useRef(new Map<string, EffectClipTrack>());
+  const [effectTrack, setEffectTrack] = useState<EffectClipTrack | null | 'computing'>(null);
+  const [showVolumes, setShowVolumes] = useState(false);
 
   const [clips, setClips] = useState<LoadedClip[]>([]);
   // A clip's key, not its name: a model's own `Walk_InPlace` and the separate
@@ -83,6 +122,10 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
       frame = requestAnimationFrame(tick);
       mixerRef.current?.update(clock.getDelta());
       if (actionRef.current) setTime(actionRef.current.time);
+      if (glitchRef.current && rootRef.current) {
+        rootRef.current.updateMatrixWorld(true);
+        glitchRef.current.update(actionRef.current?.time ?? 0, loopRef.current, clock.elapsedTime);
+      }
       viewer.controls.update();
       viewer.renderer.render(viewer.scene, viewer.camera);
     };
@@ -143,6 +186,8 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
 
         viewer.content.add(gltf.scene);
         rootRef.current = gltf.scene;
+        glitchRef.current = new HoloGlitch(gltf.scene);
+        tracksRef.current = new Map();
         // An animation file on its own: its skeleton is the body.
         setBoneBody(addBoneBody(gltf.scene));
 
@@ -222,6 +267,47 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
   useEffect(() => {
     if (actionRef.current) actionRef.current.paused = !playing;
   }, [playing]);
+
+  useEffect(() => {
+    loopRef.current = loop;
+  }, [loop]);
+
+  // --- the holo glitch (decision 0027) ------------------------------------
+  const holoGlitch = effects?.holoGlitch ?? false;
+  useEffect(() => {
+    const glitch = glitchRef.current;
+    const root = rootRef.current;
+    const entry = clips.find((c) => clipKey(c) === selected);
+    if (!glitch || !root || !holoGlitch || !entry) {
+      glitch?.setTrack(null);
+      setEffectTrack(null);
+      return;
+    }
+    const key = clipKey(entry) as string;
+    const cached = tracksRef.current.get(key);
+    if (cached) {
+      glitch.setTrack(cached);
+      setEffectTrack(cached);
+      return;
+    }
+    setEffectTrack('computing');
+    // After the "computing" line has been painted: a big model takes a second.
+    const timer = window.setTimeout(() => {
+      const track = analyzeClip(root, entry.clip);
+      tracksRef.current.set(key, track);
+      // For tuning the thresholds from the console on real models.
+      if (import.meta.env.DEV) Object.assign(window, { __holo: { root, clip: entry.clip, track } });
+      glitch.setTrack(track);
+      setEffectTrack(track);
+      // Sampling moved the bones; let the playing clip put them back.
+      mixerRef.current?.update(0);
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [clips, selected, holoGlitch]);
+
+  useEffect(() => {
+    glitchRef.current?.setDebug(showVolumes);
+  }, [showVolumes, effectTrack]);
 
   useEffect(() => {
     if (actionRef.current) actionRef.current.timeScale = speed;
@@ -389,6 +475,29 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder }: Vie
           </p>
         );
       })()}
+
+      {holoGlitch && effectTrack !== null && (
+        <p className="muted small effect-report" role="status">
+          {effectTrack === 'computing' ? (
+            'Голо-глитч: ищу места, где анимация ломает модель…'
+          ) : effectTrack.volumes.length === 0 ? (
+            'Голо-глитч: эта анимация модель не ломает — закрывать нечего.'
+          ) : (
+            <>
+              Голо-глитч закрывает {effectTrack.volumes.length}{' '}
+              {effectTrack.volumes.length === 1 ? 'место' : effectTrack.volumes.length < 5 ? 'места' : 'мест'}:{' '}
+              {effectTrack.volumes
+                .map((v) => `${boneWord(v.bone)} — ${REASON_WORDS[v.reason]}, до ${Math.round(v.peak * 100)}%`)
+                .join('; ')}
+              .{' '}
+              <label className="choice inline">
+                <input type="checkbox" checked={showVolumes} onChange={(e) => setShowVolumes(e.target.checked)} />
+                показать зоны целиком
+              </label>
+            </>
+          )}
+        </p>
+      )}
 
       {hasClips && (
         <>

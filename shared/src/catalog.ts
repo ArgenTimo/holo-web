@@ -72,6 +72,38 @@ export interface CatalogApprovedAnimation {
   same_rig: boolean;
 }
 
+/**
+ * An effect the app draws over models (decision 0027). The app keys its
+ * renderer off `id` and skips an id it does not know.
+ */
+export interface CatalogEffect {
+  id: string;
+  name: string;
+  /** What makes it appear; `deformation` — where an animation breaks the mesh. */
+  trigger: string;
+  /** How it looks; the app may ignore any it cannot honour. */
+  params: Record<string, number | string>;
+}
+
+/** Where an effect goes for one animation on one model: a JSON file. */
+export interface CatalogEffectTrackRef {
+  animation_id: string;
+  /** `GET` returns the track (effects.ts `EffectTrack`). */
+  url: string;
+  content_hash: string;
+  size_bytes: number;
+}
+
+export interface CatalogModelEffect {
+  effect_id: string;
+  /**
+   * One per animation of the model's rig in this catalog that the service
+   * has analysed. An animation without a track: the analysis found nothing
+   * to cover, or has not finished — play it without the effect.
+   */
+  tracks: CatalogEffectTrackRef[];
+}
+
 export interface CatalogModel {
   id: string;
   kind: ModelKind;
@@ -109,6 +141,8 @@ export interface CatalogModel {
    * `rig_id`, as before.
    */
   approved_animations: CatalogApprovedAnimation[];
+  /** Effects turned on for this model, with their tracks (decision 0027). */
+  effects: CatalogModelEffect[];
   tags: string[];
   thumbnail: CatalogImage;
   files: CatalogFile[];
@@ -152,4 +186,6 @@ export interface Catalog {
   rigs: CatalogRig[];
   models: CatalogModel[];
   animations: CatalogAnimation[];
+  /** Every effect the service knows, whether or not a model uses it (decision 0027). */
+  effects: CatalogEffect[];
 }

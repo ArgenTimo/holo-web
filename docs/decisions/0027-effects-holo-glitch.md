@@ -1,0 +1,82 @@
+# 0027 — Effects; the first one: a holo glitch where an animation breaks the model
+
+**Stage:** 2026-09-28 · **Status:** accepted (the owner's request) ·
+**Reversible:** yes — additive fields, a collection, a callable
+
+## The request
+
+Effects, chosen where animations are chosen. The first: a "glitch" like a
+hologram's, drawn *only where the model breaks* while animating — a knee
+that collapses, a shoulder that stretches, a joint that folds into a crease.
+Instead of the broken geometry the user sees a translucent, broken,
+flickering hologram. With it on, every such bug of every animation is
+covered. More effects with other triggers will follow. The app must receive
+it and draw it; how was left to us.
+
+## The decision: the service finds the places, the app draws spheres
+
+The alternative — the app detecting deformation itself on the GPU — needs
+the bind-shape positions as an extra vertex attribute and the skinning
+matrices in the shader. RealityKit gives neither to a custom material. So:
+
+1. **The service analyses** every model × animation pair
+   (`shared/src/deformation.ts`): each frame at 15 fps, the mesh is skinned
+   exactly as a phone skins it (linear blend skinning) and every triangle is
+   compared with its bind shape:
+   - *collapse* — area down to ½ and below (the inside of a bent knee);
+   - *stretch* — an edge longer by half and more (a raised shoulder);
+   - *crease* — the angle to a neighbour opened 50° and more past the bind
+     shape's (a hard seam in the weights).
+   Broken triangles are grouped by the bone that moves them most, then by
+   place (≤ 10 cm apart); each place whose broken surface — area × severity —
+   is at least 0.1 % of the model's surface becomes a **volume**: a sphere
+   (≤ 20 cm) pinned to that bone, with an intensity 0..1 per frame.
+   Slivers — triangles a fraction of a millimetre wide that read ×7 stretched
+   when nothing visible moved — are why it is area, not the worst triangle.
+2. **The app draws** the glitch inside the spheres: each frame,
+   `centre = boneWorld(t) × volume.center`, `intensity` read at the clip's
+   time. Any engine can do that, and the iOS app already glitches where a
+   foreign object passes through the model — a volume is such an object.
+
+One algorithm, two feeders: the converter feeds it the glTF files
+(`effect-analysis.ts`, channels bound by node *name* as the app binds them)
+and writes `effectTracks/{model}__{animation}`; the console's viewer feeds it
+from three.js for whatever is on screen, retargeted animations included.
+Both give the same volumes — checked on the owner's Superhero model: five
+clips, identical bones, peaks and reasons.
+
+## Where things are
+
+- **Registry** — `EFFECTS` in `shared/src/effects.ts`: `id`, `name`,
+  `trigger` (`deformation`), `params` (colour, opacity, block size, dropout,
+  jitter, flicker, scanlines, falloff). Code, not data: each needs a renderer.
+- **On a model** — `enabledEffects: string[]`, set by the `setModelEffect`
+  callable, which moves `catalog_version` when the model is published. Read
+  live, like reviews (decision 0026), not frozen in the published snapshot.
+- **Tracks** — the converter sweeps between jobs (one pair per pass, the
+  queue first): for each model with an effect on, each animation of its rig;
+  the published canonical GLB of each if published, the draft's otherwise.
+  Keyed by both files' hashes and `DEFORMATION_ALGORITHM`: a re-upload, a
+  publish or a better analysis recomputes it. A failure is stored too, so it
+  is not retried until the files change.
+- **Catalog** — top-level `effects` (definitions); per model
+  `effects: [{ effect_id, tracks: [{ animation_id, url, content_hash,
+  size_bytes }] }]`, a track listed only if computed from exactly the
+  published files of both. `GET /api/v1/effect-tracks/{model}/{animation}`
+  serves it, `404` for anything the catalog does not list.
+- **Console** — under the model's animation list: «Голо-глитч»; the name
+  shows it in the viewer over whatever plays, ✓ turns it on for the app. The
+  animation page has the same switch next to the host model. Under the
+  viewer: which places it covers and why, and «показать зоны целиком».
+- **Rendering reference** — `web/src/viewer/glitch.ts`; the recipe for the
+  app is in `docs/MOBILE-INTEGRATION.md` §8.
+
+## Not covered
+
+- The mesh passing through itself (a forearm into the thigh): nothing local
+  to a triangle shows it.
+- Thresholds are tuned on the owner's UE5 and Mixamo models; a model that
+  glitches where nothing looks wrong, or the reverse, is a threshold to
+  revisit — each change bumps `DEFORMATION_ALGORITHM`.
+- A retargeted animation (another rig) has no track: the app does not play
+  it. The console still shows the glitch over it.

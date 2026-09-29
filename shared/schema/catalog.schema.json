@@ -32,6 +32,13 @@
           "items": {
             "$ref": "#/definitions/CatalogAnimation"
           }
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CatalogEffect"
+          },
+          "description": "Every effect the service knows, whether or not a model uses it (decision 0027)."
         }
       },
       "required": [
@@ -40,7 +47,8 @@
         "generated_at",
         "rigs",
         "models",
-        "animations"
+        "animations",
+        "effects"
       ],
       "description": "The full catalog — the response of `GET /api/v1/catalog`.\n\n`catalog_version` is the global counter behind the `ETag` (03 §3.1); it is the only way the app learns that anything changed."
     },
@@ -127,6 +135,13 @@
           },
           "description": "Animations an operator watched on this model and approved (decision 0026), published ones only. `same_rig: false` was approved on a retargeted preview: the app must retarget by bone role to play it. An app that ignores this field plays every animation of the same `rig_id`, as before."
         },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CatalogModelEffect"
+          },
+          "description": "Effects turned on for this model, with their tracks (decision 0027)."
+        },
         "tags": {
           "type": "array",
           "items": {
@@ -159,6 +174,7 @@
         "unlocked_by",
         "default_animation_id",
         "approved_animations",
+        "effects",
         "tags",
         "thumbnail",
         "files",
@@ -185,6 +201,50 @@
         "animation_id",
         "same_rig"
       ]
+    },
+    "CatalogModelEffect": {
+      "type": "object",
+      "properties": {
+        "effect_id": {
+          "type": "string"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CatalogEffectTrackRef"
+          },
+          "description": "One per animation of the model's rig in this catalog that the service has analysed. An animation without a track: the analysis found nothing to cover, or has not finished — play it without the effect."
+        }
+      },
+      "required": [
+        "effect_id",
+        "tracks"
+      ]
+    },
+    "CatalogEffectTrackRef": {
+      "type": "object",
+      "properties": {
+        "animation_id": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "description": "`GET` returns the track (effects.ts `EffectTrack`)."
+        },
+        "content_hash": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "animation_id",
+        "url",
+        "content_hash",
+        "size_bytes"
+      ],
+      "description": "Where an effect goes for one animation on one model: a JSON file."
     },
     "CatalogImage": {
       "type": "object",
@@ -324,6 +384,38 @@
         "name",
         "duration_s"
       ]
+    },
+    "CatalogEffect": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string",
+          "description": "What makes it appear; `deformation` — where an animation breaks the mesh."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "description": "How it looks; the app may ignore any it cannot honour."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "trigger",
+        "params"
+      ],
+      "description": "An effect the app draws over models (decision 0027). The app keys its renderer off `id` and skips an id it does not know."
     }
   },
   "$id": "https://holo-web.local/schema/catalog.schema.json",

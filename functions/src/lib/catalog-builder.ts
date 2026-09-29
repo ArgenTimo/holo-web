@@ -20,6 +20,9 @@ import {
   MANIFEST_VERSION,
   RUNTIME_FORMATS,
   approvedAnimationsFor,
+  EFFECTS,
+  type EffectTrackDoc,
+  type CatalogModelEffect,
   type AnimationDoc,
   type Catalog,
   type CatalogAnimation,
@@ -47,6 +50,8 @@ export interface CatalogBuilderInput {
   animations: AnimationDoc[];
   /** Operator verdicts per model and animation (decision 0026). */
   reviews?: AnimationReviewDoc[];
+  /** What the converter found per model × animation (decision 0027). */
+  effectTracks?: EffectTrackDoc[];
   fileUrls: FileUrlStrategy;
   /**
    * `?format=` (05 §5.2). When set, every entry carries only this format and
@@ -152,6 +157,8 @@ function buildModel(
     default_animation_id: snapshot.defaultAnimationId,
     // Filled in by buildCatalog, which knows the catalog's animations.
     approved_animations: [],
+    // Likewise: needs the catalog's animations.
+    effects: [],
     tags: [...snapshot.tags],
     thumbnail: toImage(files.thumbnail, fileUrls),
     files: runtimeFiles(files, fileUrls),
@@ -263,6 +270,44 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
     model.approved_animations = approvedAnimationsFor(model.id, model.rig_id, input.reviews ?? [], animations);
   }
 
+  // Effects: live on the record, like reviews (decision 0027). A track is
+  // listed only if it was computed from exactly the published files of both.
+  const modelDocs = new Map(input.models.map((doc) => [doc.id, doc]));
+  const animationDocs = new Map(input.animations.map((doc) => [doc.id, doc]));
+  const tracks = new Map((input.effectTracks ?? []).map((track) => [track.id, track]));
+  for (const model of models) {
+    const doc = modelDocs.get(model.id);
+    const modelHash = doc?.publishedFiles?.canonical?.contentHash;
+    model.effects = EFFECTS.filter((effect) => doc?.enabledEffects?.includes(effect.id)).map(
+      (effect): CatalogModelEffect => ({
+        effect_id: effect.id,
+        tracks: animations
+          .filter((animation) => model.rig_id !== null && animation.rig_id === model.rig_id)
+          .flatMap((animation) => {
+            const track = tracks.get(`${model.id}__${animation.id}`);
+            const animationHash = animationDocs.get(animation.id)?.publishedFiles?.canonical?.contentHash;
+            if (
+              !track ||
+              track.effect !== effect.id ||
+              !track.contentHash ||
+              track.modelHash !== modelHash ||
+              track.animationHash !== animationHash
+            ) {
+              return [];
+            }
+            return [
+              {
+                animation_id: animation.id,
+                url: fileUrls.urlForEffectTrack(model.id, animation.id),
+                content_hash: track.contentHash,
+                size_bytes: track.sizeBytes,
+              },
+            ];
+          }),
+      }),
+    );
+  }
+
   // Only rigs that published content actually references (05 §5.1). A rig the
   // operator is still drafting against is not the phone's business.
   const referenced = new Set<string>();
@@ -285,6 +330,12 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
       rigs,
       models,
       animations,
+      effects: EFFECTS.map((effect) => ({
+        id: effect.id,
+        name: effect.name,
+        trigger: effect.trigger,
+        params: { ...effect.params },
+      })),
     },
     skipped,
   };

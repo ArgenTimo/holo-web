@@ -239,3 +239,104 @@ Symptom guide:
   `/models/{id}`, `/animations`, `/rigs`) have a shape chosen by us, not by
   you. The documented sync flow does not need them. If you want a different
   shape, now is when it is free.
+
+---
+
+## 8. Effects: the holo glitch (decision 0027)
+
+Where an animation breaks the model — a knee collapses, a shoulder stretches,
+a joint folds — the owner wants a hologram glitch instead of the broken
+geometry. **The service finds those places; you only draw them.** You do not
+have to detect anything on the device.
+
+### What you get
+
+```jsonc
+// GET /catalog
+{
+  "effects": [                       // every effect the service knows
+    { "id": "holo_glitch", "name": "Голо-глитч", "trigger": "deformation",
+      "params": { "color": "#63e6ff", "opacity": 0.35, "block_px": 6, "dropout": 0.35,
+                  "jitter_m": 0.012, "flicker_hz": 14, "scanlines_per_m": 180, "falloff": 0.35 } }
+  ],
+  "models": [{
+    "id": "mdl_…",
+    "effects": [                     // turned on for this model; [] when none
+      { "effect_id": "holo_glitch",
+        "tracks": [ { "animation_id": "anim_…", "url": "BASE/api/v1/effect-tracks/mdl_…/anim_…",
+                      "content_hash": "sha256:…", "size_bytes": 2048 } ] }
+    ]
+  }]
+}
+
+// GET <track url>
+{
+  "format": "holo-effect-track", "version": 1, "effect": "holo_glitch",
+  "model_id": "mdl_…", "animation_id": "anim_…",
+  "clips": [{
+    "clip": "Kneel",                 // the clip's name in the animation file
+    "duration_s": 2.9, "fps": 15,
+    "volumes": [{
+      "bone": "calf_r",              // node name, as in the model file
+      "center": [0.01, -0.02, 0.0],  // in that bone's space at bind, metres
+      "radius": 0.14,                // metres
+      "intensity": [0, 0, 0.3, 0.8, 1, …],   // 0..1, one per frame at fps
+      "peak": 1, "reason": "collapse"        // for people; ignore
+    }]
+  }]
+}
+```
+
+- Skip an `effect_id` you have no renderer for — more will come, with other
+  `trigger`s.
+- An animation with no track in the list: not analysed yet — play it plain.
+  A track with no volumes: analysed, nothing to cover.
+- Cache a track by `content_hash`, like files. It changes when the model or
+  the animation is re-published (the catalog version moves with it).
+
+### Drawing it, per frame
+
+1. `t` = the playing clip's time; the track clip is the one whose `clip`
+   equals the clip's name.
+2. For each volume: `i = lerp(intensity[floor(t·fps)], intensity[floor(t·fps)+1])`
+   (looping clips wrap `t`; held ones clamp). Skip it at `i = 0`.
+3. Its centre in the world: **`boneWorld(t) × center`** — exactly where a
+   vertex bound 100 % to that bone would be. `boneWorld` is the joint's
+   transform in the model's space times the entity's transform.
+4. On the surface, at world point `p`:
+   `mask = max over volumes of i × (1 − smoothstep(r·(1 − falloff), r, |p − c|))`.
+   Where `mask > 0`: the hologram, blended by `mask`.
+
+The look, from `web/src/viewer/glitch.ts` — match it as far as the device
+allows; any look that hides the broken geometry in the sphere is right:
+
+```metal
+// p: world position, c/r/i: the volumes, time: seconds, params from the catalog
+float mask = glitchMask(p);                       // step 4
+if (mask > 0.001) {
+  float tick  = floor(time * flicker_hz);
+  float2 block = floor(screenPos.xy / block_px);
+  // translucency: drop whole blocks, and finer pixels — no alpha blending needed
+  if (hash(block + tick * 13.1) < mask * max(dropout, 1 - opacity) * 0.6) discard_fragment();
+  if (hash(screenPos.xy + tick * 3.7) < mask * max(dropout, 1 - opacity) * 0.5) discard_fragment();
+  float scan = 0.5 + 0.5 * sin(p.y * scanlines_per_m * 6.2831 - time * 12);
+  float3 holo = color * (0.45 + 0.75 * scan);
+  float flash = hash(block * 1.7 + tick);
+  holo += flash > 0.93 ? 0.7 : 0.0;               // some blocks flash
+  holo *= flash < 0.05 ? 0.2 : 1.0;               // some go dark
+  out.color.rgb = mix(out.color.rgb, holo, clamp(mask * 0.9, 0.0, 1.0));
+}
+// optional, vertex stage: horizontal slices jump sideways
+// slice = floor(p.y * 60); if (hash(slice, tick) > 0.55) offset.x += (hash(slice + 7, tick) − 0.5) · 2 · jitter_m · mask
+```
+
+**RealityKit:** a `CustomMaterial` surface shader can do the above; the up to
+16 spheres go in as a small texture (16 × 2 RGBA float: centre + radius,
+intensity) updated per frame, or through `custom.value` if you only ever
+draw a few. **Already have a glitch for an object passing through the
+model?** Then each volume *is* such an object: an invisible sphere of radius
+`r` at the moving centre, strength `i`. That is the quickest path.
+
+Bone names: as in the GLB/FBX. If your engine renames joints (USD paths do
+not allow `:`), compare after removing `[ ] . : /` and turning spaces into
+`_` on both sides — the service does the same when it binds animations.
