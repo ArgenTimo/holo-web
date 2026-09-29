@@ -22,8 +22,10 @@ import {
   approvedAnimationsFor,
   EFFECTS,
   HOLO_RAIN,
+  HOLO_SHIMMER,
   glitchSettings,
   rainSettings,
+  shimmerSettings,
   type EffectTrackDoc,
   type ContactPointsDoc,
   type CatalogModelEffect,
@@ -287,11 +289,15 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
     const modelHash = doc?.publishedFiles?.canonical?.contentHash;
     model.effects = EFFECTS.filter((effect) => doc?.enabledEffects?.includes(effect.id)).map(
       (effect): CatalogModelEffect =>
-        // The rain needs nothing precomputed: settings only (decision 0029).
-        effect.id === HOLO_RAIN
+        // The rain and the shimmer need nothing precomputed: settings only
+        // (decisions 0029, 0030).
+        effect.id === HOLO_RAIN || effect.id === HOLO_SHIMMER
           ? {
               effect_id: effect.id,
-              settings: rainSettings(doc?.effectSettings?.[effect.id] as never),
+              settings:
+                effect.id === HOLO_RAIN
+                  ? rainSettings(doc?.effectSettings?.[effect.id] as never)
+                  : shimmerSettings(doc?.effectSettings?.[effect.id] as never),
               contact_points: null,
               tracks: [],
             }

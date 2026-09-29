@@ -251,7 +251,9 @@ export interface ModelDoc {
   /** Per effect: how it behaves on this model (`GlitchSettings`, possibly partial). */
   effectSettings?: Record<
     string,
-    Partial<import('./effects').GlitchSettings> | Partial<import('./effects').RainSettings>
+    | Partial<import('./effects').GlitchSettings>
+    | Partial<import('./effects').RainSettings>
+    | Partial<import('./effects').ShimmerSettings>
   >;
 }
 

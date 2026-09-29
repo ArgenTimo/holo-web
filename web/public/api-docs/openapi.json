@@ -1126,6 +1126,9 @@
               },
               {
                 "$ref": "#/components/schemas/CatalogRainSettings"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogShimmerSettings"
               }
             ],
             "description": "How it behaves on this model, set by the operator: apply to every track exactly as `glitchTimeline` does (decision 0027, MOBILE-INTEGRATION §8)."
@@ -1216,6 +1219,59 @@
           "root_bone"
         ],
         "description": "A skeleton referenced by published content.\n\nThe app never needs the bone names themselves: compatibility is decided by comparing `rig_id` (05 §5.5 rule 6). The counts are for display and support."
+      },
+      "CatalogShimmerSettings": {
+        "type": "object",
+        "properties": {
+          "hologram": {
+            "type": "number",
+            "description": "0..1: the quiet hologram — scanlines, tint, flicker."
+          },
+          "rim": {
+            "type": "number",
+            "description": "0..1: glow along the silhouette."
+          },
+          "flicker": {
+            "type": "number",
+            "description": "0..1: brightness flicker."
+          },
+          "glitter": {
+            "type": "number",
+            "description": "0..1: glitter density."
+          },
+          "glitter_px": {
+            "type": "number",
+            "description": "Side of a glitter pixel, screen points."
+          },
+          "sweep_every_s": {
+            "type": "number",
+            "description": "About how often a band sweeps down, seconds; 0 — never."
+          },
+          "sweep_height_m": {
+            "type": "number",
+            "description": "Band height, metres."
+          },
+          "sweep_speed_m_s": {
+            "type": "number",
+            "description": "Band speed, metres a second."
+          },
+          "sweep_strength": {
+            "type": "number",
+            "description": "0..1: how hard the band glitches."
+          }
+        },
+        "required": [
+          "hologram",
+          "rim",
+          "flicker",
+          "glitter",
+          "glitter_px",
+          "sweep_every_s",
+          "sweep_height_m",
+          "sweep_speed_m_s",
+          "sweep_strength"
+        ],
+        "description": "The shimmer (`holo_shimmer`, decision 0030): shown whenever the model is."
       },
       "ContactPointSet": {
         "type": "object",

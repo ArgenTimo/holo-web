@@ -12,8 +12,11 @@ import {
   GLITCH_STYLES,
   glitchSettings,
   HOLO_RAIN,
+  HOLO_SHIMMER,
   RAIN_LIMITS,
   rainSettings,
+  SHIMMER_LIMITS,
+  shimmerSettings,
   type GlitchSettings,
   type ModelDoc,
   type RainSettings,
@@ -27,19 +30,19 @@ interface EffectRequest {
   /** On or off for the app; left as it is when absent. */
   enabled?: boolean;
   /** Settings to change; the others are left as they are. */
-  settings?: Partial<GlitchSettings> | Partial<RainSettings>;
+  settings?: Partial<GlitchSettings> | Partial<RainSettings> | Record<string, number>;
 }
 
-/** The rain's settings request, checked; `null` when anything is off. */
-function validRain(raw: unknown): Partial<RainSettings> | null {
+/** Numeric settings checked against their limits; `null` when anything is off. */
+function validNumbers(raw: unknown, limits: Record<string, [number, number]>): Record<string, number> | null {
   if (!raw || typeof raw !== 'object') return null;
-  const out: Partial<RainSettings> = {};
+  const out: Record<string, number> = {};
   for (const [key, value] of Object.entries(raw)) {
-    const limits = RAIN_LIMITS[key as keyof RainSettings];
-    if (!limits || typeof value !== 'number' || !Number.isFinite(value) || value < limits[0] || value > limits[1]) {
+    const range = limits[key];
+    if (!range || typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1]) {
       return null;
     }
-    out[key as keyof RainSettings] = value;
+    out[key] = value;
   }
   return out;
 }
@@ -73,12 +76,15 @@ export const setModelEffect = onCall<EffectRequest>({ timeoutSeconds: 30 }, asyn
   const { modelId, effectId, enabled } = request.data ?? ({} as EffectRequest);
   const rawSettings: unknown = request.data?.settings;
   const rain = effectId === HOLO_RAIN;
+  const shimmer = effectId === HOLO_SHIMMER;
   const settings =
     request.data?.settings === undefined
       ? undefined
       : rain
-        ? validRain(rawSettings)
-        : validSettings(rawSettings);
+        ? validNumbers(rawSettings, RAIN_LIMITS)
+        : shimmer
+          ? validNumbers(rawSettings, SHIMMER_LIMITS)
+          : validSettings(rawSettings);
   if (
     !modelId ||
     !effectById(effectId) ||
@@ -109,12 +115,14 @@ export const setModelEffect = onCall<EffectRequest>({ timeoutSeconds: 30 }, asyn
     if (toggled) tx.update(modelRef, { enabledEffects: after });
 
     const stored = model.effectSettings?.[effectId] as never;
-    const old = rain ? rainSettings(stored) : glitchSettings(stored, model.effectIntensity?.[effectId]);
-    const next = settings
-      ? rain
-        ? rainSettings({ ...old, ...settings } as never)
-        : glitchSettings({ ...old, ...settings } as never)
-      : old;
+    const normalise = (value: object | undefined): object =>
+      rain
+        ? rainSettings(value as never)
+        : shimmer
+          ? shimmerSettings(value as never)
+          : glitchSettings(value as never, value === stored ? model.effectIntensity?.[effectId] : undefined);
+    const old = normalise(stored);
+    const next = settings ? normalise({ ...old, ...settings }) : old;
     const settingsChanged = JSON.stringify(old) !== JSON.stringify(next);
     if (settingsChanged) tx.update(modelRef, { [`effectSettings.${effectId}`]: next });
 

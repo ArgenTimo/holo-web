@@ -1085,3 +1085,7 @@ table.queue input, table.queue select { width: 100%; }
 
 /* Effects stacked in the panel: one card each. */
 .studio-panel-body .effect-panel + .effect-panel { margin-top: 18px; padding-top: 16px; border-top: 2px solid var(--border); }
+
+.effect-group { display: flex; flex-direction: column; gap: 10px; }
+.effect-group + .effect-group { padding-top: 10px; border-top: 1px dashed var(--border); }
+.effect-group-title { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }

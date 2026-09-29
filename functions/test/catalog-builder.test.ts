@@ -486,7 +486,8 @@ describe('buildCatalog — effects (decision 0027)', () => {
 
   it('lists every effect the service knows, for the app to map its renderers', () => {
     const { catalog } = build();
-    expect(catalog.effects.map((effect) => effect.id)).toEqual(['holo_glitch', 'holo_rain']);
+    expect(catalog.effects.map((effect) => effect.id)).toEqual(['holo_glitch', 'holo_rain', 'holo_shimmer']);
+    expect(catalog.effects[2]).toMatchObject({ trigger: 'always' });
     expect(catalog.effects[1]).toMatchObject({ trigger: 'signal' });
     expect(catalog.effects[0]).toMatchObject({ trigger: 'deformation', params: { color: expect.any(String) } });
   });
@@ -548,6 +549,18 @@ describe('buildCatalog — effects (decision 0027)', () => {
         tracks: [],
       },
     ]);
+  });
+
+  it('gives the shimmer its settings, complete, and nothing else', () => {
+    const { catalog } = build({
+      models: [aPublishedModel({ enabledEffects: ['holo_shimmer'], effectSettings: { holo_shimmer: { glitter: 0.9 } } })],
+    });
+    expect(catalog.models[0]?.effects[0]).toMatchObject({
+      effect_id: 'holo_shimmer',
+      settings: { glitter: 0.9, hologram: 0.3, sweep_every_s: 7 },
+      contact_points: null,
+      tracks: [],
+    });
   });
 
   it('gives a model no effects until one is turned on', () => {

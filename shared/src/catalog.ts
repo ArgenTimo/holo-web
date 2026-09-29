@@ -130,13 +130,37 @@ export interface CatalogRainSettings {
   drop_px: number;
 }
 
+/**
+ * The shimmer (`holo_shimmer`, decision 0030): shown whenever the model is.
+ */
+export interface CatalogShimmerSettings {
+  /** 0..1: the quiet hologram — scanlines, tint, flicker. */
+  hologram: number;
+  /** 0..1: glow along the silhouette. */
+  rim: number;
+  /** 0..1: brightness flicker. */
+  flicker: number;
+  /** 0..1: glitter density. */
+  glitter: number;
+  /** Side of a glitter pixel, screen points. */
+  glitter_px: number;
+  /** About how often a band sweeps down, seconds; 0 — never. */
+  sweep_every_s: number;
+  /** Band height, metres. */
+  sweep_height_m: number;
+  /** Band speed, metres a second. */
+  sweep_speed_m_s: number;
+  /** 0..1: how hard the band glitches. */
+  sweep_strength: number;
+}
+
 export interface CatalogModelEffect {
   effect_id: string;
   /**
    * How it behaves on this model, set by the operator: apply to every track
    * exactly as `glitchTimeline` does (decision 0027, MOBILE-INTEGRATION §8).
    */
-  settings: CatalogGlitchSettings | CatalogRainSettings;
+  settings: CatalogGlitchSettings | CatalogRainSettings | CatalogShimmerSettings;
   /**
    * One per animation of the model's rig in this catalog that the service
    * has analysed. An animation without a track: the analysis found nothing

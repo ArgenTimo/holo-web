@@ -20,12 +20,15 @@ import {
   glitchTimeline,
   HOLO_GLITCH,
   HOLO_RAIN,
+  HOLO_SHIMMER,
   contactShown,
   type ContactSphere,
   type EffectClipTrack,
   type GlitchSettings,
   rainLevels,
+  sweepAt,
   type RainSettings,
+  type ShimmerSettings,
 } from '@holo/shared';
 
 const MAX_VOLUMES = 24;
@@ -77,6 +80,17 @@ export interface GlitchUniforms {
   uRainPx: { value: number };
   /** Metres between drops in a column. */
   uRainGap: { value: number };
+  /** The shimmer (decision 0030). */
+  uShimOn: { value: number };
+  uShimHologram: { value: number };
+  uShimRim: { value: number };
+  uShimFlicker: { value: number };
+  uShimGlitter: { value: number };
+  uShimGlitterPx: { value: number };
+  /** The sweep band's centre height this frame (far away between sweeps), height, strength. */
+  uShimSweepY: { value: number };
+  uShimSweepH: { value: number };
+  uShimSweepStrength: { value: number };
 }
 
 function createUniforms(): GlitchUniforms {
@@ -104,6 +118,15 @@ function createUniforms(): GlitchUniforms {
     uRainTail: { value: 0.12 },
     uRainPx: { value: 1 },
     uRainGap: { value: 1 },
+    uShimOn: { value: 0 },
+    uShimHologram: { value: 0 },
+    uShimRim: { value: 0 },
+    uShimFlicker: { value: 0 },
+    uShimGlitter: { value: 0 },
+    uShimGlitterPx: { value: 1 },
+    uShimSweepY: { value: -1e5 },
+    uShimSweepH: { value: 0.08 },
+    uShimSweepStrength: { value: 0 },
   };
 }
 
@@ -116,6 +139,9 @@ uniform float uGlitchJitter;
 uniform float uGlitchFlicker;
 uniform float uGlitchFalloff;
 uniform float uGlitchDebug;
+uniform float uShimSweepY;
+uniform float uShimSweepH;
+uniform float uShimSweepStrength;
 varying vec3 vGlitchWorld;
 
 float glitchHash(vec2 p) {
@@ -133,6 +159,9 @@ float glitchMask(vec3 world) {
     float strength = uGlitchDebug > 0.5 ? 1.0 : uGlitchIntensity[i];
     mask = max(mask, edge * strength);
   }
+  // The shimmer's sweep (decision 0030): a band of glitch travelling down.
+  float band = 1.0 - smoothstep(uShimSweepH * 0.3, uShimSweepH * 0.5, abs(world.y - uShimSweepY));
+  mask = max(mask, band * uShimSweepStrength);
   return mask;
 }
 `;
@@ -162,6 +191,18 @@ float rainStreak(vec3 p, float seed, float cell, float speed, float tail, float 
   return k * k;
 }
 `;
+
+const SHIMMER_PARAMS = effectById(HOLO_SHIMMER)?.params ?? {};
+const shimParam = (name: string, fallback: number) => {
+  const value = SHIMMER_PARAMS[name];
+  return typeof value === 'number' ? value : fallback;
+};
+const SHIM = {
+  scanlines: shimParam('scanlines_per_m', 140),
+  scanSpeed: shimParam('scan_speed_m_s', 0.05),
+  glitterRate: shimParam('glitter_rate_hz', 2.5),
+  glitterLife: shimParam('glitter_life_s', 0.3),
+};
 
 const VERTEX = /* glsl */ `
 #include <project_vertex>
@@ -225,6 +266,37 @@ const FRAGMENT = /* glsl */ `
   }
 }
 {
+  // The shimmer (decision 0030): that this is a hologram, quietly — tint,
+  // climbing scanlines, a glow along the silhouette, a flicker — and
+  // glitter: micro pixels sparkling, most where the surface turns away.
+  if (uShimOn > 0.5) {
+    vec3 p = vGlitchWorld;
+    vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+    vec3 toEye = normalize(cameraPosition - p);
+    float fresnel = pow(1.0 - abs(dot(n, toEye)), 3.0);
+    vec3 c = gl_FragColor.rgb;
+    c = mix(c, c * vec3(0.85, 1.05, 1.15) + uGlitchColor * 0.06, uShimHologram * 0.6);
+    float scan = 0.5 + 0.5 * sin((p.y + uGlitchTime * ${SHIM.scanSpeed.toFixed(3)}) * ${SHIM.scanlines.toFixed(1)} * 6.2831);
+    c *= 1.0 - uShimHologram * 0.18 * (1.0 - scan);
+    float flutter = glitchHash(vec2(floor(uGlitchTime * 24.0), 3.3));
+    float dip = step(0.97, glitchHash(vec2(floor(uGlitchTime * 6.0), 9.1)));
+    c *= 1.0 - uShimFlicker * (0.06 * flutter + 0.25 * dip);
+    vec3 rimColor = mix(uGlitchColor, uGlitchColor2, 0.5 + 0.5 * sin(p.y * 3.0 + uGlitchTime * 0.7));
+    c += rimColor * uShimRim * fresnel * 0.7;
+    vec2 cell = floor(gl_FragCoord.xy / uShimGlitterPx);
+    float t = uGlitchTime * ${SHIM.glitterRate.toFixed(2)} + glitchHash(cell * 0.53) * 23.0;
+    float slot = floor(t);
+    float age = fract(t) / ${(SHIM.glitterRate * SHIM.glitterLife).toFixed(3)};
+    if (age < 1.0 && glitchHash(cell * 1.3 + slot * 2.1) < uShimGlitter * 0.03 * (0.5 + 1.5 * fresnel)) {
+      float twinkle = sin(age * 3.14159);
+      float pick = glitchHash(cell + slot);
+      vec3 spark = pick < 0.5 ? vec3(1.0) : (pick < 0.75 ? uGlitchColor : uGlitchColor2);
+      c = mix(c, spark * 1.5, twinkle * 0.9);
+    }
+    gl_FragColor.rgb = c;
+  }
+}
+{
   // The rain (decision 0029). Not water: the hologram being rained on.
   if (uRainOn > 0.5) {
     vec3 p = vGlitchWorld;
@@ -274,6 +346,9 @@ export class HoloGlitch {
   private bones: (THREE.Object3D | null)[] = [];
   private readonly point = new THREE.Vector3();
   private settings: GlitchSettings = DEFAULT_GLITCH_SETTINGS;
+  private shimmer: ShimmerSettings | null = null;
+  private top = 1.8;
+  private bottom = 0;
   /** Per volume, the glitch per frame with the settings applied. */
   private timelines: number[][] | null = null;
   private timelinesLoop = true;
@@ -281,6 +356,12 @@ export class HoloGlitch {
   private contacts: ContactSphere[] = [];
 
   constructor(private readonly root: THREE.Object3D) {
+    // The model's height, for the shimmer's sweep: from above its top to below its feet.
+    const box = new THREE.Box3().setFromObject(root);
+    if (!box.isEmpty()) {
+      this.top = box.max.y;
+      this.bottom = box.min.y;
+    }
     const patched = new Set<THREE.Material>();
     root.traverse((object) => {
       const mesh = object as THREE.Mesh;
@@ -303,11 +384,11 @@ export class HoloGlitch {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform vec3 uGlitchColor2;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;\nuniform float uGlitchStyle;\n${RAIN_COMMON}`,
+          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform vec3 uGlitchColor2;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;\nuniform float uGlitchStyle;\n${RAIN_COMMON}\nuniform float uShimOn;\nuniform float uShimHologram;\nuniform float uShimRim;\nuniform float uShimFlicker;\nuniform float uShimGlitter;\nuniform float uShimGlitterPx;`,
         )
         .replace('#include <dithering_fragment>', FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'holo-glitch-9';
+    material.customProgramCacheKey = () => 'holo-glitch-10';
     material.needsUpdate = true;
   }
 
@@ -328,6 +409,21 @@ export class HoloGlitch {
     // Harder glitches jump further.
     this.uniforms.uGlitchJitter.value = param('jitter_m', 0.012) * (0.5 + settings.strength);
     this.uniforms.uGlitchStyle.value = settings.style === 'lines' ? 1 : settings.style === 'mixed' ? 2 : 0;
+  }
+
+  /** The shimmer, or `null` for none (decision 0030). */
+  setShimmer(shimmer: ShimmerSettings | null): void {
+    this.shimmer = shimmer;
+    const u = this.uniforms;
+    u.uShimOn.value = shimmer ? 1 : 0;
+    u.uShimHologram.value = shimmer?.hologram ?? 0;
+    u.uShimRim.value = shimmer?.rim ?? 0;
+    u.uShimFlicker.value = shimmer?.flicker ?? 0;
+    u.uShimGlitter.value = shimmer?.glitter ?? 0;
+    u.uShimGlitterPx.value = shimmer?.glitter_px ?? 1;
+    u.uShimSweepH.value = shimmer?.sweep_height_m ?? 0.08;
+    u.uShimSweepStrength.value = shimmer?.sweep_strength ?? 0;
+    if (!shimmer) u.uShimSweepY.value = -1e5;
   }
 
   /** The rain, or `null` for none; `signal` 0..1 scales it as the app's signal does. */
@@ -361,6 +457,10 @@ export class HoloGlitch {
   update(clipTime: number, loop: boolean, elapsed: number): void {
     const track = this.track;
     this.uniforms.uGlitchTime.value = elapsed;
+    // Where the shimmer's band is now, the same arithmetic as the app's.
+    if (this.shimmer) {
+      this.uniforms.uShimSweepY.value = sweepAt(elapsed, this.shimmer, this.top, this.bottom) ?? -1e5;
+    }
     if (!track) {
       this.uniforms.uGlitchCount.value = this.drawContacts(0);
       return;

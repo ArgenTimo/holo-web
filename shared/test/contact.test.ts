@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { contactPoints, contactPointsInWorld, contactSpheres } from '../src/contact';
-import { rainLevels, rainSettings } from '../src/effects';
+import { rainLevels, rainSettings, shimmerSettings, sweepAt } from '../src/effects';
 import type { SkinnedPrimitiveInput } from '../src/deformation';
 import { compose, identity } from '../src/mat4';
 
@@ -112,5 +112,31 @@ describe('rainSettings and rainLevels (decision 0029)', () => {
     const settings = rainSettings({ intensity: 1 });
     expect(rainLevels(settings, 0)).toMatchObject({ on: false, falling: 0, trickling: 0, splashing: 0 });
     expect(rainLevels(settings, 0.5).falling).toBeLessThan(rainLevels(settings, 1).falling);
+  });
+});
+
+describe('the shimmer (decision 0030)', () => {
+  it('fills and clamps what is stored', () => {
+    expect(shimmerSettings({ glitter: 5, sweep_every_s: -1 })).toMatchObject({ glitter: 1, sweep_every_s: 0, hologram: 0.3 });
+  });
+
+  it('sweeps a band from above the top to below the feet, then rests until the next', () => {
+    const settings = shimmerSettings({ sweep_every_s: 10, sweep_speed_m_s: 1, sweep_height_m: 0.1 });
+    const seen: number[] = [];
+    for (let t = 0; t < 10; t += 0.05) {
+      const y = sweepAt(t, settings, 1.8, 0);
+      if (y !== null) seen.push(y);
+    }
+    // One pass per period, top to bottom, and quiet the rest of it.
+    expect(seen.length).toBeGreaterThan(10);
+    expect(seen.length).toBeLessThan(200);
+    expect(seen[0]!).toBeGreaterThan(seen[seen.length - 1]!);
+    expect(Math.max(...seen)).toBeLessThanOrEqual(1.9 + 1e-9);
+    expect(Math.min(...seen)).toBeGreaterThanOrEqual(-0.1 - 1e-9);
+  });
+
+  it('never sweeps at 0', () => {
+    const settings = shimmerSettings({ sweep_every_s: 0 });
+    expect([0, 1, 5, 20].map((t) => sweepAt(t, settings, 1.8, 0))).toEqual([null, null, null, null]);
   });
 });

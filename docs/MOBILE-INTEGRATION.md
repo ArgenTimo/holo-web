@@ -520,3 +520,56 @@ if (wet > 0.01) {
 Columns are in the world, so a drop keeps its place on the model as the
 camera moves; `hash` and `tick` are the glitch's (§8). Positions in metres,
 the model at its real size.
+
+---
+
+## 11. The holo shimmer (decision 0030)
+
+The model *is* a hologram — quietly: a faint tint and climbing scanlines, a
+glow along the silhouette, a slight flicker, glitter of micro pixels, and
+now and then a band of glitch sweeping top to bottom. `"trigger": "always"`:
+if the model has it, show it whenever the model is shown.
+
+On the model: `effects: [{ "effect_id": "holo_shimmer", "settings": {
+"hologram": 0.3, "rim": 0.4, "flicker": 0.25, "glitter": 0.3,
+"glitter_px": 1, "sweep_every_s": 7, "sweep_height_m": 0.08,
+"sweep_speed_m_s": 1.2, "sweep_strength": 0.7 }, "tracks": [],
+"contact_points": null }]`; params on the definition: `scanlines_per_m`,
+`scan_speed_m_s`, `glitter_rate_hz`, `glitter_life_s`, and the colours.
+
+**The sweep band, once per frame on the CPU** — `sweepAt` in
+`shared/src/effects.ts` (`top`, `bottom`: the model's world height range):
+
+```
+c      = floor(time / sweep_every_s)                 # sweep_every_s = 0: never
+start  = c × every + hash(c, 0) × every × 0.5        # hash as the shader's (§8)
+y      = top + sweep_height_m − (time − start) × sweep_speed_m_s
+band   = y outside [bottom − h, top + h] ? none : y
+```
+
+In the shader the band joins the glitch's mask (§8), so it glitches with the
+glitch's own look and style: `mask = max(mask, sweep_strength × (1 −
+smoothstep(0.3 h, 0.5 h, |p.y − band|)))`.
+
+**Per fragment** (the reference is `web/src/viewer/glitch.ts`, the shimmer block):
+
+```metal
+float3 n = normalize(cross(dfdx(p), dfdy(p)));
+float fresnel = pow(1 - abs(dot(n, normalize(cameraPos - p))), 3);
+float3 c = color.rgb;
+c = mix(c, c * float3(0.85, 1.05, 1.15) + holo * 0.06, hologram * 0.6);          // tint
+float scan = 0.5 + 0.5 * sin((p.y + time * scan_speed_m_s) * scanlines_per_m * 6.2831);
+c *= 1 - hologram * 0.18 * (1 - scan);                                            // scanlines
+float flutter = hash(float2(floor(time * 24), 3.3));
+float dip = step(0.97, hash(float2(floor(time * 6), 9.1)));
+c *= 1 - flicker * (0.06 * flutter + 0.25 * dip);                                 // flicker
+c += mix(holo, holo2, 0.5 + 0.5 * sin(p.y * 3 + time * 0.7)) * rim * fresnel * 0.7; // rim
+float2 cell = floor(screenPos.xy / glitter_px);                                   // glitter
+float t = time * glitter_rate_hz + hash(cell * 0.53) * 23, slot = floor(t);
+float age = fract(t) / (glitter_rate_hz * glitter_life_s);
+if (age < 1 && hash(cell * 1.3 + slot * 2.1) < glitter * 0.03 * (0.5 + 1.5 * fresnel)) {
+  float pick = hash(cell + slot);
+  float3 spark = pick < 0.5 ? float3(1) : (pick < 0.75 ? holo : holo2);
+  c = mix(c, spark * 1.5, sin(age * 3.14159) * 0.9);
+}
+```

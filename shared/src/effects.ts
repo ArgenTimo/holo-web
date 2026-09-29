@@ -16,9 +16,10 @@
 
 /**
  * `deformation` — where an animation breaks the model (the service finds the
- * places); `signal` — when the app says so (rain: the app's weather).
+ * places); `signal` — when the app says so (rain: the app's weather);
+ * `always` — whenever the model is shown (the shimmer: it *is* a hologram).
  */
-export type EffectTrigger = 'deformation' | 'signal';
+export type EffectTrigger = 'deformation' | 'signal' | 'always';
 
 export interface EffectDefinition {
   /** Stable key; the app maps its renderer to it and ignores unknown ones. */
@@ -75,6 +76,21 @@ export const EFFECTS: readonly EffectDefinition[] = [
       trickle_m: 0.035,
     },
   },
+  {
+    id: 'holo_shimmer',
+    name: 'Голо-мерцание',
+    trigger: 'always',
+    params: {
+      color: '#63e6ff',
+      color2: '#ff4fd8',
+      /** Scanlines per metre of height, and how fast they climb, metres a second. */
+      scanlines_per_m: 140,
+      scan_speed_m_s: 0.05,
+      /** A glitter pixel's clock, per second, and how long it sparkles. */
+      glitter_rate_hz: 2.5,
+      glitter_life_s: 0.3,
+    },
+  },
 ];
 
 export function effectById(id: string): EffectDefinition | undefined {
@@ -83,6 +99,7 @@ export function effectById(id: string): EffectDefinition | undefined {
 
 export const HOLO_GLITCH = 'holo_glitch';
 export const HOLO_RAIN = 'holo_rain';
+export const HOLO_SHIMMER = 'holo_shimmer';
 
 /**
  * The rain on one model (decision 0029). The app turns it on by its own
@@ -141,6 +158,86 @@ export function rainLevels(settings: RainSettings, signal = 1) {
     tail: settings.streak_m,
     drop_px: settings.drop_px,
   };
+}
+
+/**
+ * The shimmer on one model (decision 0030): that it is a hologram, quietly;
+ * glitter; now and then a glitch band sweeping top to bottom.
+ */
+export interface ShimmerSettings {
+  /** 0..1: the quiet hologram — scanlines, tint, flicker. */
+  hologram: number;
+  /** 0..1: the glow along the silhouette. */
+  rim: number;
+  /** 0..1: how much the brightness flickers. */
+  flicker: number;
+  /** 0..1: glitter — micro pixels sparkling. */
+  glitter: number;
+  /** Side of a glitter pixel, screen points. */
+  glitter_px: number;
+  /** A band sweeps top to bottom about this often, seconds; 0 — never. */
+  sweep_every_s: number;
+  /** The band's height, metres. */
+  sweep_height_m: number;
+  /** How fast it sweeps down, metres a second. */
+  sweep_speed_m_s: number;
+  /** 0..1: how hard the band glitches. */
+  sweep_strength: number;
+}
+
+export const DEFAULT_SHIMMER_SETTINGS: ShimmerSettings = {
+  hologram: 0.3,
+  rim: 0.4,
+  flicker: 0.25,
+  glitter: 0.3,
+  glitter_px: 1,
+  sweep_every_s: 7,
+  sweep_height_m: 0.08,
+  sweep_speed_m_s: 1.2,
+  sweep_strength: 0.7,
+};
+
+export const SHIMMER_LIMITS: Record<keyof ShimmerSettings, [number, number]> = {
+  hologram: [0, 1],
+  rim: [0, 1],
+  flicker: [0, 1],
+  glitter: [0, 1],
+  glitter_px: [1, 3],
+  sweep_every_s: [0, 30],
+  sweep_height_m: [0.01, 0.4],
+  sweep_speed_m_s: [0.2, 5],
+  sweep_strength: [0, 1],
+};
+
+/** Stored, possibly partial → complete and in range. */
+export function shimmerSettings(stored: Partial<ShimmerSettings> | undefined): ShimmerSettings {
+  const out: ShimmerSettings = { ...DEFAULT_SHIMMER_SETTINGS };
+  for (const [key, [low, high]] of Object.entries(SHIMMER_LIMITS) as [keyof ShimmerSettings, [number, number]][]) {
+    const value = stored?.[key];
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = Math.min(high, Math.max(low, value));
+  }
+  return out;
+}
+
+/**
+ * Where the sweep band is at `time` (decision 0030): its centre's height
+ * from the model's top down, or `null` between sweeps. Sweep `c` starts at
+ * `c × every + hash(c) × every × 0.5` and runs from above the top to below
+ * the bottom — the app computes exactly this.
+ */
+export function sweepAt(time: number, settings: ShimmerSettings, top: number, bottom: number): number | null {
+  const every = settings.sweep_every_s;
+  if (every <= 0) return null;
+  const cycle = Math.floor(time / every);
+  const start = cycle * every + sweepHash(cycle) * every * 0.5;
+  const y = top + settings.sweep_height_m - (time - start) * settings.sweep_speed_m_s;
+  return y < bottom - settings.sweep_height_m || y > top + settings.sweep_height_m ? null : y;
+}
+
+/** The shader's hash, `fract(sin(dot((c, 0), (127.1, 311.7))) × 43758.5453)`, for the sweep's timing. */
+export function sweepHash(cycle: number): number {
+  const v = Math.sin(cycle * 127.1) * 43758.5453;
+  return v - Math.floor(v);
 }
 
 /** Stored, possibly partial → complete and in range. */

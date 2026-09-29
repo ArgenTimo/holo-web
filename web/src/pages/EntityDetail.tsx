@@ -14,8 +14,10 @@ import {
   formatsForKind,
   glitchSettings,
   rainSettings,
+  shimmerSettings,
   type GlitchSettings,
   type RainSettings,
+  type ShimmerSettings,
 } from '@holo/shared';
 
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
@@ -27,6 +29,7 @@ import { ModelScale } from '../components/ModelScale';
 import { AnimationReviewList } from '../components/AnimationReviewList';
 import { EffectPanel } from '../components/EffectPanel';
 import { RainPanel } from '../components/RainPanel';
+import { ShimmerPanel } from '../components/ShimmerPanel';
 import type { EffectState } from '../components/EffectReport';
 import type { ProbeOptions } from '../viewer/probe';
 import { ExtractClips } from '../components/ExtractClips';
@@ -287,6 +290,14 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const rain = editedRain ?? savedRain;
   const [rainPreview, setRainPreview] = useState(false);
   const [rainSignal, setRainSignal] = useState(1);
+  // The shimmer (decision 0030).
+  const savedShimmer = useMemo(
+    () => shimmerSettings(savedModel?.effectSettings?.['holo_shimmer'] as Partial<ShimmerSettings> | undefined),
+    [savedModel?.effectSettings],
+  );
+  const [editedShimmer, setEditedShimmer] = useState<ShimmerSettings | null>(null);
+  const shimmer = editedShimmer ?? savedShimmer;
+  const [shimmerPreview, setShimmerPreview] = useState(false);
   const rainShown = useMemo(
     () => (rainPreview ? { ...rain, intensity: rain.intensity * rainSignal } : null),
     [rainPreview, rain, rainSignal],
@@ -504,7 +515,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
             {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
             {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
-            effects={{ holoGlitch: previewEffects.includes('holo_glitch'), settings: glitch, showZones, rain: rainShown }}
+            effects={{ holoGlitch: previewEffects.includes('holo_glitch'), settings: glitch, showZones, rain: rainShown, shimmer: shimmerPreview ? shimmer : null }}
             {...(isModel ? { onEffectState: setEffectState, probe } : {})}
             placeholder={
               // «Ждём» only while something is actually coming (11 §11.5): a
@@ -579,6 +590,16 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
                   onShowZones={setShowZones}
                   probe={probe}
                   onProbe={setProbe}
+                />
+              )}
+              {panelTab === 'effects' && (
+                <ShimmerPanel
+                  modelId={entity.id}
+                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_shimmer') ?? false}
+                  preview={shimmerPreview}
+                  onPreview={setShimmerPreview}
+                  settings={shimmer}
+                  onSettings={setEditedShimmer}
                 />
               )}
               {panelTab === 'effects' && (

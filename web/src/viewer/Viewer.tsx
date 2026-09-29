@@ -11,6 +11,7 @@ import {
   type EffectClipTrack,
   type GlitchSettings,
   type RainSettings,
+  type ShimmerSettings,
 } from '@holo/shared';
 
 import { EffectReport, type EffectState } from '../components/EffectReport';
@@ -32,7 +33,13 @@ export interface ViewerProps {
   onThumbnail?(blob: Blob): void | Promise<void>;
   placeholder?: string;
   /** Effects drawn over the model (decision 0027). */
-  effects?: { holoGlitch: boolean; settings?: GlitchSettings; showZones?: boolean; rain?: RainSettings | null };
+  effects?: {
+    holoGlitch: boolean;
+    settings?: GlitchSettings;
+    showZones?: boolean;
+    rain?: RainSettings | null;
+    shimmer?: ShimmerSettings | null;
+  };
   /**
    * The glitch's state, for a panel beside the viewer. Without it the viewer
    * reports under itself.
@@ -357,6 +364,12 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
   useEffect(() => {
     glitchRef.current?.setRain(rain);
   }, [rain, clips]);
+
+  // The shimmer (decision 0030): live too.
+  const shimmer = effects?.shimmer ?? null;
+  useEffect(() => {
+    glitchRef.current?.setShimmer(shimmer);
+  }, [shimmer, clips]);
   useEffect(() => {
     const glitch = glitchRef.current;
     const root = rootRef.current;
