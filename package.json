@@ -34,7 +34,10 @@
     "converter": "npm run build:converter && npm run start --workspace @holo/converter",
     "regenerate": "node scripts/regenerate.mjs",
     "install-hooks": "bash scripts/install-hooks.sh",
-    "doctor": "node scripts/doctor.mjs"
+    "doctor": "node scripts/doctor.mjs",
+    "friend": "bash scripts/friend.sh",
+    "friend:release": "node scripts/friend/release.mjs",
+    "docs": "node scripts/render-docs.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.3"

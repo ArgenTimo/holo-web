@@ -1,4 +1,6 @@
 ---
+
+> **For the friend's app, use the separate instance: `npm run friend` — see [FRIEND-INSTANCE.md](FRIEND-INSTANCE.md).** This page is about sharing the dev stand itself.
 doc_id: sharing
 audience: owner, and the person the link is sent to
 depends_on: [remote-access, api]

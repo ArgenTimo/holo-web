@@ -250,6 +250,7 @@ firebase-export-*/
 
 # `npm run share`: the tunnel's address and log, and the downloaded cloudflared.
 .share/
+.friend/
 .tools/
 
 # The Python-oriented rules above ignore any directory named lib/, build/ or

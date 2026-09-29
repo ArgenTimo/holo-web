@@ -274,8 +274,10 @@ export function generateOpenApi() {
       title: 'holo-web catalog API',
       version: '1',
       description:
-        'Read-only. Serves published 3D character models, their rigs and their animations. ' +
-        'All requests are GET, no authentication; responses are JSON except `/files`. ' +
+        'Read-only. Serves published 3D character models, their rigs, their animations and the effects ' +
+        'drawn over them. All requests are GET, no authentication; responses are JSON except `/files`.\n\n' +
+        '**Start with the guide: [guide.html](./guide.html)** — quick start, data model, sync, effects; ' +
+        'shaders and AR recipes: [mobile.html](./mobile.html).\n\n' +
         'Generated from shared/src/api.ts — do not edit by hand. Contract: docs/05-api.md.',
     },
     servers: [{ url: '/api/v1', description: 'This server' }],
