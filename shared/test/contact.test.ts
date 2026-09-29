@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { contactPoints, contactPointsInWorld, contactSpheres } from '../src/contact';
-import { rainLevels, rainSettings, shimmerSettings, sweepAt } from '../src/effects';
+import { glitterDensity, rainLevels, rainSettings, shimmerSettings, sweepAt } from '../src/effects';
 import type { SkinnedPrimitiveInput } from '../src/deformation';
 import { compose, identity } from '../src/mat4';
 
@@ -117,7 +117,13 @@ describe('rainSettings and rainLevels (decision 0029)', () => {
 
 describe('the shimmer (decision 0030)', () => {
   it('fills and clamps what is stored', () => {
-    expect(shimmerSettings({ glitter: 5, sweep_every_s: -1 })).toMatchObject({ glitter: 1, sweep_every_s: 0, hologram: 0.3 });
+    expect(shimmerSettings({ glitter: 5, sweep_every_s: -1, opacity: 0 })).toMatchObject({
+      glitter: 1,
+      sweep_every_s: 0,
+      hologram: 0.3,
+      opacity: 0.1,
+      sweep_direction: 'down',
+    });
   });
 
   it('sweeps a band from above the top to below the feet, then rests until the next', () => {
@@ -133,6 +139,45 @@ describe('the shimmer (decision 0030)', () => {
     expect(seen[0]!).toBeGreaterThan(seen[seen.length - 1]!);
     expect(Math.max(...seen)).toBeLessThanOrEqual(1.9 + 1e-9);
     expect(Math.min(...seen)).toBeGreaterThanOrEqual(-0.1 - 1e-9);
+  });
+
+  // "Whatever the settings, the band goes from one end of the model to the other."
+  it('crosses the whole model even when it is slower than its period', () => {
+    const settings = shimmerSettings({ sweep_every_s: 1, sweep_speed_m_s: 0.5, sweep_height_m: 0.1 });
+    const passes: number[][] = [];
+    let current: number[] | null = null;
+    for (let t = 0; t < 30; t += 0.02) {
+      const y = sweepAt(t, settings, 1.8, 0);
+      if (y === null) {
+        if (current) passes.push(current);
+        current = null;
+      } else (current ??= []).push(y);
+    }
+    const whole = passes.filter((pass) => pass.length > 2);
+    expect(whole.length).toBeGreaterThan(2);
+    for (const pass of whole) {
+      expect(pass[0]!).toBeGreaterThan(1.8);
+      expect(pass[pass.length - 1]!).toBeLessThan(0);
+      for (let i = 1; i < pass.length; i += 1) expect(pass[i]!).toBeLessThan(pass[i - 1]!);
+    }
+  });
+
+  it('can sweep bottom to top', () => {
+    const settings = shimmerSettings({ sweep_every_s: 10, sweep_speed_m_s: 1, sweep_direction: 'up' });
+    const seen: number[] = [];
+    for (let t = 0; t < 10; t += 0.05) {
+      const y = sweepAt(t, settings, 1.8, 0);
+      if (y !== null) seen.push(y);
+    }
+    expect(seen[0]!).toBeLessThan(0);
+    expect(seen[seen.length - 1]!).toBeGreaterThan(1.8);
+  });
+
+  it('thins glitter down to single pixels at the low end', () => {
+    expect(glitterDensity(0)).toBe(0);
+    // ~300 000 pixels of a model on screen: a handful at 5 %, many at 100 %.
+    expect(glitterDensity(0.05) * 300_000).toBeLessThan(20);
+    expect(glitterDensity(1) * 300_000).toBeGreaterThan(5000);
   });
 
   it('never sweeps at 0', () => {

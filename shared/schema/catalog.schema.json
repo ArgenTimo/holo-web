@@ -366,6 +366,14 @@
         "sweep_strength": {
           "type": "number",
           "description": "0..1: how hard the band glitches."
+        },
+        "sweep_direction": {
+          "type": "string",
+          "description": "`down` | `up`."
+        },
+        "opacity": {
+          "type": "number",
+          "description": "0.1..1: the model's opacity."
         }
       },
       "required": [
@@ -377,7 +385,9 @@
         "sweep_every_s",
         "sweep_height_m",
         "sweep_speed_m_s",
-        "sweep_strength"
+        "sweep_strength",
+        "sweep_direction",
+        "opacity"
       ],
       "description": "The shimmer (`holo_shimmer`, decision 0030): shown whenever the model is."
     },

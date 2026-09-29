@@ -32,3 +32,17 @@ sweep_every_s (0 — never), sweep_height_m, sweep_speed_m_s, sweep_strength.
 Console: «Голо-мерцание» under «Эффекты», in three groups. Verified by eye
 on the owner's Superhero female: glitter, rim, and a band crossing the chest.
 MOBILE-INTEGRATION §11 has the shader.
+
+## Follow-up (2026-09-29, the owner)
+
+- **Glitter down to single pixels**: density on a cubic curve
+  (`glitterDensity`), and a sine-free hash for the chance — the sine hash's
+  float steps (~0.003) made a 0.004 % chance tens of times too likely, so
+  "8 %" showed dozens of sparks; now it shows a few. The rain's column and
+  splash chances use the same hash (its "couple of drops" was too many for
+  the same reason).
+- **Direction**: `sweep_direction` — `down` or `up`.
+- **Always the whole way**: the period is at least the crossing time; the
+  start is jittered only within what is left of it. A test proves it.
+- **Semi-transparency**: `opacity` 0.1..1, applied to every material's own
+  opacity.

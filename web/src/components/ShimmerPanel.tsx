@@ -16,9 +16,11 @@ const EFFECT_ID = 'holo_shimmer';
 
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 
+type NumericKey = keyof typeof SHIMMER_LIMITS;
+
 const GROUPS: {
   title: string;
-  sliders: { key: keyof ShimmerSettings; label: string; hint: string; step: number; format(value: number): string }[];
+  sliders: { key: NumericKey; label: string; hint: string; step: number; format(value: number): string }[];
 }[] = [
   {
     title: 'Голограмма',
@@ -26,19 +28,32 @@ const GROUPS: {
       { key: 'hologram', label: 'Голограмма', hint: 'Лёгкий оттенок и сканлинии: видно, что это голограмма, но без нажима.', step: 0.05, format: percent },
       { key: 'rim', label: 'Свечение по контуру', hint: 'Голо-свечение там, где поверхность уходит от взгляда.', step: 0.05, format: percent },
       { key: 'flicker', label: 'Мерцание', hint: 'Лёгкое дрожание яркости и редкие провалы, как у проектора.', step: 0.05, format: percent },
+      { key: 'opacity', label: 'Непрозрачность модели', hint: '100% — сплошная; ниже — сквозь модель видно, что за ней.', step: 0.05, format: percent },
     ],
   },
   {
     title: 'Глиттер',
     sliders: [
-      { key: 'glitter', label: 'Глиттер', hint: 'Микропиксели, переливающиеся по модели; больше по контуру.', step: 0.05, format: percent },
+      {
+        key: 'glitter',
+        label: 'Глиттер',
+        hint: 'Микропиксели, переливающиеся по модели; больше по контуру. Внизу шкалы — единичные пиксели на всю модель.',
+        step: 0.01,
+        format: (v) => (v === 0 ? 'нет' : v < 0.2 ? `${Math.round(v * 100)}% · единичные` : v < 0.5 ? `${Math.round(v * 100)}% · редкий` : `${Math.round(v * 100)}% · густой`),
+      },
       { key: 'glitter_px', label: 'Размер искры', hint: 'Сторона пикселя-искры.', step: 1, format: (v) => `${v} px` },
     ],
   },
   {
-    title: 'Полоса сверху вниз',
+    title: 'Полоса',
     sliders: [
-      { key: 'sweep_every_s', label: 'Как часто', hint: 'Примерно раз в столько секунд; 0 — никогда.', step: 0.5, format: (v) => (v === 0 ? 'никогда' : `~${v.toFixed(1)} с`) },
+      {
+        key: 'sweep_every_s',
+        label: 'Как часто',
+        hint: 'Примерно раз в столько секунд; 0 — никогда. Полоса всегда проходит модель целиком: если она медленнее, следующая подождёт.',
+        step: 0.5,
+        format: (v) => (v === 0 ? 'никогда' : `~${v.toFixed(1)} с`),
+      },
       { key: 'sweep_height_m', label: 'Высота полосы', hint: 'Толщина проходящей полосы глитча.', step: 0.01, format: (v) => `${Math.round(v * 100)} см` },
       { key: 'sweep_speed_m_s', label: 'Скорость', hint: 'Как быстро полоса проходит сверху вниз.', step: 0.1, format: (v) => `${v.toFixed(1)} м/с` },
       { key: 'sweep_strength', label: 'Сила', hint: 'Насколько сильно глитчит полоса. Вид (пиксели/полосы) — из настроек голо-глитча.', step: 0.05, format: percent },
@@ -104,8 +119,9 @@ export function ShimmerPanel({ modelId, enabledForApp, preview, onPreview, setti
       <div className="effect-panel-head">
         <strong>Голо-мерцание</strong>
         <p className="muted small">
-          Модель — голограмма, но не навязчиво: лёгкие сканлинии и свечение по контуру, мерцание, глиттер из
-          микропикселей и время от времени полоса глитча сверху вниз. В приложении — всегда, если включено.
+          Модель — голограмма, но не навязчиво: лёгкие сканлинии и свечение по контуру, мерцание, полупрозрачность,
+          глиттер из микропикселей и время от времени полоса глитча через всю модель. В приложении — всегда, если
+          включено.
         </p>
       </div>
 
@@ -133,6 +149,22 @@ export function ShimmerPanel({ modelId, enabledForApp, preview, onPreview, setti
         {GROUPS.map((group) => (
           <div key={group.title} className="effect-group">
             <span className="effect-group-title">{group.title}</span>
+            {group.title === 'Полоса' && (
+              <div className="segmented" role="radiogroup" aria-label="Направление полосы">
+                {(['down', 'up'] as const).map((direction) => (
+                  <button
+                    key={direction}
+                    type="button"
+                    role="radio"
+                    aria-checked={settings.sweep_direction === direction}
+                    className={settings.sweep_direction === direction ? 'on' : ''}
+                    onClick={() => change({ ...settings, sweep_direction: direction })}
+                  >
+                    {direction === 'down' ? 'Сверху вниз ↓' : 'Снизу вверх ↑'}
+                  </button>
+                ))}
+              </div>
+            )}
             {group.sliders.map((slider) => {
               const [low, high] = SHIMMER_LIMITS[slider.key];
               return (

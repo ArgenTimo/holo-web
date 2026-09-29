@@ -152,6 +152,10 @@ export interface CatalogShimmerSettings {
   sweep_speed_m_s: number;
   /** 0..1: how hard the band glitches. */
   sweep_strength: number;
+  /** `down` | `up`. */
+  sweep_direction: string;
+  /** 0.1..1: the model's opacity. */
+  opacity: number;
 }
 
 export interface CatalogModelEffect {

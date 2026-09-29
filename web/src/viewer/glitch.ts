@@ -27,6 +27,7 @@ import {
   type GlitchSettings,
   rainLevels,
   sweepAt,
+  glitterDensity,
   type RainSettings,
   type ShimmerSettings,
 } from '@holo/shared';
@@ -148,6 +149,15 @@ float glitchHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
+// For rare events — a single glitter pixel, a couple of raindrops. The
+// sine hash above is steps of ~0.003 in 32-bit floats, so a 0.004 % chance
+// came out tens of times more often; this one has no sine in it.
+float rareHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
 // 0 outside every volume, its intensity inside, a soft edge between.
 float glitchMask(vec3 world) {
   float mask = 0.0;
@@ -182,7 +192,7 @@ uniform float uRainGap;
 // keeps its place on the model as the camera moves.
 float rainStreak(vec3 p, float seed, float cell, float speed, float tail, float gap, float density) {
   vec2 column = floor(p.xz / cell);
-  if (glitchHash(column + seed) > density) return 0.0;
+  if (rareHash(column + seed) > density) return 0.0;
   float phase = glitchHash(column * 1.91 + seed * 3.7);
   // Height above the drop's head below this point, wrapped every gap.
   float d = mod(p.y + uGlitchTime * speed * (0.8 + 0.4 * phase) + phase * gap * 7.0, gap);
@@ -287,7 +297,7 @@ const FRAGMENT = /* glsl */ `
     float t = uGlitchTime * ${SHIM.glitterRate.toFixed(2)} + glitchHash(cell * 0.53) * 23.0;
     float slot = floor(t);
     float age = fract(t) / ${(SHIM.glitterRate * SHIM.glitterLife).toFixed(3)};
-    if (age < 1.0 && glitchHash(cell * 1.3 + slot * 2.1) < uShimGlitter * 0.03 * (0.5 + 1.5 * fresnel)) {
+    if (age < 1.0 && rareHash(cell * 1.3 + slot * 2.1) < uShimGlitter * (0.5 + 1.5 * fresnel)) {
       float twinkle = sin(age * 3.14159);
       float pick = glitchHash(cell + slot);
       vec3 spark = pick < 0.5 ? vec3(1.0) : (pick < 0.75 ? uGlitchColor : uGlitchColor2);
@@ -319,7 +329,7 @@ const FRAGMENT = /* glsl */ `
       float t = uGlitchTime * ${RAIN.rate.toFixed(2)} + glitchHash(cell * 0.37) * 17.0;
       float slot = floor(t);
       float age = fract(t) / ${(RAIN.rate * RAIN.life).toFixed(3)};
-      if (age < 1.0 && glitchHash(cell + slot * 1.7) < uRainSplashing * up) splash = (1.0 - age) * (1.0 - age);
+      if (age < 1.0 && rareHash(cell + slot * 1.7) < uRainSplashing * up) splash = (1.0 - age) * (1.0 - age);
     }
 
     float wet = max(max(fall, run * 0.85), splash);
@@ -347,6 +357,8 @@ export class HoloGlitch {
   private readonly point = new THREE.Vector3();
   private settings: GlitchSettings = DEFAULT_GLITCH_SETTINGS;
   private shimmer: ShimmerSettings | null = null;
+  /** Each material's opacity as the file had it, for the shimmer's see-through. */
+  private readonly originals = new Map<THREE.Material, { opacity: number; transparent: boolean }>();
   private top = 1.8;
   private bottom = 0;
   /** Per volume, the glitch per frame with the settings applied. */
@@ -363,6 +375,15 @@ export class HoloGlitch {
       this.bottom = box.min.y;
     }
     const patched = new Set<THREE.Material>();
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (!this.originals.has(material)) {
+          this.originals.set(material, { opacity: material.opacity, transparent: material.transparent });
+        }
+      }
+    });
     root.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh || !mesh.material) return;
@@ -388,7 +409,7 @@ export class HoloGlitch {
         )
         .replace('#include <dithering_fragment>', FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'holo-glitch-10';
+    material.customProgramCacheKey = () => 'holo-glitch-11';
     material.needsUpdate = true;
   }
 
@@ -419,11 +440,26 @@ export class HoloGlitch {
     u.uShimHologram.value = shimmer?.hologram ?? 0;
     u.uShimRim.value = shimmer?.rim ?? 0;
     u.uShimFlicker.value = shimmer?.flicker ?? 0;
-    u.uShimGlitter.value = shimmer?.glitter ?? 0;
+    u.uShimGlitter.value = glitterDensity(shimmer?.glitter ?? 0);
     u.uShimGlitterPx.value = shimmer?.glitter_px ?? 1;
     u.uShimSweepH.value = shimmer?.sweep_height_m ?? 0.08;
     u.uShimSweepStrength.value = shimmer?.sweep_strength ?? 0;
     if (!shimmer) u.uShimSweepY.value = -1e5;
+    this.applyOpacity(shimmer?.opacity ?? 1);
+  }
+
+  /**
+   * The model see-through (the shimmer's `opacity`): each material's own
+   * opacity times it, blended; back to what the file said at 1.
+   */
+  private applyOpacity(opacity: number): void {
+    for (const [material, original] of this.originals) {
+      const see = opacity < 0.999;
+      const transparent = original.transparent || see;
+      if (material.transparent !== transparent) material.needsUpdate = true;
+      material.transparent = transparent;
+      material.opacity = original.opacity * opacity;
+    }
   }
 
   /** The rain, or `null` for none; `signal` 0..1 scales it as the app's signal does. */

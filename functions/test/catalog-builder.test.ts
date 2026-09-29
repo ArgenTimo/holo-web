@@ -557,7 +557,7 @@ describe('buildCatalog — effects (decision 0027)', () => {
     });
     expect(catalog.models[0]?.effects[0]).toMatchObject({
       effect_id: 'holo_shimmer',
-      settings: { glitter: 0.9, hologram: 0.3, sweep_every_s: 7 },
+      settings: { glitter: 0.9, hologram: 0.3, sweep_every_s: 7, sweep_direction: 'down', opacity: 1 },
       contact_points: null,
       tracks: [],
     });

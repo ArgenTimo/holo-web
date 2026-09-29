@@ -30,7 +30,17 @@ interface EffectRequest {
   /** On or off for the app; left as it is when absent. */
   enabled?: boolean;
   /** Settings to change; the others are left as they are. */
-  settings?: Partial<GlitchSettings> | Partial<RainSettings> | Record<string, number>;
+  settings?: Partial<GlitchSettings> | Partial<RainSettings> | Record<string, number | string>;
+}
+
+/** The shimmer's: numbers in range, and a direction. */
+function validShimmer(raw: unknown): Record<string, number | string> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { sweep_direction: direction, ...numbers } = raw as Record<string, unknown>;
+  if (direction !== undefined && direction !== 'up' && direction !== 'down') return null;
+  const checked = validNumbers(numbers, SHIMMER_LIMITS);
+  if (!checked) return null;
+  return direction === undefined ? checked : { ...checked, sweep_direction: direction };
 }
 
 /** Numeric settings checked against their limits; `null` when anything is off. */
@@ -83,7 +93,7 @@ export const setModelEffect = onCall<EffectRequest>({ timeoutSeconds: 30 }, asyn
       : rain
         ? validNumbers(rawSettings, RAIN_LIMITS)
         : shimmer
-          ? validNumbers(rawSettings, SHIMMER_LIMITS)
+          ? validShimmer(rawSettings)
           : validSettings(rawSettings);
   if (
     !modelId ||

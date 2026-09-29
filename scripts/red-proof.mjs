@@ -1552,6 +1552,16 @@ const MUTATIONS = [
     expectFail: ['cannot write contact points'],
   },
   {
+    id: 'sweep-cut-short',
+    filter: 'contact',
+    guarantee: 'the shimmer\'s band always crosses the whole model',
+    workspace: '@holo/shared',
+    file: 'shared/src/effects.ts',
+    find: '  const period = Math.max(every, crossing * 1.05);',
+    replace: '  const period = every;',
+    expectFail: ['crosses the whole model even when it is slower than its period'],
+  },
+  {
     id: 'channels-bound-by-index',
     filter: 'effect-analysis',
     guarantee: 'an animation file is bound to the model by node name, as the app binds it',

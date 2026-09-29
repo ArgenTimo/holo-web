@@ -183,7 +183,13 @@ export interface ShimmerSettings {
   sweep_speed_m_s: number;
   /** 0..1: how hard the band glitches. */
   sweep_strength: number;
+  /** `down` — top to bottom; `up` — bottom to top. */
+  sweep_direction: SweepDirection;
+  /** 0.1..1: how opaque the model is — 1 solid, lower see-through. */
+  opacity: number;
 }
+
+export type SweepDirection = 'down' | 'up';
 
 export const DEFAULT_SHIMMER_SETTINGS: ShimmerSettings = {
   hologram: 0.3,
@@ -195,9 +201,11 @@ export const DEFAULT_SHIMMER_SETTINGS: ShimmerSettings = {
   sweep_height_m: 0.08,
   sweep_speed_m_s: 1.2,
   sweep_strength: 0.7,
+  sweep_direction: 'down',
+  opacity: 1,
 };
 
-export const SHIMMER_LIMITS: Record<keyof ShimmerSettings, [number, number]> = {
+export const SHIMMER_LIMITS: Record<Exclude<keyof ShimmerSettings, 'sweep_direction'>, [number, number]> = {
   hologram: [0, 1],
   rim: [0, 1],
   flicker: [0, 1],
@@ -207,31 +215,49 @@ export const SHIMMER_LIMITS: Record<keyof ShimmerSettings, [number, number]> = {
   sweep_height_m: [0.01, 0.4],
   sweep_speed_m_s: [0.2, 5],
   sweep_strength: [0, 1],
+  opacity: [0.1, 1],
 };
 
 /** Stored, possibly partial → complete and in range. */
 export function shimmerSettings(stored: Partial<ShimmerSettings> | undefined): ShimmerSettings {
   const out: ShimmerSettings = { ...DEFAULT_SHIMMER_SETTINGS };
-  for (const [key, [low, high]] of Object.entries(SHIMMER_LIMITS) as [keyof ShimmerSettings, [number, number]][]) {
+  for (const [key, [low, high]] of Object.entries(SHIMMER_LIMITS) as [keyof typeof SHIMMER_LIMITS, [number, number]][]) {
     const value = stored?.[key];
     if (typeof value === 'number' && Number.isFinite(value)) out[key] = Math.min(high, Math.max(low, value));
   }
+  if (stored?.sweep_direction === 'up' || stored?.sweep_direction === 'down') out.sweep_direction = stored.sweep_direction;
   return out;
 }
 
 /**
- * Where the sweep band is at `time` (decision 0030): its centre's height
- * from the model's top down, or `null` between sweeps. Sweep `c` starts at
- * `c × every + hash(c) × every × 0.5` and runs from above the top to below
- * the bottom — the app computes exactly this.
+ * Share of pixels that may sparkle per slot, from `glitter` 0..1: a cubic
+ * curve, so the low end is single pixels on the whole model and the top a
+ * dense shimmer (decision 0030).
+ */
+export function glitterDensity(glitter: number): number {
+  const g = Math.min(1, Math.max(0, glitter));
+  return g === 0 ? 0 : 0.00002 + 0.035 * g * g * g;
+}
+
+/**
+ * Where the sweep band is at `time` (decision 0030): its centre's height,
+ * or `null` between sweeps. A sweep always crosses the whole model, from
+ * beyond one end to beyond the other: the period is at least the crossing
+ * time, and the start is jittered (by the shader's hash of the cycle) only
+ * within what is left of it. The app computes exactly this.
  */
 export function sweepAt(time: number, settings: ShimmerSettings, top: number, bottom: number): number | null {
   const every = settings.sweep_every_s;
   if (every <= 0) return null;
-  const cycle = Math.floor(time / every);
-  const start = cycle * every + sweepHash(cycle) * every * 0.5;
-  const y = top + settings.sweep_height_m - (time - start) * settings.sweep_speed_m_s;
-  return y < bottom - settings.sweep_height_m || y > top + settings.sweep_height_m ? null : y;
+  const h = settings.sweep_height_m;
+  const path = top - bottom + 2 * h;
+  const crossing = path / settings.sweep_speed_m_s;
+  const period = Math.max(every, crossing * 1.05);
+  const cycle = Math.floor(time / period);
+  const start = cycle * period + sweepHash(cycle) * (period - crossing) * 0.9;
+  const travelled = (time - start) * settings.sweep_speed_m_s;
+  if (travelled < 0 || travelled > path) return null;
+  return settings.sweep_direction === 'up' ? bottom - h + travelled : top + h - travelled;
 }
 
 /** The shader's hash, `fract(sin(dot((c, 0), (127.1, 311.7))) × 43758.5453)`, for the sweep's timing. */

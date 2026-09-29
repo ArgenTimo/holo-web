@@ -487,7 +487,7 @@ splashing = 0.005 + 0.06 × k
 // Drops in this point's vertical column: 1 at a head, fading up the tail.
 float rainStreak(float3 p, float seed, float cell, float speed, float tail, float gap, float density) {
   float2 column = floor(p.xz / cell);
-  if (hash(column + seed) > density) return 0;
+  if (rareHash(column + seed) > density) return 0;
   float phase = hash(column * 1.91 + seed * 3.7);
   float d = fmod(p.y + time * speed * (0.8 + 0.4 * phase) + phase * gap * 7, gap);  // positive fmod
   if (d > tail) return 0;
@@ -505,7 +505,7 @@ if (up > 0) {                                                            // pixe
   float2 cell = floor(screenPos.xy / drop_px);
   float t = time * rate_hz + hash(cell * 0.37) * 17, slot = floor(t);
   float age = fract(t) / (rate_hz * drop_life_s);
-  if (age < 1 && hash(cell + slot * 1.7) < splashing * up) splash = (1 - age) * (1 - age);
+  if (age < 1 && rareHash(cell + slot * 1.7) < splashing * up) splash = (1 - age) * (1 - age);
 }
 float wet = max(max(fall, run * 0.85), splash);
 if (wet > 0.01) {
@@ -518,7 +518,18 @@ if (wet > 0.01) {
 ```
 
 Columns are in the world, so a drop keeps its place on the model as the
-camera moves; `hash` and `tick` are the glitch's (§8). Positions in metres,
+camera moves; `hash` and `tick` are the glitch's (§8). **`rareHash` is not
+`hash`**: where a chance is tiny (a couple of drops, single glitter
+pixels) the sine hash's float precision (steps of ~0.003) makes it tens of
+times too likely. Use this one there:
+
+```metal
+float rareHash(float2 p) {
+  float3 p3 = fract(float3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+``` Positions in metres,
 the model at its real size.
 
 ---
@@ -533,19 +544,28 @@ if the model has it, show it whenever the model is shown.
 On the model: `effects: [{ "effect_id": "holo_shimmer", "settings": {
 "hologram": 0.3, "rim": 0.4, "flicker": 0.25, "glitter": 0.3,
 "glitter_px": 1, "sweep_every_s": 7, "sweep_height_m": 0.08,
-"sweep_speed_m_s": 1.2, "sweep_strength": 0.7 }, "tracks": [],
+"sweep_speed_m_s": 1.2, "sweep_strength": 0.7, "sweep_direction": "down",
+"opacity": 1 }, "tracks": [],
 "contact_points": null }]`; params on the definition: `scanlines_per_m`,
 `scan_speed_m_s`, `glitter_rate_hz`, `glitter_life_s`, and the colours.
 
 **The sweep band, once per frame on the CPU** — `sweepAt` in
-`shared/src/effects.ts` (`top`, `bottom`: the model's world height range):
+`shared/src/effects.ts` (`top`, `bottom`: the model's world height range).
+It always crosses the whole model: a slow band delays the next.
 
 ```
-c      = floor(time / sweep_every_s)                 # sweep_every_s = 0: never
-start  = c × every + hash(c, 0) × every × 0.5        # hash as the shader's (§8)
-y      = top + sweep_height_m − (time − start) × sweep_speed_m_s
-band   = y outside [bottom − h, top + h] ? none : y
+h         = sweep_height_m;  path = top − bottom + 2h                 # sweep_every_s = 0: never
+crossing  = path / sweep_speed_m_s
+period    = max(sweep_every_s, crossing × 1.05)
+c         = floor(time / period)
+start     = c × period + hash(c, 0) × (period − crossing) × 0.9       # hash as the shader's (§8)
+travelled = (time − start) × sweep_speed_m_s
+band      = travelled outside [0, path] ? none
+          : sweep_direction == "up" ? bottom − h + travelled : top + h − travelled
 ```
+
+**Opacity**: multiply every material's own opacity by `opacity` and blend
+(transparent) when it is below 1; at 1 leave the materials as they are.
 
 In the shader the band joins the glitch's mask (§8), so it glitches with the
 glitch's own look and style: `mask = max(mask, sweep_strength × (1 −
@@ -567,7 +587,8 @@ c += mix(holo, holo2, 0.5 + 0.5 * sin(p.y * 3 + time * 0.7)) * rim * fresnel * 0
 float2 cell = floor(screenPos.xy / glitter_px);                                   // glitter
 float t = time * glitter_rate_hz + hash(cell * 0.53) * 23, slot = floor(t);
 float age = fract(t) / (glitter_rate_hz * glitter_life_s);
-if (age < 1 && hash(cell * 1.3 + slot * 2.1) < glitter * 0.03 * (0.5 + 1.5 * fresnel)) {
+// density = glitter == 0 ? 0 : 0.00002 + 0.035 × glitter³  (glitterDensity: single pixels … a dense shimmer)
+if (age < 1 && rareHash(cell * 1.3 + slot * 2.1) < density * (0.5 + 1.5 * fresnel)) {
   float pick = hash(cell + slot);
   float3 spark = pick < 0.5 ? float3(1) : (pick < 0.75 ? holo : holo2);
   c = mix(c, spark * 1.5, sin(age * 3.14159) * 0.9);
