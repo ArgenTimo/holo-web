@@ -120,6 +120,13 @@
           ],
           "description": "Idle clip to play on placement, or `null` if none was chosen."
         },
+        "approved_animations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CatalogApprovedAnimation"
+          },
+          "description": "Animations an operator watched on this model and approved (decision 0026), published ones only. `same_rig: false` was approved on a retargeted preview: the app must retarget by bone role to play it. An app that ignores this field plays every animation of the same `rig_id`, as before."
+        },
         "tags": {
           "type": "array",
           "items": {
@@ -151,6 +158,7 @@
         "min_app_version",
         "unlocked_by",
         "default_animation_id",
+        "approved_animations",
         "tags",
         "thumbnail",
         "files",
@@ -161,6 +169,22 @@
       "type": "string",
       "const": "character",
       "description": "Only value in pre-MVP; the field exists so more kinds can be added (03 §3.1)."
+    },
+    "CatalogApprovedAnimation": {
+      "type": "object",
+      "properties": {
+        "animation_id": {
+          "type": "string"
+        },
+        "same_rig": {
+          "type": "boolean",
+          "description": "Same `rig_id` as the model: plays as it is."
+        }
+      },
+      "required": [
+        "animation_id",
+        "same_rig"
+      ]
     },
     "CatalogImage": {
       "type": "object",

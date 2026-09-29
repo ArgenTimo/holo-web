@@ -39,6 +39,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Verdicts on an animation for a model (decision 0026): the console reads
+    // them to order its list; reviewAnimation writes them, with history and
+    // the catalog counter in one transaction.
+    match /animationReviews/{reviewId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
     // The audit trail is written server-side only.
     match /audit/{entryId} {
       allow read: if signedIn();

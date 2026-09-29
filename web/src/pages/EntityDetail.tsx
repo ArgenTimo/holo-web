@@ -18,6 +18,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary';
 import { EntityProperties } from '../components/EntityProperties';
 import { EmbeddedAnimations } from '../components/EmbeddedAnimations';
 import { ModelScale } from '../components/ModelScale';
+import { AnimationReviewList } from '../components/AnimationReviewList';
 import { ExtractClips } from '../components/ExtractClips';
 import { StatusCard } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
@@ -26,6 +27,7 @@ import { adoptRig, deleteEntity, regenerateOutputs, saveEntity } from '../lib/ca
 import { describeCallableError } from '../lib/errors';
 import { useAnimations, useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
 import { humanStatus, type FixTarget } from '../lib/human-status';
+import { useModelReviews } from '../lib/reviews';
 import { useStorageUrl } from '../lib/storage-urls';
 import { uploadThumbnail } from '../lib/thumbnail';
 import { useToast } from '../lib/toast';
@@ -246,12 +248,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const allAnimations = useAnimations() ?? [];
   const compatibleAnimations =
     kind === 'models' ? allAnimations.filter((animation) => animation.draftFiles.canonical) : [];
-  const sameRigAnimations = compatibleAnimations.filter(
-    (animation) => entity?.rigId && animation.rigId === entity.rigId,
-  );
-  const otherAnimations = compatibleAnimations.filter(
-    (animation) => !(entity?.rigId && animation.rigId === entity.rigId),
-  );
+  // Approved first, rejected last, greyed (decision 0026).
+  const verdicts = useModelReviews(kind === 'models' ? id : undefined);
   const embeddedAnimations =
     kind === 'models' && id ? allAnimations.filter((animation) => animation.sourceModelId === id) : [];
   const [guestAnimationId, setGuestAnimationId] = useState<string>('');
@@ -381,40 +379,16 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
         <h3>{isModel ? 'Посмотреть модель' : 'Проверить анимацию на модели'}</h3>
 
         {kind === 'models' && (
-          <div className="row wrap viewer-host">
-            <label htmlFor="guest">Проверить анимацию</label>
-            <select
-              id="guest"
-              value={guestAnimationId}
-              onChange={(e) => setGuestAnimationId(e.target.value)}
-              disabled={compatibleAnimations.length === 0}
-            >
-              <option value="">без анимации</option>
-              {sameRigAnimations.length > 0 && (
-                <optgroup label={`Риг «${rig?.name ?? entity.rigId}» — как в приложении`}>
-                  {sameRigAnimations.map((animation) => (
-                    <option key={animation.id} value={animation.id}>
-                      {animation.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {otherAnimations.length > 0 && (
-                <optgroup label="Другие скелеты — перенос, только предпросмотр">
-                  {otherAnimations.map((animation) => (
-                    <option key={animation.id} value={animation.id}>
-                      {animation.name} · {rigs.find((r) => r.id === animation.rigId)?.name ?? 'без рига'}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-            <span className="muted small">
-              {compatibleAnimations.length === 0
-                ? 'Анимаций пока нет.'
-                : `Своего рига: ${sameRigAnimations.length}, других скелетов: ${otherAnimations.length}.`}
-            </span>
-          </div>
+          <AnimationReviewList
+            modelId={entity.id}
+            modelRigId={entity.rigId}
+            modelPublished={entity.status === 'published'}
+            animations={compatibleAnimations}
+            rigs={rigs}
+            verdicts={verdicts}
+            selectedId={guestAnimationId}
+            onSelect={setGuestAnimationId}
+          />
         )}
 
         {isStatic && (

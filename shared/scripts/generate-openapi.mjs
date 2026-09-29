@@ -112,14 +112,18 @@ function paths() {
     },
     '/animations': {
       get: {
-        summary: 'Published animations, optionally for one rig',
-        description: 'An animation plays on a model only when their `rig_id` match.',
+        summary: 'Published animations: all, for one rig, or approved for one model',
+        description:
+          'An animation plays on a model only when their `rig_id` match. With `model_id`, only the ' +
+          'animations an operator watched on that model and approved, in the order approved — the same ' +
+          'list as the model\'s `approved_animations`.',
         operationId: 'listAnimations',
         parameters: [
           { name: 'rig_id', in: 'query', required: false, schema: { type: 'string' } },
+          { name: 'model_id', in: 'query', required: false, schema: { type: 'string' } },
           FORMAT,
         ],
-        responses: { 200: json(ref('AnimationsResponse'), 'The animations.'), ...ERRORS },
+        responses: { 200: json(ref('AnimationsResponse'), 'The animations.'), 404: NOT_FOUND, ...ERRORS },
       },
     },
     '/rigs': {

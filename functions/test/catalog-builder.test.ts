@@ -103,6 +103,7 @@ describe('buildCatalog — the wire shape (05 §5.2)', () => {
       min_app_version: '0.0.0',
       unlocked_by: [],
       default_animation_id: null,
+      approved_animations: [],
       tags: [],
       thumbnail: {
         url: 'http://192.168.1.20:5000/api/v1/files/models/mdl_iris/v3/thumbnail.png',
@@ -397,5 +398,64 @@ describe('toIsoSeconds', () => {
       '2026-01-02T01:04:05Z',
     );
     expect(toIsoSeconds(T_PUBLISHED.toDate())).toBe('2026-09-21T13:50:02Z');
+  });
+});
+
+describe('buildCatalog — approved animations (decision 0026)', () => {
+  const at = (ms: number) => ({ toMillis: () => ms, toDate: () => new Date(ms) });
+  const review = (animationId: string, verdict: 'approved' | 'rejected' | null, ms: number) =>
+    ({
+      id: `mdl_x__${animationId}`,
+      modelId: aPublishedModel().id,
+      animationId,
+      verdict,
+      modelRigId: 'rig_humanoid_f_v1',
+      animationRigId: 'rig_humanoid_f_v1',
+      retargeted: false,
+      reviewedAt: at(ms),
+      reviewedBy: 'uid',
+      history: [],
+    }) as never;
+
+  it('lists on the model the published animations approved for it, in the order approved', () => {
+    const { catalog } = build({
+      animations: [
+        aPublishedAnimation({ id: 'anim_sit' }),
+        aPublishedAnimation({ id: 'anim_wave' }),
+        aPublishedAnimation({ id: 'anim_draft', status: 'draft' }),
+      ],
+      reviews: [
+        review('anim_wave', 'approved', 2),
+        review('anim_sit', 'approved', 1),
+        review('anim_draft', 'approved', 3),
+      ],
+    });
+    expect(catalog.models[0]?.approved_animations).toEqual([
+      { animation_id: 'anim_sit', same_rig: true },
+      { animation_id: 'anim_wave', same_rig: true },
+    ]);
+  });
+
+  it('leaves out what was rejected or withdrawn', () => {
+    const { catalog } = build({
+      animations: [aPublishedAnimation({ id: 'anim_sit' }), aPublishedAnimation({ id: 'anim_wave' })],
+      reviews: [review('anim_sit', 'rejected', 1), review('anim_wave', null, 2)],
+    });
+    expect(catalog.models[0]?.approved_animations).toEqual([]);
+  });
+
+  // Approved on a retargeted preview: the app has to retarget to play it.
+  it('says when an approved animation is of another rig', () => {
+    const { catalog } = build({
+      rigs: [aRig(), aRig({ id: 'rig_other' })],
+      animations: [
+        aPublishedAnimation({
+          id: 'anim_other',
+          publishedSnapshot: { ...aPublishedAnimation().publishedSnapshot!, rigId: 'rig_other' },
+        }),
+      ],
+      reviews: [review('anim_other', 'approved', 1)],
+    });
+    expect(catalog.models[0]?.approved_animations).toEqual([{ animation_id: 'anim_other', same_rig: false }]);
   });
 });

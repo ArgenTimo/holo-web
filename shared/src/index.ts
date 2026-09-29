@@ -17,3 +17,4 @@ export * from './rig-match';
 export * from './archive';
 export * from './standard-skeletons';
 export * from './humanoid-map';
+export * from './animation-review';

@@ -66,6 +66,12 @@ export interface CatalogRig {
   root_bone: string;
 }
 
+export interface CatalogApprovedAnimation {
+  animation_id: string;
+  /** Same `rig_id` as the model: plays as it is. */
+  same_rig: boolean;
+}
+
 export interface CatalogModel {
   id: string;
   kind: ModelKind;
@@ -95,6 +101,14 @@ export interface CatalogModel {
   unlocked_by: string[];
   /** Idle clip to play on placement, or `null` if none was chosen. */
   default_animation_id: string | null;
+  /**
+   * Animations an operator watched on this model and approved (decision
+   * 0026), published ones only. `same_rig: false` was approved on a
+   * retargeted preview: the app must retarget by bone role to play it.
+   * An app that ignores this field plays every animation of the same
+   * `rig_id`, as before.
+   */
+  approved_animations: CatalogApprovedAnimation[];
   tags: string[];
   thumbnail: CatalogImage;
   files: CatalogFile[];

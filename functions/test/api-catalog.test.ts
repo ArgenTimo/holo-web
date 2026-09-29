@@ -36,7 +36,22 @@ function fakeSource(version: number, format?: RuntimeFormat): Promise<CatalogBui
         },
         aPublishedModel({ id: 'mdl_glb_only' }),
       ],
-      animations: [aPublishedAnimation({ id: 'anim_sit' })],
+      animations: [aPublishedAnimation({ id: 'anim_sit' }), aPublishedAnimation({ id: 'anim_wave' })],
+      // mdl_both has anim_wave approved (decision 0026); mdl_glb_only nothing.
+      reviews: [
+        {
+          id: 'mdl_both__anim_wave',
+          modelId: 'mdl_both',
+          animationId: 'anim_wave',
+          verdict: 'approved',
+          modelRigId: 'rig_humanoid_f_v1',
+          animationRigId: 'rig_humanoid_f_v1',
+          retargeted: false,
+          reviewedAt: { toMillis: () => 1, toDate: () => new Date(1) },
+          reviewedBy: 'uid',
+          history: [],
+        },
+      ],
       fileUrls,
       ...(format ? { format } : {}),
     }),
@@ -191,14 +206,14 @@ describe('GET /api/v1/animations', () => {
     const response = await request(app()).get('/api/v1/animations');
 
     expect(response.status).toBe(200);
-    expect(response.body.animations.map((a: { id: string }) => a.id)).toEqual(['anim_sit']);
+    expect(response.body.animations.map((a: { id: string }) => a.id)).toEqual(['anim_sit', 'anim_wave']);
   });
 
   it('filters by rig_id', async () => {
     const match = await request(app()).get('/api/v1/animations?rig_id=rig_humanoid_f_v1');
     const miss = await request(app()).get('/api/v1/animations?rig_id=rig_other');
 
-    expect(match.body.animations).toHaveLength(1);
+    expect(match.body.animations).toHaveLength(2);
     expect(miss.body.animations).toEqual([]);
   });
 
@@ -207,6 +222,26 @@ describe('GET /api/v1/animations', () => {
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('BAD_REQUEST');
+  });
+});
+
+describe('GET /api/v1/animations?model_id= (decision 0026)', () => {
+  it('returns the animations approved for that model, and only those', async () => {
+    const response = await request(app()).get('/api/v1/animations?model_id=mdl_both');
+
+    expect(response.status).toBe(200);
+    expect(response.body.animations.map((a: { id: string }) => a.id)).toEqual(['anim_wave']);
+  });
+
+  it('returns none for a model with nothing approved', async () => {
+    const response = await request(app()).get('/api/v1/animations?model_id=mdl_glb_only');
+    expect(response.body.animations).toEqual([]);
+  });
+
+  it('answers NOT_FOUND for a model the catalog does not have', async () => {
+    const response = await request(app()).get('/api/v1/animations?model_id=mdl_nope');
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe('NOT_FOUND');
   });
 });
 

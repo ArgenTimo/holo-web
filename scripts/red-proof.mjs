@@ -1364,6 +1364,49 @@ const MUTATIONS = [
     replace: "  if (job && job.status !== 'done') {",
     expectFail: ['waits only while a job is queued or running'],
   },
+
+  // --- 2026-09-28, decision 0026: an animation approved for a model.
+  {
+    id: 'rejected-served-as-approved',
+    filter: 'catalog-builder',
+    guarantee: 'only an approved animation is listed on the model',
+    workspace: '@holo/functions',
+    file: 'shared/src/animation-review.ts',
+    find: "review.modelId === modelId && review.verdict === 'approved' &&",
+    replace: 'review.modelId === modelId && review.verdict !== null &&',
+    expectFail: ['leaves out what was rejected or withdrawn'],
+  },
+  {
+    id: 'rejected-not-last',
+    filter: 'animation-review',
+    guarantee: 'rejected animations sink to the bottom of the model page',
+    workspace: '@holo/shared',
+    file: 'shared/src/animation-review.ts',
+    find: "  if (verdict === 'rejected') return 3;",
+    replace: "  if (verdict === 'rejected') return 1;",
+    expectFail: ['puts approved first, then the own rig, then other rigs, and rejected last'],
+  },
+  {
+    id: 'model-id-ignored',
+    filter: 'api-catalog',
+    guarantee: '/animations?model_id= serves only what was approved for the model',
+    workspace: '@holo/functions',
+    file: API_APP,
+    find: '        if (modelId) {',
+    replace: '        if (false) {',
+    expectFail: ['returns the animations approved for that model, and only those'],
+  },
+  {
+    id: 'reviews-writable',
+    filter: 'firestore-rules',
+    requires: 'emulator',
+    guarantee: 'a client cannot approve an animation around the catalog version',
+    workspace: '@holo/functions',
+    file: FIRESTORE_RULES,
+    find: '    match /animationReviews/{reviewId} {\n      allow read: if signedIn();\n      allow write: if false;',
+    replace: '    match /animationReviews/{reviewId} {\n      allow read: if signedIn();\n      allow write: if signedIn();',
+    expectFail: ['cannot write animation reviews'],
+  },
 ];
 
 function runSuite(workspace, filter, env) {

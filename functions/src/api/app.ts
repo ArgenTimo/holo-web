@@ -121,13 +121,27 @@ function buildV1Router(deps: ApiDependencies): Router {
         if (rigId !== undefined && typeof rigId !== 'string') {
           throw badRequest('rig_id must be a single value.');
         }
+        const modelId = req.query['model_id'];
+        if (modelId !== undefined && typeof modelId !== 'string') {
+          throw badRequest('model_id must be a single value.');
+        }
 
         const version = await deps.catalogVersion.currentVersion();
         const { catalog } = await load(version, readFormat(req.query['format']));
 
-        const animations = rigId
+        let animations = rigId
           ? catalog.animations.filter((entry) => entry.rig_id === rigId)
           : catalog.animations;
+        // The animations an operator approved for one model (decision 0026),
+        // in the order approved.
+        if (modelId) {
+          const model = catalog.models.find((entry) => entry.id === modelId);
+          if (!model) throw notFound('Model not found or not published');
+          const byId = new Map(animations.map((entry) => [entry.id, entry]));
+          animations = model.approved_animations
+            .map((approved) => byId.get(approved.animation_id))
+            .filter((entry): entry is (typeof animations)[number] => entry !== undefined);
+        }
 
         const body: AnimationsResponse = { animations };
         res.set('Cache-Control', NO_CACHE).json(body);

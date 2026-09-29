@@ -170,12 +170,20 @@
     },
     "/animations": {
       "get": {
-        "summary": "Published animations, optionally for one rig",
-        "description": "An animation plays on a model only when their `rig_id` match.",
+        "summary": "Published animations: all, for one rig, or approved for one model",
+        "description": "An animation plays on a model only when their `rig_id` match. With `model_id`, only the animations an operator watched on that model and approved, in the order approved — the same list as the model's `approved_animations`.",
         "operationId": "listAnimations",
         "parameters": [
           {
             "name": "rig_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "model_id",
             "in": "query",
             "required": false,
             "schema": {
@@ -205,6 +213,16 @@
           },
           "400": {
             "description": "`BAD_REQUEST` — e.g. an unknown `format`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — does not exist, or is not published. The API does not say which.",
             "content": {
               "application/json": {
                 "schema": {
@@ -586,6 +604,22 @@
           "published_at"
         ]
       },
+      "CatalogApprovedAnimation": {
+        "type": "object",
+        "properties": {
+          "animation_id": {
+            "type": "string"
+          },
+          "same_rig": {
+            "type": "boolean",
+            "description": "Same `rig_id` as the model: plays as it is."
+          }
+        },
+        "required": [
+          "animation_id",
+          "same_rig"
+        ]
+      },
       "CatalogClip": {
         "type": "object",
         "properties": {
@@ -697,6 +731,13 @@
             ],
             "description": "Idle clip to play on placement, or `null` if none was chosen."
           },
+          "approved_animations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogApprovedAnimation"
+            },
+            "description": "Animations an operator watched on this model and approved (decision 0026), published ones only. `same_rig: false` was approved on a retargeted preview: the app must retarget by bone role to play it. An app that ignores this field plays every animation of the same `rig_id`, as before."
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -728,6 +769,7 @@
           "min_app_version",
           "unlocked_by",
           "default_animation_id",
+          "approved_animations",
           "tags",
           "thumbnail",
           "files",

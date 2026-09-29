@@ -120,3 +120,9 @@ export const shareSource = httpsCallable<
   },
   { copied: string[] }
 >(functions, 'shareSource');
+
+/** «Подходит» / «Не подходит» for an animation on a model; `null` withdraws (decision 0026). */
+export const reviewAnimation = httpsCallable<
+  { modelId: string; animationId: string; verdict: 'approved' | 'rejected' | null },
+  { verdict: 'approved' | 'rejected' | null; catalogVersion: number; catalogChanged: boolean }
+>(functions, 'reviewAnimation');

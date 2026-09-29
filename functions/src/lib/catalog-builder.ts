@@ -19,6 +19,7 @@
 import {
   MANIFEST_VERSION,
   RUNTIME_FORMATS,
+  approvedAnimationsFor,
   type AnimationDoc,
   type Catalog,
   type CatalogAnimation,
@@ -32,6 +33,7 @@ import {
   type ModelDoc,
   type RigDoc,
   type RuntimeFormat,
+  type AnimationReviewDoc,
   type TimestampLike,
 } from '@holo/shared';
 
@@ -43,6 +45,8 @@ export interface CatalogBuilderInput {
   rigs: RigDoc[];
   models: ModelDoc[];
   animations: AnimationDoc[];
+  /** Operator verdicts per model and animation (decision 0026). */
+  reviews?: AnimationReviewDoc[];
   fileUrls: FileUrlStrategy;
   /**
    * `?format=` (05 §5.2). When set, every entry carries only this format and
@@ -146,6 +150,8 @@ function buildModel(
     // Always empty in pre-MVP, never omitted (01 §1.5, 05 §5.2).
     unlocked_by: [],
     default_animation_id: snapshot.defaultAnimationId,
+    // Filled in by buildCatalog, which knows the catalog's animations.
+    approved_animations: [],
     tags: [...snapshot.tags],
     thumbnail: toImage(files.thumbnail, fileUrls),
     files: runtimeFiles(files, fileUrls),
@@ -248,6 +254,13 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
       continue;
     }
     animations.push(entry);
+  }
+
+  // Approved animations, once the catalog's own animations are known: an
+  // approval of something not in this catalog (unpublished, or not in the
+  // requested format) is not the phone's business (decision 0026).
+  for (const model of models) {
+    model.approved_animations = approvedAnimationsFor(model.id, model.rig_id, input.reviews ?? [], animations);
   }
 
   // Only rigs that published content actually references (05 §5.1). A rig the

@@ -130,6 +130,24 @@ describe.skipIf(!running)('firestore.rules', () => {
       await assertFails(setDoc(doc(operator(), 'conversionJobs', 'job_x'), { status: 'queued' }));
     });
 
+    // Decision 0026: the model page lists which animations were approved or
+    // rejected for the model.
+    it('can read animation reviews', async () => {
+      await env.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), 'animationReviews', 'mdl_x__anim_y'), { verdict: 'approved' });
+      });
+
+      await assertSucceeds(getDoc(doc(operator(), 'animationReviews', 'mdl_x__anim_y')));
+    });
+
+    // An approval changes what the API serves; only the callable, which bumps
+    // the catalog version with it, may write one.
+    it('cannot write animation reviews', async () => {
+      await assertFails(
+        setDoc(doc(operator(), 'animationReviews', 'mdl_x__anim_y'), { verdict: 'approved' }),
+      );
+    });
+
     // The audit trail is the only record of what the phone was served when.
     it('cannot write the audit trail', async () => {
       await assertFails(

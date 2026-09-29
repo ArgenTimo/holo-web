@@ -135,6 +135,10 @@ files you cannot open.
    is safe: tracks bind by bone name, and a mismatch is silent — the clip plays
    and the character stands still.
 7. Map your UI through `command`, never through `name` or `id`.
+8. To offer only what the owner checked on a model: its `approved_animations`
+   (or `GET /animations?model_id={id}`). An entry with `same_rig: false` was
+   approved on a retargeted preview — rule 6 still decides whether you can
+   play it.
 
 ### The ETag
 

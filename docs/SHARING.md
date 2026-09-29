@@ -107,6 +107,7 @@ Postman.
 | `GET BASE/api/v1/catalog` | Everything published: `rigs`, `models`, `animations` |
 | `GET BASE/api/v1/models/{id}` | One model |
 | `GET BASE/api/v1/animations?rig_id={id}` | Animations, optionally for one rig |
+| `GET BASE/api/v1/animations?model_id={id}` | Animations the owner approved for that model |
 | `GET BASE/api/v1/rigs` | Rigs used by published content |
 | the `url` of any file in the catalog | The file itself |
 | `GET BASE/api/v1/catalog?format=fbx` | The same, with only one format in every `files` list |

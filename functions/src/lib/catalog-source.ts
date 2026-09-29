@@ -10,6 +10,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 
 import type {
   AnimationDoc,
+  AnimationReviewDoc,
   Catalog,
   ModelDoc,
   RigDoc,
@@ -38,10 +39,11 @@ export async function loadCatalog(
   catalogVersion: number,
   options: CatalogSourceOptions = {},
 ): Promise<CatalogBuildResult> {
-  const [models, animations, rigs] = await Promise.all([
+  const [models, animations, rigs, reviews] = await Promise.all([
     db.collection(COLLECTIONS.models).where('status', '==', 'published').get(),
     db.collection(COLLECTIONS.animations).where('status', '==', 'published').get(),
     db.collection(COLLECTIONS.rigs).get(),
+    db.collection('animationReviews').where('verdict', '==', 'approved').get(),
   ]);
 
   return buildCatalog({
@@ -50,6 +52,7 @@ export async function loadCatalog(
     rigs: rigs.docs.map((doc) => withId<RigDoc>(doc)),
     models: models.docs.map((doc) => withId<ModelDoc>(doc)),
     animations: animations.docs.map((doc) => withId<AnimationDoc>(doc)),
+    reviews: reviews.docs.map((doc) => withId<AnimationReviewDoc>(doc)),
     fileUrls,
     ...(options.format ? { format: options.format } : {}),
   });

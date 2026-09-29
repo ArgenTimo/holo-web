@@ -18,7 +18,7 @@ Only **published** content is ever returned.
 | GET | `/health` | `{ "ok": true, "catalog_version": n }` |
 | GET | `/catalog` | Full catalog. Supports `If-None-Match` → `304` and `?format=` |
 | GET | `/models/{id}` | One published model entry |
-| GET | `/animations?rig_id={id}` | Published animations, optional rig filter |
+| GET | `/animations?rig_id={id}&model_id={id}` | Published animations; optional rig filter; `model_id` — only those approved for that model (decision 0026) |
 | GET | `/rigs` | Rigs referenced by published content |
 | GET | `/files/{kind}/{id}/v{version}/{filename}` | File bytes. `kind` ∈ `models`, `animations` |
 
@@ -107,6 +107,10 @@ cannot use.
 - `rig_id` is `null` for a **static model** — no skeleton, no animation plays
   on it (decision 0024). Otherwise play an animation on a model only when
   their `rig_id` match.
+- `approved_animations` on a model: the animations the operator watched on it
+  and approved, in the order approved — `[{ "animation_id", "same_rig" }]`,
+  `[]` when none. `same_rig: false` was approved on a retargeted preview; rule
+  6 of §5.5 still applies (decision 0026).
 - `unlocked_by: []` means free. In pre-MVP it is always empty. **Do not omit it.**
 - `capabilities` lists what the entry supports. The app queries membership and
   **must ignore unknown values** — never switch exhaustively over the list.
@@ -137,6 +141,7 @@ mapping, same builder (`decisions/0005`).
 { "id": "mdl_01J8...", "kind": "character", ... }
 
 // GET /animations?rig_id={id}
+// GET /animations?model_id={id} — approved for that model; 404 if the model is not in the catalog
 { "animations": [ { "id": "anim_01J8...", ... } ] }
 
 // GET /rigs
