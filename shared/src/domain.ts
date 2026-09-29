@@ -246,6 +246,8 @@ export interface ModelDoc {
    * which moves the catalog version with it.
    */
   enabledEffects?: string[];
+  /** Per effect: its intensity on this model, 0..1 (`shownIntensity`). */
+  effectIntensity?: Record<string, number>;
 }
 
 export interface AnimationDoc {

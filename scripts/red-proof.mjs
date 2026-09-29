@@ -1415,8 +1415,8 @@ const MUTATIONS = [
     guarantee: 'a sliver that barely moved does not glitch; broken surface does',
     workspace: '@holo/shared',
     file: 'shared/src/deformation.ts',
-    find: '        ramp(area, minArea, minArea * thresholds.fullAreaFactor),',
-    replace: '        ramp(area > 0 ? minArea * 4 : 0, minArea, minArea * thresholds.fullAreaFactor),',
+    find: '      raw.push(surface > 0 ? (area / surface) * ramp(area, minArea, minArea * thresholds.fullAreaFactor) : 0);',
+    replace: '      raw.push(surface > 0 ? area / surface : 0);',
     expectFail: ['ignores a sliver whose vertices barely moved, however stretched it reads'],
   },
   {
@@ -1449,6 +1449,16 @@ const MUTATIONS = [
     find: '    match /effectTracks/{trackId} {\n      allow read: if signedIn();\n      allow write: if false;',
     replace: '    match /effectTracks/{trackId} {\n      allow read: if signedIn();\n      allow write: if signedIn();',
     expectFail: ['cannot write effect tracks'],
+  },
+  {
+    id: 'intensity-ignored',
+    filter: 'deformation',
+    guarantee: 'the model\'s intensity decides from what score the glitch shows',
+    workspace: '@holo/shared',
+    file: 'shared/src/effects.ts',
+    find: '  const threshold = 0.6 * (1 - level);',
+    replace: '  const threshold = 0;',
+    expectFail: ['shows more, and from lower scores, as intensity rises'],
   },
   {
     id: 'channels-bound-by-index',

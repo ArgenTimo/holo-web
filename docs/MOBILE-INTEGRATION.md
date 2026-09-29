@@ -263,6 +263,7 @@ have to detect anything on the device.
     "id": "mdl_…",
     "effects": [                     // turned on for this model; [] when none
       { "effect_id": "holo_glitch",
+        "intensity": 0.5,            // 0..1, set by the owner per model — see step 2
         "tracks": [ { "animation_id": "anim_…", "url": "BASE/api/v1/effect-tracks/mdl_…/anim_…",
                       "content_hash": "sha256:…", "size_bytes": 2048 } ] }
     ]
@@ -280,7 +281,7 @@ have to detect anything on the device.
       "bone": "calf_r",              // node name, as in the model file
       "center": [0.01, -0.02, 0.0],  // in that bone's space at bind, metres
       "radius": 0.14,                // metres
-      "intensity": [0, 0, 0.3, 0.8, 1, …],   // 0..1, one per frame at fps
+      "intensity": [0, 0, 0.3, 0.8, 1, …],   // how broken, 0..1, one per frame at fps
       "peak": 1, "reason": "collapse"        // for people; ignore
     }]
   }]
@@ -298,8 +299,16 @@ have to detect anything on the device.
 
 1. `t` = the playing clip's time; the track clip is the one whose `clip`
    equals the clip's name.
-2. For each volume: `i = lerp(intensity[floor(t·fps)], intensity[floor(t·fps)+1])`
-   (looping clips wrap `t`; held ones clamp). Skip it at `i = 0`.
+2. For each volume: `score = lerp(intensity[floor(t·fps)], intensity[floor(t·fps)+1])`
+   (looping clips wrap `t`; held ones clamp), then with the model's
+   `intensity` `I`:
+   ```
+   threshold = 0.6 × (1 − I)
+   i = score ≤ threshold ? 0 : min(1, (score − threshold) / (1 − threshold) × (0.6 + 0.8 × I))
+   ```
+   The track says how broken each place is; `I` says from what point the
+   owner wants it hidden, and how hard. Skip the volume at `i = 0`. Also
+   scale the sideways jump by `0.5 + I`.
 3. Its centre in the world: **`boneWorld(t) × center`** — exactly where a
    vertex bound 100 % to that bone would be. `boneWorld` is the joint's
    transform in the model's space times the entity's transform.

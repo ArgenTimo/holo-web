@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { analyzeDeformation, type SkinnedPrimitiveInput } from '../src/deformation';
-import { intensityAt } from '../src/effects';
+import { DEFAULT_EFFECT_INTENSITY, intensityAt, shownIntensity } from '../src/effects';
 import { compose, identity, type Mat4 } from '../src/mat4';
 
 /**
@@ -77,8 +77,13 @@ describe('analyzeDeformation (decision 0027)', () => {
     expect(track.volumes).toEqual([]);
   });
 
-  it('leaves a moderate bend of a well-weighted knee alone', () => {
-    expect(analyzeDeformation([leg(0.3)], bend(60)).volumes).toEqual([]);
+  const shownPeak = (track: ReturnType<typeof analyzeDeformation>, intensity: number) =>
+    Math.max(0, ...track.volumes.flatMap((v) => v.intensity.map((score) => shownIntensity(score, intensity))));
+
+  it('scores a moderate bend of a well-weighted knee low: hidden by default, shown at full intensity', () => {
+    const track = analyzeDeformation([leg(0.3)], bend(60));
+    expect(shownPeak(track, DEFAULT_EFFECT_INTENSITY)).toBe(0);
+    expect(shownPeak(track, 1)).toBeGreaterThan(0);
   });
 
   it('ignores a sliver whose vertices barely moved, however stretched it reads', () => {
@@ -90,8 +95,8 @@ describe('analyzeDeformation (decision 0027)', () => {
     const joints = [...base.joints, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0];
     const weights = [...base.weights, 1, 0, 0, 0, 1, 0, 0, 0, 0.6, 0.4, 0, 0];
     const indices = [...(base.indices as number[]), n, n + 1, n + 2];
-    const track = analyzeDeformation([{ ...base, positions, joints, weights, indices }], bend(60));
-    expect(track.volumes).toEqual([]);
+    const withSliver = analyzeDeformation([{ ...base, positions, joints, weights, indices }], bend(20));
+    expect(withSliver.volumes).toEqual(analyzeDeformation([base], bend(20)).volumes);
   });
 
   it('puts one sphere on the knee, not one per bone', () => {
@@ -118,7 +123,7 @@ describe('analyzeDeformation (decision 0027)', () => {
 
     expect(intensity).toHaveLength(16);
     expect(intensity[0]).toBe(0);
-    expect(intensity[15]).toBeGreaterThan(0.6);
+    expect(intensity[15]).toBeGreaterThan(0.5);
     expect(intensity[15]!).toBeGreaterThanOrEqual(intensity[8]!);
   });
 
@@ -139,5 +144,16 @@ describe('analyzeDeformation (decision 0027)', () => {
     expect(intensityAt(volume, 2, 0.25, false, 1)).toBeCloseTo(0.5);
     expect(intensityAt(volume, 2, 1.25, true, 1)).toBeCloseTo(0.5);
     expect(intensityAt(volume, 2, 5, false, 1)).toBe(0);
+  });
+});
+
+describe('shownIntensity (decision 0027)', () => {
+  it('shows more, and from lower scores, as intensity rises', () => {
+    expect(shownIntensity(0.2, 0)).toBe(0);
+    expect(shownIntensity(0.2, 0.5)).toBe(0);
+    expect(shownIntensity(0.2, 1)).toBeGreaterThan(0);
+    expect(shownIntensity(1, 1)).toBe(1);
+    expect(shownIntensity(0.8, 0.5)).toBeLessThan(shownIntensity(0.8, 1));
+    expect(shownIntensity(1, 0)).toBeCloseTo(0.6);
   });
 });

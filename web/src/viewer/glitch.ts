@@ -12,7 +12,14 @@
 
 import * as THREE from 'three';
 
-import { effectById, HOLO_GLITCH, intensityAt, type EffectClipTrack } from '@holo/shared';
+import {
+  DEFAULT_EFFECT_INTENSITY,
+  effectById,
+  HOLO_GLITCH,
+  intensityAt,
+  shownIntensity,
+  type EffectClipTrack,
+} from '@holo/shared';
 
 const MAX_VOLUMES = 16;
 
@@ -122,7 +129,9 @@ const FRAGMENT = /* glsl */ `
     float flash = glitchHash(block * 1.7 + tick);
     holo += flash > 0.93 ? vec3(0.7) : vec3(0.0);
     holo *= flash < 0.05 ? 0.2 : 1.0;
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, holo, clamp(gm * 0.9, 0.0, 1.0));
+    // A glow at the heart of it, so even a faint glitch reads as one.
+    holo += uGlitchColor * 0.35 * gm;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, holo, clamp(gm * 1.2, 0.0, 1.0));
   }
 }
 `;
@@ -133,6 +142,7 @@ export class HoloGlitch {
   private track: EffectClipTrack | null = null;
   private bones: (THREE.Object3D | null)[] = [];
   private readonly point = new THREE.Vector3();
+  private level = DEFAULT_EFFECT_INTENSITY;
 
   constructor(private readonly root: THREE.Object3D) {
     const patched = new Set<THREE.Material>();
@@ -174,6 +184,13 @@ export class HoloGlitch {
     if (!track) this.uniforms.uGlitchCount.value = 0;
   }
 
+  /** The model's intensity, 0..1 (`shownIntensity`). */
+  setIntensity(level: number): void {
+    this.level = level;
+    // Harder glitches jump further.
+    this.uniforms.uGlitchJitter.value = param('jitter_m', 0.012) * (0.5 + level);
+  }
+
   setDebug(on: boolean): void {
     this.uniforms.uGlitchDebug.value = on ? 1 : 0;
   }
@@ -195,12 +212,9 @@ export class HoloGlitch {
         this.point.z,
         volume.radius,
       );
-      this.uniforms.uGlitchIntensity.value[count] = intensityAt(
-        volume,
-        track.fps,
-        clipTime,
-        loop,
-        track.duration_s,
+      this.uniforms.uGlitchIntensity.value[count] = shownIntensity(
+        intensityAt(volume, track.fps, clipTime, loop, track.duration_s),
+        this.level,
       );
       count += 1;
     });

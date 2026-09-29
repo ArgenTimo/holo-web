@@ -20,6 +20,7 @@ import {
   MANIFEST_VERSION,
   RUNTIME_FORMATS,
   approvedAnimationsFor,
+  DEFAULT_EFFECT_INTENSITY,
   EFFECTS,
   type EffectTrackDoc,
   type CatalogModelEffect,
@@ -281,6 +282,7 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
     model.effects = EFFECTS.filter((effect) => doc?.enabledEffects?.includes(effect.id)).map(
       (effect): CatalogModelEffect => ({
         effect_id: effect.id,
+        intensity: doc?.effectIntensity?.[effect.id] ?? DEFAULT_EFFECT_INTENSITY,
         tracks: animations
           .filter((animation) => model.rig_id !== null && animation.rig_id === model.rig_id)
           .flatMap((animation) => {

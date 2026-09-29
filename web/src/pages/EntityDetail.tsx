@@ -10,7 +10,7 @@ import type {
   ModelMetadata,
   RigDoc,
 } from '@holo/shared';
-import { formatsForKind } from '@holo/shared';
+import { DEFAULT_EFFECT_INTENSITY, formatsForKind } from '@holo/shared';
 
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -252,7 +252,14 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   // Approved first, rejected last, greyed (decision 0026).
   const verdicts = useModelReviews(kind === 'models' ? id : undefined);
   // Effects shown in the viewer (decision 0027); what the app gets is on the record.
-  const [previewEffects, setPreviewEffects] = useState<string[]>([]);
+  // On from the start: the operator sees what it covers on any model, any
+  // animation, without looking for the switch (the owner, 2026-09-28).
+  const [previewEffects, setPreviewEffects] = useState<string[]>(['holo_glitch']);
+  // What the slider shows; the model's saved value until it is moved.
+  const [effectIntensity, setEffectIntensity] = useState<Record<string, number>>({});
+  const savedIntensity = kind === 'models' ? (entity as ModelDoc | null | undefined)?.effectIntensity : undefined;
+  const intensityOf = (effectId: string) =>
+    effectIntensity[effectId] ?? savedIntensity?.[effectId] ?? DEFAULT_EFFECT_INTENSITY;
   const embeddedAnimations =
     kind === 'models' && id ? allAnimations.filter((animation) => animation.sourceModelId === id) : [];
   const [guestAnimationId, setGuestAnimationId] = useState<string>('');
@@ -404,6 +411,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
                 on ? [...new Set([...current, effectId])] : current.filter((e) => e !== effectId),
               )
             }
+            intensity={{ holo_glitch: intensityOf('holo_glitch') }}
+            onIntensity={(effectId, value) => setEffectIntensity((current) => ({ ...current, [effectId]: value }))}
           />
         )}
 
@@ -490,7 +499,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
             {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
             {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
-            effects={{ holoGlitch: previewEffects.includes('holo_glitch') }}
+            effects={{ holoGlitch: previewEffects.includes('holo_glitch'), intensity: intensityOf('holo_glitch') }}
             placeholder={
               // «Ждём» only while something is actually coming (11 §11.5): a
               // failed conversion leaves the record at `error`, not `pending`.

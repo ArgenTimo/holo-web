@@ -906,3 +906,9 @@ table.queue input, table.queue select { width: 100%; }
 .verdict.reject.on { background: rgba(255, 107, 107, 0.15); }
 .verdict-spacer { flex: none; width: 52px; }
 .review-row .verdict + .review-name { margin-left: 4px; }
+
+/* The effect's intensity, beside its name (decision 0027). */
+.effect-intensity { display: flex; align-items: center; gap: 8px; flex: none; padding: 0 6px; }
+.effect-intensity input[type="range"] { width: 160px; }
+.effect-intensity .mono { width: 3.2em; text-align: right; }
+.effect-list .review-name { flex: 0 1 auto; }

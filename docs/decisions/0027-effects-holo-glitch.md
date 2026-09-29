@@ -30,7 +30,8 @@ matrices in the shader. RealityKit gives neither to a custom material. So:
    Broken triangles are grouped by the bone that moves them most, then by
    place (≤ 10 cm apart); each place whose broken surface — area × severity —
    is at least 0.1 % of the model's surface becomes a **volume**: a sphere
-   (≤ 20 cm) pinned to that bone, with an intensity 0..1 per frame.
+   (≤ 20 cm) pinned to that bone, with a score 0..1 per frame (see
+   Intensity below).
    Slivers — triangles a fraction of a millimetre wide that read ×7 stretched
    when nothing visible moved — are why it is area, not the worst triangle.
 2. **The app draws** the glitch inside the spheres: each frame,
@@ -70,6 +71,20 @@ clips, identical bones, peaks and reasons.
   viewer: which places it covers and why, and «показать зоны целиком».
 - **Rendering reference** — `web/src/viewer/glitch.ts`; the recipe for the
   app is in `docs/MOBILE-INTEGRATION.md` §8.
+
+## Intensity (2026-09-28, the owner: "on the models there are I see nothing")
+
+At first a place had to be clearly broken to count, and ordinary clips —
+a walk on a Mixamo girl — showed nothing. Now the analysis is mild (area
+down to 0.85, an edge 1.15× longer, a crease of 25°) and a volume's
+per-frame value is a *score*: the mean severity over the broken surface,
+counted once that surface is 0.02 % of the model's. Each model has an
+**intensity** 0..1 (a slider next to the effect, saved on the model, in the
+catalog as `effects[].intensity`) and what is drawn is
+`shownIntensity(score, intensity)`: at 0 only scores above 0.6, faintly; at
+0.5 (the default) from 0.3; at 1 from the first sign, at full strength.
+One track serves every intensity; moving the slider does not recompute
+anything. `DEFORMATION_ALGORITHM` 3.
 
 ## Not covered
 

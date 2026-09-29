@@ -6,9 +6,9 @@
  * animation of this model's rig, where the glitch goes.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { EFFECTS } from '@holo/shared';
+import { DEFAULT_EFFECT_INTENSITY, EFFECTS } from '@holo/shared';
 
 import { setModelEffect } from '../lib/callables';
 import { describeCallableError } from '../lib/errors';
@@ -23,11 +23,30 @@ interface Props {
   enabled: readonly string[];
   preview: readonly string[];
   onPreview(effectId: string, on: boolean): void;
+  /** Per effect, 0..1: what the viewer shows now. */
+  intensity: Record<string, number>;
+  onIntensity(effectId: string, value: number): void;
 }
 
-export function EffectList({ modelId, enabled, preview, onPreview }: Props) {
+export function EffectList({ modelId, enabled, preview, onPreview, intensity, onIntensity }: Props) {
   const toast = useToast();
   const [pending, setPending] = useState<string | null>(null);
+  const saveTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+  }, []);
+
+  // Seen at once while dragging; saved to the model once the hand stops.
+  function changeIntensity(effectId: string, value: number) {
+    onIntensity(effectId, value);
+    if (!preview.includes(effectId)) onPreview(effectId, true);
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      setModelEffect({ modelId, effectId, intensity: value }).catch((error: unknown) =>
+        toast.error(describeCallableError(error)),
+      );
+    }, 700);
+  }
 
   async function toggle(effectId: string, name: string) {
     const next = !enabled.includes(effectId);
@@ -81,6 +100,19 @@ export function EffectList({ modelId, enabled, preview, onPreview }: Props) {
                 <span className="muted small"> · {DESCRIPTIONS[effect.id] ?? effect.trigger}</span>
                 <span className="muted small">{shown ? ' · в просмотре' : ''}</span>
               </button>
+              <label className="effect-intensity" title="С каких искажений появляется глитч и насколько он сильный. Сохраняется в модели и уходит в приложение.">
+                <span className="muted small">интенсивность</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round((intensity[effect.id] ?? DEFAULT_EFFECT_INTENSITY) * 100)}
+                  onChange={(e) => changeIntensity(effect.id, Number(e.target.value) / 100)}
+                  aria-label={`Интенсивность: ${effect.name}`}
+                />
+                <span className="small mono">{Math.round((intensity[effect.id] ?? DEFAULT_EFFECT_INTENSITY) * 100)}%</span>
+              </label>
             </li>
           );
         })}

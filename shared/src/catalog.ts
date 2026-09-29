@@ -97,6 +97,11 @@ export interface CatalogEffectTrackRef {
 export interface CatalogModelEffect {
   effect_id: string;
   /**
+   * 0..1, set by the operator per model: from what score of a track the
+   * effect shows, and how hard — `shownIntensity` in decision 0027.
+   */
+  intensity: number;
+  /**
    * One per animation of the model's rig in this catalog that the service
    * has analysed. An animation without a track: the analysis found nothing
    * to cover, or has not finished — play it without the effect.

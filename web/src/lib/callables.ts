@@ -129,6 +129,6 @@ export const reviewAnimation = httpsCallable<
 
 /** An effect on or off for the app, per model (decision 0027). */
 export const setModelEffect = httpsCallable<
-  { modelId: string; effectId: string; enabled: boolean },
+  { modelId: string; effectId: string; enabled?: boolean; intensity?: number },
   { enabledEffects: string[]; catalogVersion: number; catalogChanged: boolean }
 >(functions, 'setModelEffect');

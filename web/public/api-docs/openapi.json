@@ -925,6 +925,10 @@
           "effect_id": {
             "type": "string"
           },
+          "intensity": {
+            "type": "number",
+            "description": "0..1, set by the operator per model: from what score of a track the effect shows, and how hard — `shownIntensity` in decision 0027."
+          },
           "tracks": {
             "type": "array",
             "items": {
@@ -935,6 +939,7 @@
         },
         "required": [
           "effect_id",
+          "intensity",
           "tracks"
         ]
       },
@@ -1071,7 +1076,7 @@
             "items": {
               "type": "number"
             },
-            "description": "0..1 per frame, `fps` frames a second from time 0; linear in between."
+            "description": "How broken the place is, 0..1 per frame, `fps` frames a second from time 0; linear in between. Drawn as `shownIntensity(score, model's intensity)`."
           },
           "peak": {
             "type": "number"

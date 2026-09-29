@@ -80,15 +80,18 @@ export interface DeformationThresholds {
 }
 
 export const DEFAULT_THRESHOLDS: DeformationThresholds = {
-  collapseStart: 0.5,
-  collapseFull: 0.2,
-  stretchStart: 1.5,
-  stretchFull: 2.2,
-  creaseStartDeg: 50,
-  creaseFullDeg: 100,
-  minPeak: 0.35,
-  minAreaShare: 1e-3,
-  fullAreaFactor: 4,
+  // Mild on purpose: the track carries a score from the first sign of a
+  // break, and the model's intensity decides from where it shows
+  // (`shownIntensity`, effects.ts).
+  collapseStart: 0.85,
+  collapseFull: 0.3,
+  stretchStart: 1.15,
+  stretchFull: 2.0,
+  creaseStartDeg: 25,
+  creaseFullDeg: 90,
+  minPeak: 0.05,
+  minAreaShare: 2e-4,
+  fullAreaFactor: 10,
   clusterRadius: 0.1,
   maxRadius: 0.2,
   maxVolumes: 16,
@@ -241,28 +244,62 @@ function prepare(input: SkinnedPrimitiveInput): Prepared {
   };
 }
 
-interface BoneAccumulator {
-  bone: string;
-  inverseBind: Mat4;
-  /** Triangle key -> worst severity and where it is, for the spheres. */
-  worst: Map<string, { severity: number; x: number; y: number; z: number }>;
-  /** Every broken triangle in every frame: severity × area, and why. */
-  hits: { frame: number; key: string; weighted: number; reason: number }[];
+/** A model's meshes, measured once for all its clips. */
+export interface PreparedDeformation {
+  readonly prepared: readonly unknown[];
+}
+
+export function prepareDeformation(primitives: SkinnedPrimitiveInput[]): PreparedDeformation {
+  return { prepared: primitives.map(prepare) };
+}
+
+/**
+ * Places a broken triangle can belong to: its dominant bone and a cube of
+ * `size` metres around its bind-shape centre. Fixed before the frames, so a
+ * frame only adds numbers into arrays — with strings and objects per broken
+ * triangle per frame a 180k-vertex model took over a minute per clip.
+ */
+function placesOf(prepared: Prepared[], size: number) {
+  const index = new Map<string, number>();
+  const bone: string[] = [];
+  const inverseBind: Mat4[] = [];
+  const placeOf = prepared.map((primitive) => {
+    const out = new Int32Array(primitive.restArea.length).fill(-1);
+    for (let t = 0; t < out.length; t += 1) {
+      const joint = primitive.dominant[t] as number;
+      if (joint === -1) continue;
+      const name = primitive.input.jointNames[joint] as string;
+      const key = `${name}|${Math.floor((primitive.restCentroid[t * 3] as number) / size)}|${Math.floor(
+        (primitive.restCentroid[t * 3 + 1] as number) / size,
+      )}|${Math.floor((primitive.restCentroid[t * 3 + 2] as number) / size)}`;
+      let place = index.get(key);
+      if (place === undefined) {
+        place = bone.length;
+        index.set(key, place);
+        bone.push(name);
+        inverseBind.push(primitive.input.inverseBindMatrices[joint] as Mat4);
+      }
+      out[t] = place;
+    }
+    return out;
+  });
+  return { placeOf, bone, inverseBind, count: bone.length };
 }
 
 /**
  * The glitch volumes for one clip on one model.
  *
- * @param primitives every skinned primitive of the model
+ * @param primitives every skinned primitive of the model, or them measured
+ *                   once by `prepareDeformation` for many clips
  */
 export function analyzeDeformation(
-  primitives: SkinnedPrimitiveInput[],
+  primitives: SkinnedPrimitiveInput[] | PreparedDeformation,
   clip: DeformationClipInput,
   thresholds: DeformationThresholds = DEFAULT_THRESHOLDS,
 ): EffectClipTrack {
   const fps = clip.fps;
   const frameCount = Math.max(2, Math.floor(clip.duration * fps + 1e-6) + 1);
-  const prepared = primitives.map(prepare);
+  const prepared = (Array.isArray(primitives) ? primitives.map(prepare) : primitives.prepared) as Prepared[];
 
   let totalArea = 0;
   for (const primitive of prepared) for (const area of primitive.restArea) totalArea += area;
@@ -270,21 +307,13 @@ export function analyzeDeformation(
   const creaseStart = (thresholds.creaseStartDeg * Math.PI) / 180;
   const creaseFull = (thresholds.creaseFullDeg * Math.PI) / 180;
 
-  const bones = new Map<string, BoneAccumulator>();
-  const accumulator = (primitive: Prepared, joint: number): BoneAccumulator => {
-    const name = primitive.input.jointNames[joint] as string;
-    let entry = bones.get(name);
-    if (!entry) {
-      entry = {
-        bone: name,
-        inverseBind: primitive.input.inverseBindMatrices[joint] as Mat4,
-        worst: new Map(),
-        hits: [],
-      };
-      bones.set(name, entry);
-    }
-    return entry;
-  };
+  const places = placesOf(prepared, thresholds.clusterRadius);
+  // Per place and frame: severity × area, and area, of its broken triangles.
+  const broken = new Float64Array(places.count * frameCount);
+  const touched = new Float64Array(places.count * frameCount);
+  const reasons = new Float64Array(places.count * REASONS.length);
+  // Per triangle: the worst it gets, for where the spheres go.
+  const worst = prepared.map((primitive) => new Float32Array(primitive.restArea.length));
 
   for (let frame = 0; frame < frameCount; frame += 1) {
     const time = Math.min(frame / fps, clip.duration);
@@ -349,8 +378,10 @@ export function analyzeDeformation(
         const ax = posed[a * 3] as number, ay = posed[a * 3 + 1] as number, az = posed[a * 3 + 2] as number;
         const f1x = (posed[b * 3] as number) - ax, f1y = (posed[b * 3 + 1] as number) - ay, f1z = (posed[b * 3 + 2] as number) - az;
         const f2x = (posed[c * 3] as number) - ax, f2y = (posed[c * 3 + 1] as number) - ay, f2z = (posed[c * 3 + 2] as number) - az;
-        const [nx, ny, nz] = cross(f1x, f1y, f1z, f2x, f2y, f2z);
-        const area2 = Math.hypot(nx, ny, nz);
+        // Inline, with sqrt: this runs for every triangle of every frame, and
+        // Math.hypot and a fresh array each time made a big model take minutes.
+        const nx = f1y * f2z - f1z * f2y, ny = f1z * f2x - f1x * f2z, nz = f1x * f2y - f1y * f2x;
+        const area2 = Math.sqrt(nx * nx + ny * ny + nz * nz);
         if (area2 > 0) {
           normals[t * 3] = nx / area2;
           normals[t * 3 + 1] = ny / area2;
@@ -359,10 +390,11 @@ export function analyzeDeformation(
         const areaRatio = area2 / 2 / (primitive.restArea[t] as number);
 
         const edges = primitive.restEdges;
+        const g1x = f2x - f1x, g1y = f2y - f1y, g1z = f2z - f1z;
         const longest = Math.max(
-          Math.hypot(f1x, f1y, f1z) / (edges[t * 3] as number),
-          Math.hypot(f2x, f2y, f2z) / (edges[t * 3 + 1] as number),
-          Math.hypot(f2x - f1x, f2y - f1y, f2z - f1z) / (edges[t * 3 + 2] as number),
+          Math.sqrt(f1x * f1x + f1y * f1y + f1z * f1z) / (edges[t * 3] as number),
+          Math.sqrt(f2x * f2x + f2y * f2y + f2z * f2z) / (edges[t * 3 + 1] as number),
+          Math.sqrt(g1x * g1x + g1y * g1y + g1z * g1z) / (edges[t * 3 + 2] as number),
         );
 
         const collapse = ramp(1 - areaRatio, 1 - thresholds.collapseStart, 1 - thresholds.collapseFull);
@@ -385,111 +417,113 @@ export function analyzeDeformation(
           (normals[s * 3 + 1] as number) * (normals[t * 3 + 1] as number) +
           (normals[s * 3 + 2] as number) * (normals[t * 3 + 2] as number);
         const opened = Math.acos(Math.min(1, Math.max(-1, dot))) - (restDihedral[k] as number);
+        if (opened <= creaseStart) continue;
         const crease = ramp(opened, creaseStart, creaseFull);
-        for (const triangle of [s, t]) {
-          if (crease > (severity[triangle] as number)) {
-            severity[triangle] = crease;
-            reason[triangle] = 2;
-          }
+        if (crease > (severity[s] as number)) {
+          severity[s] = crease;
+          reason[s] = 2;
+        }
+        if (crease > (severity[t] as number)) {
+          severity[t] = crease;
+          reason[t] = 2;
         }
       }
 
+      const placeOf = places.placeOf[index] as Int32Array;
+      const worstOf = worst[index] as Float32Array;
       for (let t = 0; t < count; t += 1) {
         const value = severity[t] as number;
         if (value <= 0.05) continue;
-        const entry = accumulator(primitive, primitive.dominant[t] as number);
-        const key = `${index}:${t}`;
-        entry.hits.push({ frame, key, weighted: value * (primitive.restArea[t] as number), reason: reason[t] as number });
-        const worst = entry.worst.get(key);
-        if (!worst || worst.severity < value) {
-          entry.worst.set(key, {
-            severity: value,
-            x: primitive.restCentroid[t * 3] as number,
-            y: primitive.restCentroid[t * 3 + 1] as number,
-            z: primitive.restCentroid[t * 3 + 2] as number,
-          });
-        }
+        const place = placeOf[t] as number;
+        const area = primitive.restArea[t] as number;
+        broken[place * frameCount + frame] = (broken[place * frameCount + frame] as number) + value * area;
+        touched[place * frameCount + frame] = (touched[place * frameCount + frame] as number) + area;
+        const r = place * REASONS.length + (reason[t] as number);
+        reasons[r] = (reasons[r] as number) + value * area;
+        if (value > (worstOf[t] as number)) worstOf[t] = value;
       }
     }
-
   }
 
+  // Where each place's sphere goes: around its worst-hit triangles.
+  const sum = new Float64Array(places.count * 4);
+  prepared.forEach((primitive, index) => {
+    const placeOf = places.placeOf[index] as Int32Array;
+    const worstOf = worst[index] as Float32Array;
+    for (let t = 0; t < worstOf.length; t += 1) {
+      const value = worstOf[t] as number;
+      if (value <= 0) continue;
+      const o = (placeOf[t] as number) * 4;
+      sum[o] = (sum[o] as number) + (primitive.restCentroid[t * 3] as number) * value;
+      sum[o + 1] = (sum[o + 1] as number) + (primitive.restCentroid[t * 3 + 1] as number) * value;
+      sum[o + 2] = (sum[o + 2] as number) + (primitive.restCentroid[t * 3 + 2] as number) * value;
+      sum[o + 3] = (sum[o + 3] as number) + value;
+    }
+  });
+  const distances: number[][] = Array.from({ length: places.count }, () => []);
+  prepared.forEach((primitive, index) => {
+    const placeOf = places.placeOf[index] as Int32Array;
+    const worstOf = worst[index] as Float32Array;
+    for (let t = 0; t < worstOf.length; t += 1) {
+      if ((worstOf[t] as number) <= 0) continue;
+      const place = placeOf[t] as number;
+      const w = sum[place * 4 + 3] as number;
+      const dx = (primitive.restCentroid[t * 3] as number) - (sum[place * 4] as number) / w;
+      const dy = (primitive.restCentroid[t * 3 + 1] as number) - (sum[place * 4 + 1] as number) / w;
+      const dz = (primitive.restCentroid[t * 3 + 2] as number) - (sum[place * 4 + 2] as number) / w;
+      (distances[place] as number[]).push(Math.sqrt(dx * dx + dy * dy + dz * dz));
+    }
+  });
+
   const found: { volume: EffectVolume; world: [number, number, number]; weight: number }[] = [];
-  for (const entry of bones.values()) {
-    // One bone can break in several places — the hips at the crotch and at
-    // both sides: a sphere each, not one over the whole pelvis. Greedy, worst
-    // first: a triangle joins the first place within `clusterRadius`.
-    const seeds: { x: number; y: number; z: number; keys: string[] }[] = [];
-    const placeOf = new Map<string, number>();
-    const ordered = [...entry.worst.entries()].sort((a, b) => b[1].severity - a[1].severity);
-    for (const [key, worst] of ordered) {
-      let place = seeds.findIndex(
-        (seed) => Math.hypot(seed.x - worst.x, seed.y - worst.y, seed.z - worst.z) < thresholds.clusterRadius,
-      );
-      if (place === -1) {
-        place = seeds.length;
-        seeds.push({ x: worst.x, y: worst.y, z: worst.z, keys: [] });
-      }
-      (seeds[place] as (typeof seeds)[number]).keys.push(key);
-      placeOf.set(key, place);
+  for (let place = 0; place < places.count; place += 1) {
+    const w = sum[place * 4 + 3] as number;
+    if (w <= 0) continue;
+
+    // The score: how badly the place is broken (mean severity over its
+    // surface), counted only once enough of it is — a big, mildly bent
+    // area is mild, and a sliver is nothing.
+    const raw: number[] = [];
+    for (let f = 0; f < frameCount; f += 1) {
+      const area = broken[place * frameCount + f] as number;
+      const surface = touched[place * frameCount + f] as number;
+      raw.push(surface > 0 ? (area / surface) * ramp(area, minArea, minArea * thresholds.fullAreaFactor) : 0);
+    }
+    const peak = Math.max(...raw);
+    if (peak < thresholds.minPeak) continue;
+
+    // Show up a little before the break and fade after it.
+    const intensity: number[] = [];
+    for (let f = 0; f < frameCount; f += 1) {
+      const near = (d: number) => raw[Math.min(frameCount - 1, Math.max(0, f + d))] as number;
+      const value = Math.max(near(0), 0.75 * near(-1), 0.75 * near(1), 0.45 * near(-2), 0.45 * near(2));
+      intensity.push(Math.round(value * 100) / 100);
     }
 
-    // Per place and frame: how much surface is broken, and how badly. One
-    // sliver of a triangle is noise, not a visible bug.
-    const broken = seeds.map(() => new Float64Array(frameCount));
-    const reasons = seeds.map(() => new Float64Array(REASONS.length));
-    for (const hit of entry.hits) {
-      const place = placeOf.get(hit.key) as number;
-      (broken[place] as Float64Array)[hit.frame] = ((broken[place] as Float64Array)[hit.frame] as number) + hit.weighted;
-      (reasons[place] as Float64Array)[hit.reason] = ((reasons[place] as Float64Array)[hit.reason] as number) + hit.weighted;
+    const cx = (sum[place * 4] as number) / w, cy = (sum[place * 4 + 1] as number) / w, cz = (sum[place * 4 + 2] as number) / w;
+    const sorted = (distances[place] as number[]).sort((a, b) => a - b);
+    const p90 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))] ?? 0;
+    const radius = Math.min(thresholds.maxRadius, Math.max(0.04, p90 * 1.15 + 0.02));
+
+    let reasonIndex = 0;
+    for (let r = 1; r < REASONS.length; r += 1) {
+      if ((reasons[place * REASONS.length + r] as number) > (reasons[place * REASONS.length + reasonIndex] as number)) {
+        reasonIndex = r;
+      }
     }
 
-    seeds.forEach((seed, place) => {
-      const raw = Array.from(broken[place] as Float64Array, (area) =>
-        ramp(area, minArea, minArea * thresholds.fullAreaFactor),
-      );
-      const peak = Math.max(...raw);
-      if (peak < thresholds.minPeak) return;
-
-      // Show up a little before the break and fade after it.
-      const intensity: number[] = [];
-      for (let f = 0; f < frameCount; f += 1) {
-        const near = (d: number) => raw[Math.min(frameCount - 1, Math.max(0, f + d))] as number;
-        const value = Math.max(near(0), 0.75 * near(-1), 0.75 * near(1), 0.45 * near(-2), 0.45 * near(2));
-        intensity.push(Math.round(value * 100) / 100);
-      }
-
-      // The sphere: around the worst-hit triangles, weighted by how bad.
-      const members = seed.keys.map((key) => entry.worst.get(key) as { severity: number; x: number; y: number; z: number });
-      let sx = 0, sy = 0, sz = 0, sw = 0;
-      for (const worst of members) {
-        sx += worst.x * worst.severity;
-        sy += worst.y * worst.severity;
-        sz += worst.z * worst.severity;
-        sw += worst.severity;
-      }
-      const cx = sx / sw, cy = sy / sw, cz = sz / sw;
-      const distances = members.map((worst) => Math.hypot(worst.x - cx, worst.y - cy, worst.z - cz)).sort((a, b) => a - b);
-      const p90 = distances[Math.min(distances.length - 1, Math.floor(distances.length * 0.9))] ?? 0;
-      const radius = Math.min(thresholds.maxRadius, Math.max(0.04, p90 * 1.15 + 0.02));
-
-      const why = reasons[place] as Float64Array;
-      let reasonIndex = 0;
-      for (let r = 1; r < REASONS.length; r += 1) if ((why[r] as number) > (why[reasonIndex] as number)) reasonIndex = r;
-
-      const center = transformPoint(entry.inverseBind, cx, cy, cz);
-      found.push({
-        world: [cx, cy, cz],
-        weight: sw,
-        volume: {
-          bone: entry.bone,
-          center: center.map((value) => Math.round(value * 10000) / 10000) as [number, number, number],
-          radius: Math.round(radius * 1000) / 1000,
-          intensity,
-          peak: Math.round(peak * 100) / 100,
-          reason: REASONS[reasonIndex] as DeformationReason,
-        },
-      });
+    const center = transformPoint(places.inverseBind[place] as Mat4, cx, cy, cz);
+    found.push({
+      world: [cx, cy, cz],
+      weight: w,
+      volume: {
+        bone: places.bone[place] as string,
+        center: center.map((value) => Math.round(value * 10000) / 10000) as [number, number, number],
+        radius: Math.round(radius * 1000) / 1000,
+        intensity,
+        peak: Math.round(peak * 100) / 100,
+        reason: REASONS[reasonIndex] as DeformationReason,
+      },
     });
   }
 
