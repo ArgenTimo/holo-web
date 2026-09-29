@@ -246,8 +246,10 @@ export interface ModelDoc {
    * which moves the catalog version with it.
    */
   enabledEffects?: string[];
-  /** Per effect: its intensity on this model, 0..1 (`shownIntensity`). */
+  /** Before the settings: the glitch's intensity, read as its sensitivity. */
   effectIntensity?: Record<string, number>;
+  /** Per effect: how it behaves on this model (`GlitchSettings`, possibly partial). */
+  effectSettings?: Record<string, Partial<import('./effects').GlitchSettings>>;
 }
 
 export interface AnimationDoc {

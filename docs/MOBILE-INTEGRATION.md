@@ -264,7 +264,9 @@ only draw them. You do not have to detect anything on the device.
     "id": "mdl_…",
     "effects": [                     // turned on for this model; [] when none
       { "effect_id": "holo_glitch",
-        "intensity": 0.5,            // 0..1, set by the owner per model — see step 2
+        "settings": {                // set by the owner per model — see "Drawing it"
+          "sensitivity": 0.5, "strength": 0.5, "min_duration_s": 0.2,
+          "fade_s": 0.15, "radius_scale": 1, "style": "pixels" },
         "tracks": [ { "animation_id": "anim_…", "url": "BASE/api/v1/effect-tracks/mdl_…/anim_…",
                       "content_hash": "sha256:…", "size_bytes": 2048 } ] }
     ]
@@ -296,26 +298,37 @@ only draw them. You do not have to detect anything on the device.
 - Cache a track by `content_hash`, like files. It changes when the model or
   the animation is re-published (the catalog version moves with it).
 
-### Drawing it, per frame
+### Drawing it
+
+**Once per track and settings** (not per frame), for each volume, turn its
+scores into what is drawn — `glitchTimeline` in `shared/src/effects.ts`:
+
+```
+# 1. from which bugs, how hard
+threshold = 0.6 × (1 − sensitivity)
+gain      = 0.4 + 1.2 × strength + 0.4 × (sensitivity − 0.5)
+shown[f]  = score[f] ≤ threshold ? 0 : min(1, (score[f] − threshold) / (1 − threshold) × gain)
+# 2. a bug shorter than min_duration_s is left alone: drop every run of shown > 0
+#    shorter than ceil(min_duration_s × fps) frames (a looping clip: a run across
+#    the loop point is one run)
+# 3. fade: fadeFrames = round(fade_s × fps);
+#    out[f] = max over |d| ≤ fadeFrames of kept[f + d] × (1 − |d| / (fadeFrames + 1))
+#    (looping: f + d wraps; otherwise out of range is skipped)
+```
+
+**Per frame:**
 
 1. `t` = the playing clip's time; the track clip is the one whose `clip`
    equals the clip's name.
-2. For each volume: `score = lerp(intensity[floor(t·fps)], intensity[floor(t·fps)+1])`
-   (looping clips wrap `t`; held ones clamp), then with the model's
-   `intensity` `I`:
-   ```
-   threshold = 0.6 × (1 − I)
-   i = score ≤ threshold ? 0 : min(1, (score − threshold) / (1 − threshold) × (0.6 + 0.8 × I))
-   ```
-   The track says how broken each place is; `I` says from what point the
-   owner wants it hidden, and how hard. Skip the volume at `i = 0`. Also
-   scale the sideways jump by `0.5 + I`.
+2. For each volume: `i = lerp(out[floor(t·fps)], out[floor(t·fps)+1])`
+   (looping clips wrap `t`; held ones clamp). Skip it at `i = 0`.
 3. Its centre in the world: **`boneWorld(t) × center`** — exactly where a
-   vertex bound 100 % to that bone would be. `boneWorld` is the joint's
-   transform in the model's space times the entity's transform.
+   vertex bound 100 % to that bone would be; its radius `radius × radius_scale`.
 4. On the surface, at world point `p`:
    `mask = max over volumes of i × (1 − smoothstep(r·(1 − falloff), r, |p − c|))`.
-   Where `mask > 0`: the hologram, blended by `mask`.
+   Where `mask > 0`: the glitch, blended by `mask`. `style`: `pixels` — fine
+   squares; `lines` — long horizontal segments, each band slid sideways;
+   `mixed` — per band, one or the other. An unknown style: `pixels`.
 
 The look, from `web/src/viewer/glitch.ts` — match it as far as the device
 allows; any look that hides the broken geometry in the sphere is right:
@@ -326,16 +339,20 @@ float gm = glitchMask(p);                          // step 4
 if (gm > 0.001) {
   float look = smoothstep(0.0, 0.35, gm);          // full look from a third of strength
   float tick = floor(time * flicker_hz);
-  float2 px   = floor(screenPos.xy / block_px);    // fine pixels, 2 pt
+  float band  = floor(screenPos.y / (block_px * 1.5));
+  // style: 0 pixels, 1 lines, 2 mixed (per band, flipping every other tick)
+  float lines = style == 2 ? step(0.5, hash(float2(band, floor(tick * 0.5)))) : style;
+  float2 square  = floor(screenPos.xy / block_px);                                   // 2-pt pixels
+  float2 segment = float2(floor(screenPos.x / (block_px * 18) + hash(float2(band, tick)) * 9), band);
+  float2 px   = mix(square, segment, lines);
   float2 tear = floor(screenPos.xy / (block_px * 4));
-  float band  = floor(screenPos.y / (block_px * 3));
   // see-through: a few fine pixels and now and then a torn block drop out
   float dropped = look * max(dropout, 1 - opacity);
   if (hash(px + tick * 7.3)   < dropped * 0.3)  discard_fragment();
   if (hash(tear + tick * 1.9) < dropped * 0.12) discard_fragment();
   // the surface's OWN colours, bit-crushed, noisy, channels pulled apart per band
   float3 c = floor(surfaceColor * 4 + 0.5) / 4;
-  float shift = (hash(float2(band, tick)) - 0.5) * 1.4 * look;
+  float shift = (hash(float2(band, tick)) - 0.5) * (1.4 + 1.2 * lines) * look;
   c = float3(c.r * (1 + shift), c.g * (1 - 0.3 * shift), c.b * (1 - shift));
   c *= 0.5 + hash(px * 1.31 + tick);
   float scan = 0.7 + 0.3 * sin(p.y * scanlines_per_m * 6.2831 - time * 12);
@@ -347,7 +364,7 @@ if (gm > 0.001) {
   out.color.rgb = mix(surfaceColor, c, look);
 }
 // optional, vertex stage: horizontal slices jump sideways
-// slice = floor(p.y * 60); if (hash(slice, tick) > 0.55) offset.x += (hash(slice + 7, tick) − 0.5) · 2 · jitter_m · (0.5 + I) · gm
+// slice = floor(p.y * 60); if (hash(slice, tick) > 0.55) offset.x += (hash(slice + 7, tick) − 0.5) · 2 · jitter_m · (0.5 + strength) · gm
 ```
 
 **RealityKit:** a `CustomMaterial` surface shader can do the above; the up to

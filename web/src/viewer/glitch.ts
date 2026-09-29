@@ -15,15 +15,15 @@
 import * as THREE from 'three';
 
 import {
-  DEFAULT_EFFECT_INTENSITY,
+  DEFAULT_GLITCH_SETTINGS,
   effectById,
+  glitchTimeline,
   HOLO_GLITCH,
-  intensityAt,
-  shownIntensity,
   type EffectClipTrack,
+  type GlitchSettings,
 } from '@holo/shared';
 
-const MAX_VOLUMES = 16;
+const MAX_VOLUMES = 24;
 
 const PARAMS = effectById(HOLO_GLITCH)?.params ?? {};
 const param = (name: string, fallback: number) => {
@@ -47,6 +47,8 @@ export interface GlitchUniforms {
   uGlitchFalloff: { value: number };
   /** Draw every volume at full strength — "show me what it covers". */
   uGlitchDebug: { value: number };
+  /** 0 pixels, 1 lines, 2 mixed. */
+  uGlitchStyle: { value: number };
 }
 
 function createUniforms(): GlitchUniforms {
@@ -65,6 +67,7 @@ function createUniforms(): GlitchUniforms {
     uGlitchScan: { value: param('scanlines_per_m', 180) },
     uGlitchFalloff: { value: param('falloff', 0.35) },
     uGlitchDebug: { value: 0 },
+    uGlitchStyle: { value: 0 },
   };
 }
 
@@ -124,9 +127,14 @@ const FRAGMENT = /* glsl */ `
     // The look is full from half strength on: a bug is covered, not hinted at.
     float look = smoothstep(0.0, 0.35, gm);
     float tick = floor(uGlitchTime * uGlitchFlicker);
-    vec2 px = floor(gl_FragCoord.xy / uGlitchBlock);
+    // Pixels: fine squares. Lines: long horizontal segments, each band
+    // slid sideways — a torn signal. Mixed: some bands one, some the other.
+    float band = floor(gl_FragCoord.y / (uGlitchBlock * 1.5));
+    float lines = uGlitchStyle > 1.5 ? step(0.5, glitchHash(vec2(band, floor(tick * 0.5)))) : uGlitchStyle;
+    vec2 square = floor(gl_FragCoord.xy / uGlitchBlock);
+    vec2 segment = vec2(floor(gl_FragCoord.x / (uGlitchBlock * 18.0) + glitchHash(vec2(band, tick)) * 9.0), band);
+    vec2 px = mix(square, segment, lines);
     vec2 tear = floor(gl_FragCoord.xy / (uGlitchBlock * 4.0));
-    float band = floor(gl_FragCoord.y / (uGlitchBlock * 3.0));
 
     // See-through: fine pixels drop out, now and then a torn block.
     float dropped = look * max(uGlitchDropout, 1.0 - uGlitchOpacity);
@@ -137,7 +145,7 @@ const FRAGMENT = /* glsl */ `
     // band by band like a broken signal.
     vec3 base = gl_FragColor.rgb;
     vec3 crushed = floor(base * 4.0 + 0.5) / 4.0;
-    float shift = (glitchHash(vec2(band, tick)) - 0.5) * 1.4 * look;
+    float shift = (glitchHash(vec2(band, tick)) - 0.5) * (1.4 + 1.2 * lines) * look;
     crushed = vec3(crushed.r * (1.0 + shift), crushed.g * (1.0 - 0.3 * shift), crushed.b * (1.0 - shift));
     crushed *= 0.5 + glitchHash(px * 1.31 + tick);
     float scan = 0.7 + 0.3 * sin(vGlitchWorld.y * uGlitchScan * 6.2831 - uGlitchTime * 12.0);
@@ -162,7 +170,10 @@ export class HoloGlitch {
   private track: EffectClipTrack | null = null;
   private bones: (THREE.Object3D | null)[] = [];
   private readonly point = new THREE.Vector3();
-  private level = DEFAULT_EFFECT_INTENSITY;
+  private settings: GlitchSettings = DEFAULT_GLITCH_SETTINGS;
+  /** Per volume, the glitch per frame with the settings applied. */
+  private timelines: number[][] | null = null;
+  private timelinesLoop = true;
 
   constructor(private readonly root: THREE.Object3D) {
     const patched = new Set<THREE.Material>();
@@ -187,11 +198,11 @@ export class HoloGlitch {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform vec3 uGlitchColor2;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;`,
+          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform vec3 uGlitchColor2;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;\nuniform float uGlitchStyle;`,
         )
         .replace('#include <dithering_fragment>', FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'holo-glitch-5';
+    material.customProgramCacheKey = () => 'holo-glitch-6';
     material.needsUpdate = true;
   }
 
@@ -201,14 +212,17 @@ export class HoloGlitch {
     this.bones = (track?.volumes ?? [])
       .slice(0, MAX_VOLUMES)
       .map((volume) => this.root.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(volume.bone)) ?? null);
+    this.timelines = null;
     if (!track) this.uniforms.uGlitchCount.value = 0;
   }
 
-  /** The model's intensity, 0..1 (`shownIntensity`). */
-  setIntensity(level: number): void {
-    this.level = level;
+  /** The model's settings (`GlitchSettings`), applied exactly as the app applies them. */
+  setSettings(settings: GlitchSettings): void {
+    this.settings = settings;
+    this.timelines = null;
     // Harder glitches jump further.
-    this.uniforms.uGlitchJitter.value = param('jitter_m', 0.012) * (0.5 + level);
+    this.uniforms.uGlitchJitter.value = param('jitter_m', 0.012) * (0.5 + settings.strength);
+    this.uniforms.uGlitchStyle.value = settings.style === 'lines' ? 1 : settings.style === 'mixed' ? 2 : 0;
   }
 
   setDebug(on: boolean): void {
@@ -221,21 +235,30 @@ export class HoloGlitch {
     this.uniforms.uGlitchTime.value = elapsed;
     if (!track) return;
     const volumes = track.volumes.slice(0, MAX_VOLUMES);
+    if (!this.timelines || this.timelinesLoop !== loop) {
+      this.timelines = volumes.map((volume) => glitchTimeline(volume, track.fps, this.settings, loop));
+      this.timelinesLoop = loop;
+    }
+    const duration = track.duration_s;
+    let t = clipTime;
+    if (duration > 0) t = loop ? ((t % duration) + duration) % duration : Math.min(Math.max(t, 0), duration);
+    const position = t * track.fps;
+    const index = Math.floor(position);
     let count = 0;
-    volumes.forEach((volume, index) => {
-      const bone = this.bones[index];
+    volumes.forEach((volume, v) => {
+      const bone = this.bones[v];
       if (!bone) return;
+      const line = (this.timelines as number[][])[v] as number[];
+      const a = line[Math.min(index, line.length - 1)] ?? 0;
+      const b = line[Math.min(index + 1, line.length - 1)] ?? 0;
       this.point.set(...volume.center).applyMatrix4(bone.matrixWorld);
       (this.uniforms.uGlitchSpheres.value[count] as THREE.Vector4).set(
         this.point.x,
         this.point.y,
         this.point.z,
-        volume.radius,
+        volume.radius * this.settings.radius_scale,
       );
-      this.uniforms.uGlitchIntensity.value[count] = shownIntensity(
-        intensityAt(volume, track.fps, clipTime, loop, track.duration_s),
-        this.level,
-      );
+      this.uniforms.uGlitchIntensity.value[count] = a + (b - a) * (position - index);
       count += 1;
     });
     this.uniforms.uGlitchCount.value = count;

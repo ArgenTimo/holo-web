@@ -15,7 +15,7 @@ import * as THREE from 'three';
 
 import type { EffectClipTrack, SkinnedPrimitiveInput } from '@holo/shared';
 
-import type { WorkerRequest } from './deformation.worker';
+import type { WorkerReply, WorkerRequest } from './deformation.worker';
 
 const FPS = 15;
 
@@ -98,46 +98,81 @@ function sampleClip(root: THREE.Object3D, clip: THREE.AnimationClip): { names: s
   return { names, matrices };
 }
 
-/** One per viewer: a worker that holds the current model's measured meshes. */
+/**
+ * One per viewer: a worker that holds the current model's measured meshes.
+ *
+ * Only the newest request matters: it replaces the one in progress inside
+ * the worker — otherwise a clip picked after three others waited for all
+ * three (the owner saw the glitch "only on the 3rd–4th loop"). The same
+ * model loaded again is not measured again.
+ */
 export class DeformationAnalyzer {
-  private readonly worker = new Worker(new URL('./deformation.worker.ts', import.meta.url), { type: 'module' });
-  private modelKey: string | null = null;
+  private worker: Worker | null = null;
+  private model: { key: string; primitives: SkinnedPrimitiveInput[] } | null = null;
   private nextId = 1;
-  private readonly waiting = new Map<number, { resolve(track: EffectClipTrack): void; reject(error: Error): void }>();
+  private pending: {
+    id: number;
+    resolve(track: EffectClipTrack): void;
+    reject(error: Error): void;
+    onProgress?(fraction: number): void;
+  } | null = null;
 
-  constructor() {
-    this.worker.onmessage = (event: MessageEvent<{ id: number; track?: EffectClipTrack; error?: string }>) => {
-      const pending = this.waiting.get(event.data.id);
-      if (!pending) return;
-      this.waiting.delete(event.data.id);
-      if (event.data.track) pending.resolve(event.data.track);
-      else pending.reject(new Error(event.data.error ?? 'анализ не удался'));
+  private start(): Worker {
+    const worker = new Worker(new URL('./deformation.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+      const reply = event.data;
+      const pending = this.pending;
+      if (!pending || pending.id !== reply.id) return;
+      if ('progress' in reply) {
+        pending.onProgress?.(reply.progress);
+        return;
+      }
+      this.pending = null;
+      if ('track' in reply) pending.resolve(reply.track);
+      else pending.reject(new Error(reply.error));
     };
+    if (this.model) worker.postMessage({ type: 'model', modelKey: this.model.key, primitives: this.model.primitives } satisfies WorkerRequest);
+    this.worker = worker;
+    return worker;
   }
 
-  private post(message: WorkerRequest): void {
-    this.worker.postMessage(message);
-  }
-
-  /** The model under `root`, measured once; call again when the model changes. */
+  /** The model under `root`, keyed by its file: the same file is measured once. */
   setModel(root: THREE.Object3D, key: string): void {
-    this.modelKey = key;
+    this.cancel();
+    if (this.model?.key === key) return;
     const primitives = skinnedMeshes(root)
       .map(primitiveOf)
       .filter((p): p is SkinnedPrimitiveInput => p !== null);
-    this.post({ type: 'model', modelKey: key, primitives });
+    this.model = { key, primitives };
+    this.worker?.postMessage({ type: 'model', modelKey: key, primitives } satisfies WorkerRequest);
   }
 
-  analyze(root: THREE.Object3D, clip: THREE.AnimationClip): Promise<EffectClipTrack> {
-    if (!this.modelKey) return Promise.reject(new Error('модель не загружена'));
+  /** Drops the request in flight, if any. */
+  cancel(): void {
+    if (!this.pending) return;
+    this.pending.reject(new Error('отменено'));
+    this.pending = null;
+    this.worker?.postMessage({ type: 'cancel' } satisfies WorkerRequest);
+  }
+
+  analyze(root: THREE.Object3D, clip: THREE.AnimationClip, onProgress?: (fraction: number) => void): Promise<EffectClipTrack> {
+    if (!this.model) return Promise.reject(new Error('модель не загружена'));
+    // Superseded inside the worker by the request below; only the promise ends here.
+    if (this.pending) {
+      this.pending.reject(new Error('отменено'));
+      this.pending = null;
+    }
+    const worker = this.worker ?? this.start();
     const { names, matrices } = sampleClip(root, clip);
     const id = this.nextId++;
-    const result = new Promise<EffectClipTrack>((resolve, reject) => this.waiting.set(id, { resolve, reject }));
-    this.worker.postMessage(
+    const result = new Promise<EffectClipTrack>((resolve, reject) => {
+      this.pending = { id, resolve, reject, ...(onProgress ? { onProgress } : {}) };
+    });
+    worker.postMessage(
       {
         type: 'clip',
         id,
-        modelKey: this.modelKey,
+        modelKey: this.model.key,
         clip: clip.name,
         duration: clip.duration,
         fps: FPS,
@@ -150,8 +185,8 @@ export class DeformationAnalyzer {
   }
 
   dispose(): void {
-    this.worker.terminate();
-    for (const pending of this.waiting.values()) pending.reject(new Error('просмотр закрыт'));
-    this.waiting.clear();
+    this.cancel();
+    this.worker?.terminate();
+    this.worker = null;
   }
 }

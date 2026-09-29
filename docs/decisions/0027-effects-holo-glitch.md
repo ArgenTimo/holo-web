@@ -115,7 +115,32 @@ anything. `DEFORMATION_ALGORITHM` 3.
   channels pulled apart band by band; cyan and magenta hologram pixels mixed
   in (12–30 % of them — an admixture, the surface's colours lead), keeping a
   trace of the surface; fine pixels and torn blocks drop out
-  for the see-through. `DEFORMATION_ALGORITHM` 5.
+  for the see-through. `DEFORMATION_ALGORITHM` 6.
+
+## Settings, speed, the studio (2026-09-29, the owner)
+
+- **Settings per model** instead of one intensity (`effectSettings`, in the
+  catalog as `effects[].settings`): sensitivity, strength, minimum duration
+  ("a collision of half a second need not glitch"), fade, zone size, style
+  (`pixels` / `lines` / `mixed`). Applied at play time by `glitchTimeline` —
+  one track serves every setting. An old `effectIntensity` reads as the
+  sensitivity.
+- **Precise contact**: places of a part inside another are 4 cm cells; a
+  sphere is the contact and a centimetre, 8 cm at most; two of one part
+  merge only while the union stays within 6 cm — a finger on a thigh
+  glitches the fingertip, not the hand.
+- **Speed**: the owner saw the glitch "on the 3rd–4th loop". The worker
+  queued every clip picked; now a newer request replaces the one in progress
+  between two batches of frames (`analyzeDeformationSteps`), the model is
+  measured once per file, model files are cached, finished analyses are
+  kept per model; a progress bar sits over the canvas. The "through" search
+  keeps 12 points per grid cell: hair packed hundreds into one and a frame
+  took seconds. On the 100k-triangle girl: a walk 2 s, a pick after three
+  quick switches 5 s.
+- **The studio**: the viewer left, a panel right with tabs — the animation
+  list scrolling inside it (it used to push the page down), the effect with
+  its switches, what it covers (place, reason, strength, seconds) and its
+  settings.
 
 ## Not covered
 

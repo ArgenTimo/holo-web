@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-import { DEFAULT_EFFECT_INTENSITY, shownIntensity, type EffectClipTrack } from '@holo/shared';
+import { DEFAULT_GLITCH_SETTINGS, type EffectClipTrack, type GlitchSettings } from '@holo/shared';
+
+import { EffectReport, type EffectState } from '../components/EffectReport';
 
 import { useShortcuts, type Shortcut } from '../lib/shortcuts';
 import { describeBinding, reportClipBinding } from './clip-binding';
@@ -20,40 +22,15 @@ export interface ViewerProps {
   onThumbnail?(blob: Blob): void | Promise<void>;
   placeholder?: string;
   /** Effects drawn over the model (decision 0027). */
-  effects?: { holoGlitch: boolean; intensity?: number };
+  effects?: { holoGlitch: boolean; settings?: GlitchSettings; showZones?: boolean };
+  /**
+   * The glitch's state, for a panel beside the viewer. Without it the viewer
+   * reports under itself.
+   */
+  onEffectState?(state: EffectState): void;
 }
 
-/** Human names for the bones a glitch most often lands on, with their gender. */
-const BONE_WORDS: [RegExp, string, 'f' | 'n' | 'm'][] = [
-  [/(up)?leg|thigh|calf|shin|knee/i, 'нога', 'f'],
-  [/forearm|lowerarm/i, 'предплечье', 'n'],
-  [/arm|shoulder|clavicle/i, 'плечо', 'n'],
-  [/hand|finger|thumb|index|middle|ring|pinky/i, 'кисть', 'f'],
-  [/foot|toe|ball/i, 'стопа', 'f'],
-  [/spine|chest|hips|pelvis/i, 'корпус', 'm'],
-  [/neck|head/i, 'шея', 'f'],
-];
 
-const SIDES = {
-  left: { f: 'левая', n: 'левое', m: 'левый' },
-  right: { f: 'правая', n: 'правое', m: 'правый' },
-} as const;
-
-function boneWord(bone: string): string {
-  const plain = bone.replace(/^mixamorig\d*:?/i, '');
-  const found = BONE_WORDS.find(([pattern]) => pattern.test(plain));
-  if (!found) return bone;
-  const [, word, gender] = found;
-  const side = /left|_l$|\.l$|^l_/i.test(plain) ? 'left' : /right|_r$|\.r$|^r_/i.test(plain) ? 'right' : null;
-  return side ? `${SIDES[side][gender]} ${word}` : word;
-}
-
-const REASON_WORDS = {
-  collapse: 'схлопывается',
-  stretch: 'растягивается',
-  crease: 'ломается складкой',
-  intersect: 'проходит сквозь другую часть тела',
-} as const;
 
 interface LoadedClip {
   clip: THREE.AnimationClip;
@@ -75,7 +52,11 @@ function directCoverage(root: THREE.Object3D, clip: THREE.AnimationClip): number
 const THUMBNAIL_PX = 1024;
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
 
-export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effects }: ViewerProps) {
+// Switching the animation reloads the model file too; a 100k-triangle GLB
+// should come from memory, not the network, the second time.
+THREE.Cache.enabled = true;
+
+export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effects, onEffectState }: ViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<ViewerScene | null>(null);
@@ -87,8 +68,12 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
   const loopRef = useRef(true);
   // Per clip key: the analysis is the costly part, the drawing is not.
   const tracksRef = useRef(new Map<string, EffectClipTrack>());
+  const tracksModelRef = useRef<string | null>(null);
+  const animationUrlRef = useRef<string | null | undefined>(null);
+  animationUrlRef.current = animationUrl;
   const [effectTrack, setEffectTrack] = useState<EffectClipTrack | null | 'computing'>(null);
-  const [showVolumes, setShowVolumes] = useState(false);
+  const [effectProgress, setEffectProgress] = useState(0);
+  const [ownShowZones, setOwnShowZones] = useState(false);
 
   const [clips, setClips] = useState<LoadedClip[]>([]);
   // A clip's key, not its name: a model's own `Walk_InPlace` and the separate
@@ -196,8 +181,15 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
         viewer.content.add(gltf.scene);
         rootRef.current = gltf.scene;
         glitchRef.current = new HoloGlitch(gltf.scene);
-        tracksRef.current = new Map();
-        analyzerRef.current?.setModel(gltf.scene, `${modelUrl}#${Date.now()}`);
+        // Analyses of this model survive switching animations: going back to
+        // one already seen shows its glitch at once.
+        if (tracksModelRef.current !== modelUrl) {
+          tracksRef.current = new Map();
+          tracksModelRef.current = modelUrl;
+        }
+        // Keyed by the file: switching animations reloads the same model,
+        // which need not be measured again.
+        analyzerRef.current?.setModel(gltf.scene, modelUrl);
         // An animation file on its own: its skeleton is the body.
         setBoneBody(addBoneBody(gltf.scene));
 
@@ -284,10 +276,11 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
 
   // --- the holo glitch (decision 0027) ------------------------------------
   const holoGlitch = effects?.holoGlitch ?? false;
-  const glitchLevel = effects?.intensity ?? DEFAULT_EFFECT_INTENSITY;
+  const glitchSettings = effects?.settings ?? DEFAULT_GLITCH_SETTINGS;
+  const showVolumes = effects?.showZones ?? ownShowZones;
   useEffect(() => {
-    glitchRef.current?.setIntensity(glitchLevel);
-  }, [glitchLevel, clips]);
+    glitchRef.current?.setSettings(glitchSettings);
+  }, [glitchSettings, clips]);
   useEffect(() => {
     const glitch = glitchRef.current;
     const root = rootRef.current;
@@ -297,7 +290,8 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
       setEffectTrack(null);
       return;
     }
-    const key = clipKey(entry) as string;
+    // The clip's file too: two animations can both have a clip called `Idle`.
+    const key = `${entry.source === 'animation' ? (animationUrlRef.current ?? '') : ''}|${clipKey(entry) as string}`;
     const cached = tracksRef.current.get(key);
     if (cached) {
       glitch.setTrack(cached);
@@ -307,9 +301,12 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
     const analyzer = analyzerRef.current;
     if (!analyzer) return;
     setEffectTrack('computing');
+    setEffectProgress(0);
     let current = true;
     analyzer
-      .analyze(root, entry.clip)
+      .analyze(root, entry.clip, (fraction) => {
+        if (current) setEffectProgress(fraction);
+      })
       .then((track) => {
         tracksRef.current.set(key, track);
         // For tuning the thresholds from the console on real models.
@@ -319,7 +316,8 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
         setEffectTrack(track);
       })
       .catch((error: unknown) => {
-        if (current) setEffectTrack(null);
+        if (!current) return;
+        setEffectTrack(null);
         console.error('[glitch]', error);
       });
     // Sampling moved the bones; let the playing clip put them back.
@@ -332,6 +330,21 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
   useEffect(() => {
     glitchRef.current?.setDebug(showVolumes);
   }, [showVolumes, effectTrack]);
+
+  const effectState: EffectState = !holoGlitch
+    ? { status: 'off', progress: 0, track: null }
+    : !selected
+      ? { status: 'no-clip', progress: 0, track: null }
+      : effectTrack === 'computing'
+        ? { status: 'computing', progress: effectProgress, track: null }
+        : effectTrack
+          ? { status: 'ready', progress: 1, track: effectTrack }
+          : { status: 'computing', progress: 0, track: null };
+  const stateKey = `${effectState.status}|${Math.round(effectState.progress * 20)}|${effectState.track ? effectState.track.clip : ''}`;
+  useEffect(() => {
+    onEffectState?.(effectState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stateKey, effectTrack]);
 
   useEffect(() => {
     if (actionRef.current) actionRef.current.timeScale = speed;
@@ -440,6 +453,16 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
           </div>
         )}
 
+        {holoGlitch && effectState.status === 'computing' && progress === null && (
+          <div className="effect-progress" role="progressbar" aria-valuenow={Math.round(effectState.progress * 100)}>
+            <span>Голо-глитч: анализ анимации</span>
+            <div className="progress">
+              <div className="progress-bar" style={{ width: `${Math.max(4, Math.round(effectState.progress * 100))}%` }} />
+            </div>
+            <span className="mono">{Math.round(effectState.progress * 100)}%</span>
+          </div>
+        )}
+
         {modelUrl && progress === null && !error && (
           <div className="viewer-overlay">
             <button type="button" className="ghost" onClick={resetCamera} title="Вернуть камеру (R)">
@@ -500,38 +523,13 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
         );
       })()}
 
-      {holoGlitch && (
-        <p className="muted small effect-report" role="status">
-          {(() => {
-            if (!selected) return 'Голо-глитч включён — выберите анимацию: он появляется только там, где она ломает модель (растяжения, схлопывания, изломы, проход сквозь тело).';
-            if (effectTrack === null || effectTrack === 'computing') {
-              return 'Голо-глитч: ищу места, где анимация ломает модель…';
-            }
-            const shown = effectTrack.volumes
-              .map((v) => ({ v, peak: Math.max(0, ...v.intensity.map((score) => shownIntensity(score, glitchLevel))) }))
-              .filter((entry) => entry.peak > 0);
-            const worst = Math.max(0, ...effectTrack.volumes.map((v) => v.peak));
-            if (shown.length === 0) {
-              return worst > 0
-                ? `Голо-глитч: при интенсивности ${Math.round(glitchLevel * 100)}% закрывать нечего — артефакты лёгкие (до ${Math.round(worst * 100)}%). Поднимите интенсивность, чтобы глитч закрывал и их.`
-                : 'Голо-глитч: багов и артефактов в этой анимации нет — закрывать нечего. Обычное движение глитч не трогает.';
-            }
-            return (
-              <>
-                Голо-глитч закрывает {shown.length}{' '}
-                {shown.length === 1 ? 'место' : shown.length < 5 ? 'места' : 'мест'}:{' '}
-                {shown
-                  .map(({ v, peak }) => `${boneWord(v.bone)} — ${REASON_WORDS[v.reason]}, до ${Math.round(peak * 100)}%`)
-                  .join('; ')}
-                .{' '}
-                <label className="choice inline">
-                  <input type="checkbox" checked={showVolumes} onChange={(e) => setShowVolumes(e.target.checked)} />
-                  показать зоны целиком
-                </label>
-              </>
-            );
-          })()}
-        </p>
+      {holoGlitch && !onEffectState && (
+        <EffectReport
+          state={effectState}
+          settings={glitchSettings}
+          showZones={ownShowZones}
+          onShowZones={setOwnShowZones}
+        />
       )}
 
       {hasClips && (

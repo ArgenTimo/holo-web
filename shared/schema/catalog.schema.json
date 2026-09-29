@@ -208,9 +208,9 @@
         "effect_id": {
           "type": "string"
         },
-        "intensity": {
-          "type": "number",
-          "description": "0..1, set by the operator per model: from what score of a track the effect shows, and how hard — `shownIntensity` in decision 0027."
+        "settings": {
+          "$ref": "#/definitions/CatalogGlitchSettings",
+          "description": "How it behaves on this model, set by the operator: apply to every track exactly as `glitchTimeline` does (decision 0027, MOBILE-INTEGRATION §8)."
         },
         "tracks": {
           "type": "array",
@@ -222,8 +222,45 @@
       },
       "required": [
         "effect_id",
-        "intensity",
+        "settings",
         "tracks"
+      ]
+    },
+    "CatalogGlitchSettings": {
+      "type": "object",
+      "properties": {
+        "sensitivity": {
+          "type": "number",
+          "description": "0..1: from which bugs it shows — 0 only the worst, 1 every artefact."
+        },
+        "strength": {
+          "type": "number",
+          "description": "0..1: how hard it glitches once it shows."
+        },
+        "min_duration_s": {
+          "type": "number",
+          "description": "A bug shorter than this is left alone, seconds."
+        },
+        "fade_s": {
+          "type": "number",
+          "description": "How long it takes to come and to go, seconds."
+        },
+        "radius_scale": {
+          "type": "number",
+          "description": "Multiply every volume's radius by this."
+        },
+        "style": {
+          "type": "string",
+          "description": "`pixels` | `lines` | `mixed`; draw `pixels` for a value you do not know."
+        }
+      },
+      "required": [
+        "sensitivity",
+        "strength",
+        "min_duration_s",
+        "fade_s",
+        "radius_scale",
+        "style"
       ]
     },
     "CatalogEffectTrackRef": {

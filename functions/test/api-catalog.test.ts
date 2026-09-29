@@ -322,7 +322,14 @@ describe('GET /api/v1/effect-tracks/{model}/{animation} (decision 0027)', () => 
     expect(response.body.effects).toEqual([
       {
         effect_id: 'holo_glitch',
-        intensity: 0.5,
+        settings: {
+          sensitivity: 0.5,
+          strength: 0.5,
+          min_duration_s: 0.2,
+          fade_s: 0.15,
+          radius_scale: 1,
+          style: 'pixels',
+        },
         tracks: [
           {
             animation_id: 'anim_sit',

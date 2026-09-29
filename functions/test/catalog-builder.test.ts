@@ -490,11 +490,31 @@ describe('buildCatalog — effects (decision 0027)', () => {
     expect(catalog.effects[0]).toMatchObject({ trigger: 'deformation', params: { color: expect.any(String) } });
   });
 
-  it('carries the intensity the operator set for the model', () => {
+  it('carries the settings the operator set for the model, complete', () => {
+    const { catalog } = build({
+      models: [
+        aPublishedModel({
+          enabledEffects: ['holo_glitch'],
+          effectSettings: { holo_glitch: { min_duration_s: 0.5, style: 'lines' } },
+        }),
+      ],
+    });
+    expect(catalog.models[0]?.effects[0]?.settings).toEqual({
+      sensitivity: 0.5,
+      strength: 0.5,
+      min_duration_s: 0.5,
+      fade_s: 0.15,
+      radius_scale: 1,
+      style: 'lines',
+    });
+  });
+
+  // Set before there were settings: the one knob was the sensitivity.
+  it('reads an old intensity as the sensitivity', () => {
     const { catalog } = build({
       models: [aPublishedModel({ enabledEffects: ['holo_glitch'], effectIntensity: { holo_glitch: 0.9 } })],
     });
-    expect(catalog.models[0]?.effects[0]?.intensity).toBe(0.9);
+    expect(catalog.models[0]?.effects[0]?.settings.sensitivity).toBe(0.9);
   });
 
   it('gives a model no effects until one is turned on', () => {
@@ -511,7 +531,14 @@ describe('buildCatalog — effects (decision 0027)', () => {
     expect(catalog.models[0]?.effects).toEqual([
       {
         effect_id: 'holo_glitch',
-        intensity: 0.5,
+        settings: {
+          sensitivity: 0.5,
+          strength: 0.5,
+          min_duration_s: 0.2,
+          fade_s: 0.15,
+          radius_scale: 1,
+          style: 'pixels',
+        },
         tracks: [
           {
             animation_id: 'anim_sit',

@@ -1,11 +1,12 @@
 /**
- * An effect on or off for the app, per model (decision 0027).
+ * An effect on or off for the app, and how it behaves, per model
+ * (decision 0027).
  */
 
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
-import { effectById, type ModelDoc } from '@holo/shared';
+import { effectById, GLITCH_LIMITS, GLITCH_STYLES, glitchSettings, type GlitchSettings, type ModelDoc } from '@holo/shared';
 
 import { COLLECTIONS } from '../lib/collections';
 
@@ -14,22 +15,41 @@ interface EffectRequest {
   effectId: string;
   /** On or off for the app; left as it is when absent. */
   enabled?: boolean;
-  /** 0..1 (`shownIntensity`); left as it is when absent. */
-  intensity?: number;
+  /** Settings to change; the others are left as they are. */
+  settings?: Partial<GlitchSettings>;
+}
+
+/** The settings request, checked field by field; `null` when anything is off. */
+function validSettings(raw: unknown): Partial<GlitchSettings> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const out: Partial<GlitchSettings> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === 'style') {
+      if (!GLITCH_STYLES.includes(value as GlitchSettings['style'])) return null;
+      out.style = value as GlitchSettings['style'];
+      continue;
+    }
+    const limits = GLITCH_LIMITS[key as keyof typeof GLITCH_LIMITS];
+    if (!limits || typeof value !== 'number' || !Number.isFinite(value) || value < limits[0] || value > limits[1]) {
+      return null;
+    }
+    out[key as keyof typeof GLITCH_LIMITS] = value;
+  }
+  return out;
 }
 
 export const setModelEffect = onCall<EffectRequest>({ timeoutSeconds: 30 }, async (request) => {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Требуется вход оператора.');
-  const { modelId, effectId, enabled, intensity } = request.data ?? ({} as EffectRequest);
-  const validIntensity = typeof intensity === 'number' && intensity >= 0 && intensity <= 1;
+  const { modelId, effectId, enabled } = request.data ?? ({} as EffectRequest);
+  const settings = request.data?.settings === undefined ? undefined : validSettings(request.data.settings);
   if (
     !modelId ||
     !effectById(effectId) ||
     (enabled !== undefined && typeof enabled !== 'boolean') ||
-    (intensity !== undefined && !validIntensity) ||
-    (enabled === undefined && intensity === undefined)
+    settings === null ||
+    (enabled === undefined && settings === undefined)
   ) {
-    throw new HttpsError('invalid-argument', 'Нужны modelId, известный effectId и enabled и/или intensity от 0 до 1.');
+    throw new HttpsError('invalid-argument', 'Нужны modelId, известный effectId и enabled и/или settings в допустимых пределах.');
   }
 
   const db = getFirestore();
@@ -49,21 +69,23 @@ export const setModelEffect = onCall<EffectRequest>({ timeoutSeconds: 30 }, asyn
           ? [...new Set([...before, effectId])]
           : before.filter((id) => id !== effectId);
     const toggled = after.length !== before.length;
-    const levelBefore = model.effectIntensity?.[effectId];
-    const levelChanged = intensity !== undefined && intensity !== levelBefore;
     if (toggled) tx.update(modelRef, { enabledEffects: after });
-    if (levelChanged) tx.update(modelRef, { [`effectIntensity.${effectId}`]: intensity });
+
+    const old = glitchSettings(model.effectSettings?.[effectId], model.effectIntensity?.[effectId]);
+    const next = settings ? glitchSettings({ ...old, ...settings }) : old;
+    const settingsChanged = JSON.stringify(old) !== JSON.stringify(next);
+    if (settingsChanged) tx.update(modelRef, { [`effectSettings.${effectId}`]: next });
 
     // The effect is part of the model's catalog entry: `catalog_version`
-    // moves if and only if the catalog does (03 §3.5). The intensity of an
-    // effect that is off is not in it.
+    // moves if and only if the catalog does (03 §3.5). The settings of an
+    // effect that is off are not in it.
     let catalogVersion = (metaSnap.data()?.['version'] as number | undefined) ?? 0;
     const catalogChanged =
-      model.status === 'published' && (toggled || (levelChanged && after.includes(effectId)));
+      model.status === 'published' && (toggled || (settingsChanged && after.includes(effectId)));
     if (catalogChanged) {
       catalogVersion += 1;
       tx.set(metaRef, { version: catalogVersion, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
-    return { enabledEffects: after, catalogVersion, catalogChanged };
+    return { enabledEffects: after, settings: next, catalogVersion, catalogChanged };
   });
 });

@@ -105,6 +105,8 @@ export interface DeformationClipInput {
   fps: number;
   /** World matrices of the joints, by name, at `time` seconds. */
   jointWorld(time: number): Map<string, Mat4>;
+  /** Called as frames are done, for a progress bar. */
+  onProgress?(done: number, total: number): void;
 }
 
 export interface DeformationThresholds {
@@ -138,6 +140,12 @@ export interface DeformationThresholds {
   intersectDepthFull: number;
   /** Points checked per frame, spread over the model. */
   intersectSamples: number;
+  /** Places of a part inside another are this fine, metres: a fingertip, not the hand. */
+  intersectCell: number;
+  /** A sphere over a part inside another is at most this, metres. */
+  intersectMaxRadius: number;
+  /** Two such spheres of one part merge only while the union stays this small. */
+  intersectMergeRadius: number;
   maxVolumes: number;
 }
 
@@ -158,7 +166,7 @@ export const DEFAULT_THRESHOLDS: DeformationThresholds = {
   minAreaShare: 5e-4,
   fullAreaFactor: 10,
   clusterRadius: 0.08,
-  maxRadius: 0.15,
+  maxRadius: 0.12,
   intersectRadius: 0.04,
   // Deep, and between parts far apart in the bind shape: a hand through a
   // thigh. Inner thighs brushing in a walk, an arm grazing the ribs — a few
@@ -166,12 +174,17 @@ export const DEFAULT_THRESHOLDS: DeformationThresholds = {
   intersectMinBindDistance: 0.12,
   intersectDepthStart: 0.004,
   intersectDepthFull: 0.015,
-  intersectSamples: 15000,
-  maxVolumes: 16,
+  intersectSamples: 10000,
+  intersectCell: 0.04,
+  intersectMaxRadius: 0.08,
+  intersectMergeRadius: 0.06,
+  maxVolumes: 24,
 };
 
 const REASONS: DeformationReason[] = ['collapse', 'stretch', 'crease', 'intersect'];
 const INTERSECT = 3;
+/** Points kept per grid cell in the "through" search. */
+const CELL_CAP = 12;
 
 function ramp(value: number, start: number, full: number): number {
   const t = (value - start) / (full - start);
@@ -367,14 +380,14 @@ export function prepareDeformation(primitives: SkinnedPrimitiveInput[]): Prepare
  * frame only adds numbers into arrays — with strings and objects per broken
  * triangle per frame a 180k-vertex model took over a minute per clip.
  */
-function placesOf(prepared: Prepared[], size: number) {
+function placesOf(prepared: Prepared[], size: number, vertexSize: number) {
   const index = new Map<string, number>();
   const bone: string[] = [];
   const inverseBind: Mat4[] = [];
-  const placeFor = (primitive: Prepared, joint: number, at: Float64Array, i: number): number => {
+  const placeFor = (primitive: Prepared, joint: number, at: Float64Array, i: number, cell = size): number => {
     const name = primitive.input.jointNames[joint] as string;
-    const key = `${name}|${Math.floor((at[i * 3] as number) / size)}|${Math.floor((at[i * 3 + 1] as number) / size)}|${Math.floor(
-      (at[i * 3 + 2] as number) / size,
+    const key = `${cell}|${name}|${Math.floor((at[i * 3] as number) / cell)}|${Math.floor((at[i * 3 + 1] as number) / cell)}|${Math.floor(
+      (at[i * 3 + 2] as number) / cell,
     )}`;
     let place = index.get(key);
     if (place === undefined) {
@@ -397,7 +410,7 @@ function placesOf(prepared: Prepared[], size: number) {
     const out = new Int32Array(primitive.vertexCount).fill(-1);
     for (let v = 0; v < out.length; v += 1) {
       const joint = primitive.vertexDominant[v] as number;
-      if (joint !== -1) out[v] = placeFor(primitive, joint, primitive.vertexBind, v);
+      if (joint !== -1) out[v] = placeFor(primitive, joint, primitive.vertexBind, v, vertexSize);
     }
     return out;
   });
@@ -439,8 +452,11 @@ function intersections(
       points.push(index, v);
       const key = cellKey(at[v * 3] as number, at[v * 3 + 1] as number, at[v * 3 + 2] as number);
       const cell = grid.get(key);
-      if (cell) cell.push(id);
-      else grid.set(key, [id]);
+      // A cell keeps a handful: hair and layered clothes pack hundreds of
+      // points into one, and checking all of them against each other made
+      // a big model take minutes. A few per cell still find the surface.
+      if (!cell) grid.set(key, [id]);
+      else if (cell.length < CELL_CAP) cell.push(id);
     }
   });
 
@@ -495,6 +511,22 @@ export function analyzeDeformation(
   clip: DeformationClipInput,
   thresholds: DeformationThresholds = DEFAULT_THRESHOLDS,
 ): EffectClipTrack {
+  const steps = analyzeDeformationSteps(primitives, clip, thresholds);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * The same, a frame at a time: yields after each frame, returns the track.
+ * The viewer's worker runs a few frames, then looks at its messages — a
+ * newer request replaces this one without losing the measured model.
+ */
+export function* analyzeDeformationSteps(
+  primitives: SkinnedPrimitiveInput[] | PreparedDeformation,
+  clip: DeformationClipInput,
+  thresholds: DeformationThresholds = DEFAULT_THRESHOLDS,
+): Generator<number, EffectClipTrack, void> {
   const fps = clip.fps;
   const frameCount = Math.max(2, Math.floor(clip.duration * fps + 1e-6) + 1);
   const prepared = (Array.isArray(primitives) ? primitives.map(prepare) : primitives.prepared) as Prepared[];
@@ -505,7 +537,7 @@ export function analyzeDeformation(
   const creaseStart = (thresholds.creaseStartDeg * Math.PI) / 180;
   const creaseFull = (thresholds.creaseFullDeg * Math.PI) / 180;
 
-  const places = placesOf(prepared, thresholds.clusterRadius);
+  const places = placesOf(prepared, thresholds.clusterRadius, thresholds.intersectCell);
   // Per place and frame: severity × area, and area, of its broken triangles.
   const broken = new Float64Array(places.count * frameCount);
   const touched = new Float64Array(places.count * frameCount);
@@ -551,6 +583,7 @@ export function analyzeDeformation(
   for (let frame = 0; frame < frameCount; frame += 1) {
     const time = Math.min(frame / fps, clip.duration);
     const world = clip.jointWorld(time);
+    clip.onProgress?.(frame, frameCount);
     const posedAll: Float64Array[] = [];
     const vertexNormals: Float32Array[] = [];
 
@@ -716,6 +749,7 @@ export function analyzeDeformation(
       const worstOf = worstVertex[hit.primitive] as Float32Array;
       if (hit.severity > (worstOf[hit.vertex] as number)) worstOf[hit.vertex] = hit.severity;
     }
+    yield frame;
   }
 
   // Where each place's sphere goes: around its worst-hit triangles.
@@ -801,15 +835,18 @@ export function analyzeDeformation(
     const cx = (sum[place * 4] as number) / w, cy = (sum[place * 4 + 1] as number) / w, cz = (sum[place * 4 + 2] as number) / w;
     const sorted = (distances[place] as number[]).sort((a, b) => a - b);
     const p90 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))] ?? 0;
-    // The broken zone and a little more.
-    const radius = Math.min(thresholds.maxRadius, Math.max(0.035, p90 * 1.15 + 0.015));
-
     let reasonIndex = 0;
     for (let r = 1; r < REASONS.length; r += 1) {
       if ((reasons[place * REASONS.length + r] as number) > (reasons[place * REASONS.length + reasonIndex] as number)) {
         reasonIndex = r;
       }
     }
+    // The broken zone and a little more; for a part inside another, the
+    // contact itself and a centimetre — a fingertip, not the hand.
+    const radius =
+      reasonIndex === INTERSECT
+        ? Math.min(thresholds.intersectMaxRadius, Math.max(0.025, p90 * 1.1 + 0.01))
+        : Math.min(thresholds.maxRadius, Math.max(0.035, p90 * 1.15 + 0.015));
 
     const center = transformPoint(places.inverseBind[place] as Mat4, cx, cy, cz);
     found.push({
@@ -850,7 +887,7 @@ export function analyzeDeformation(
       const r2 = candidate.volume.radius;
       if (d >= r1 + r2) continue;
       const radius = d + r2 <= r1 ? r1 : d + r1 <= r2 ? r2 : (d + r1 + r2) / 2;
-      if (radius > thresholds.maxRadius) continue;
+      if (radius > (crossing ? thresholds.intersectMergeRadius : thresholds.maxRadius)) continue;
       if (radius !== r1) {
         const shift = d > 0 ? (radius - r1) / d : 0;
         host.world = [

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { analyzeDeformation, type SkinnedPrimitiveInput } from '../src/deformation';
-import { DEFAULT_EFFECT_INTENSITY, intensityAt, shownIntensity } from '../src/effects';
+import {
+  DEFAULT_EFFECT_INTENSITY,
+  glitchSettings,
+  glitchTimeline,
+  intensityAt,
+  shownIntensity,
+  type GlitchSettings,
+} from '../src/effects';
 import { compose, identity, type Mat4 } from '../src/mat4';
 
 /**
@@ -160,13 +167,54 @@ describe('analyzeDeformation (decision 0027)', () => {
 });
 
 describe('shownIntensity (decision 0027)', () => {
-  it('shows more, and from lower scores, as intensity rises', () => {
+  it('shows more, and from lower scores, as sensitivity rises', () => {
     expect(shownIntensity(0.2, 0)).toBe(0);
     expect(shownIntensity(0.2, 0.5)).toBe(0);
     expect(shownIntensity(0.2, 1)).toBeGreaterThan(0);
     expect(shownIntensity(1, 1)).toBe(1);
     expect(shownIntensity(0.8, 0.5)).toBeLessThan(shownIntensity(0.8, 1));
-    expect(shownIntensity(1, 0)).toBeCloseTo(0.6);
+  });
+
+  it('glitches harder with strength, from the same scores', () => {
+    expect(shownIntensity(0.6, 0.5, 0)).toBeLessThan(shownIntensity(0.6, 0.5, 1));
+    expect(shownIntensity(0.2, 0.5, 1)).toBe(0);
+  });
+});
+
+describe('glitchTimeline (decision 0027)', () => {
+  const volume = (intensity: number[]) => ({
+    bone: 'b',
+    center: [0, 0, 0] as [number, number, number],
+    radius: 0.05,
+    intensity,
+    peak: 1,
+    reason: 'intersect' as const,
+  });
+  const settings = (overrides: Partial<GlitchSettings> = {}) => glitchSettings({ fade_s: 0, ...overrides });
+
+  // "A collision of half a second need not glitch at all."
+  it('leaves out a bug shorter than the minimum duration', () => {
+    const brief = volume([0, 1, 1, 0, 0, 0, 0, 0, 0, 0]);
+    expect(glitchTimeline(brief, 10, settings({ min_duration_s: 0.5 }), false).every((v) => v === 0)).toBe(true);
+    expect(glitchTimeline(brief, 10, settings({ min_duration_s: 0.1 }), false).some((v) => v > 0)).toBe(true);
+  });
+
+  it('counts a bug across the loop point as one', () => {
+    const wrapped = volume([1, 1, 1, 0, 0, 0, 0, 0, 1, 1]);
+    expect(glitchTimeline(wrapped, 10, settings({ min_duration_s: 0.5 }), true)[0]).toBeGreaterThan(0);
+    expect(glitchTimeline(wrapped, 10, settings({ min_duration_s: 0.5 }), false)[0]).toBe(0);
+  });
+
+  it('fades in and out around a bug', () => {
+    const line = glitchTimeline(volume([0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0]), 10, settings({ fade_s: 0.2, min_duration_s: 0 }), false);
+    expect(line[3]).toBeGreaterThan(0);
+    expect(line[3]!).toBeLessThan(line[4]!);
+    expect(line[0]).toBe(0);
+  });
+
+  it('reads stored settings, clamped, with the old intensity as sensitivity', () => {
+    expect(glitchSettings({ radius_scale: 9, style: 'lines' })).toMatchObject({ radius_scale: 2, style: 'lines' });
+    expect(glitchSettings(undefined, 0.8).sensitivity).toBe(0.8);
   });
 });
 
@@ -247,7 +295,8 @@ describe('analyzeDeformation — one part through another (decision 0027)', () =
     const hand = through.find((volume) => volume.bone === 'Hand')!;
     // Pinned to the hand; the zone in the thigh at the end, a little more.
     expect(hand).toBeDefined();
-    expect(hand.radius).toBeLessThanOrEqual(0.15);
+    // The contact and a centimetre, not the whole hand.
+    expect(hand.radius).toBeLessThanOrEqual(0.08);
     // Not while the hand is still outside: the first frames are clear.
     expect(hand.intensity.slice(0, 5).every((value) => value === 0)).toBe(true);
     expect(hand.peak).toBeGreaterThan(0.5);

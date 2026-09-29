@@ -94,13 +94,28 @@ export interface CatalogEffectTrackRef {
   size_bytes: number;
 }
 
+export interface CatalogGlitchSettings {
+  /** 0..1: from which bugs it shows — 0 only the worst, 1 every artefact. */
+  sensitivity: number;
+  /** 0..1: how hard it glitches once it shows. */
+  strength: number;
+  /** A bug shorter than this is left alone, seconds. */
+  min_duration_s: number;
+  /** How long it takes to come and to go, seconds. */
+  fade_s: number;
+  /** Multiply every volume's radius by this. */
+  radius_scale: number;
+  /** `pixels` | `lines` | `mixed`; draw `pixels` for a value you do not know. */
+  style: string;
+}
+
 export interface CatalogModelEffect {
   effect_id: string;
   /**
-   * 0..1, set by the operator per model: from what score of a track the
-   * effect shows, and how hard — `shownIntensity` in decision 0027.
+   * How it behaves on this model, set by the operator: apply to every track
+   * exactly as `glitchTimeline` does (decision 0027, MOBILE-INTEGRATION §8).
    */
-  intensity: number;
+  settings: CatalogGlitchSettings;
   /**
    * One per animation of the model's rig in this catalog that the service
    * has analysed. An animation without a track: the analysis found nothing

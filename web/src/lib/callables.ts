@@ -129,6 +129,11 @@ export const reviewAnimation = httpsCallable<
 
 /** An effect on or off for the app, per model (decision 0027). */
 export const setModelEffect = httpsCallable<
-  { modelId: string; effectId: string; enabled?: boolean; intensity?: number },
+  {
+    modelId: string;
+    effectId: string;
+    enabled?: boolean;
+    settings?: Partial<import('@holo/shared').GlitchSettings>;
+  },
   { enabledEffects: string[]; catalogVersion: number; catalogChanged: boolean }
 >(functions, 'setModelEffect');

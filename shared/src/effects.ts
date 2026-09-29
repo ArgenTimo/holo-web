@@ -63,24 +63,132 @@ export const HOLO_GLITCH = 'holo_glitch';
  * Bumped whenever the analysis would give different numbers for the same
  * files: the converter recomputes every track made by an older one.
  */
-export const DEFORMATION_ALGORITHM = 5;
-
-/** The model's intensity when the operator has not set one: 0..1. */
-export const DEFAULT_EFFECT_INTENSITY = 0.5;
+export const DEFORMATION_ALGORITHM = 6;
 
 /**
- * What is drawn, from a volume's score at a moment and the model's
- * intensity (decision 0027). The score says how badly a place is *bugged*,
- * 0..1 — ordinary movement scores 0, the analysis counts only artefacts;
- * intensity says from which bugs the glitch shows, and how hard: at 0 only
- * the worst (above 0.6), faintly; at 0.5 from 0.3; at 1 every artefact, at
- * full strength. The app computes exactly this.
+ * How the glitch behaves on one model — the operator's knobs, sent to the app
+ * with the model (`effects[].settings`) and applied by it at play time: one
+ * track serves every setting, nothing is recomputed when a knob moves.
  */
-export function shownIntensity(score: number, intensity: number): number {
-  const level = Math.min(1, Math.max(0, intensity));
+export interface GlitchSettings {
+  /** 0..1: from which bugs it shows — 0 only the worst, 1 every artefact. */
+  sensitivity: number;
+  /** 0..1: how hard it glitches once it shows. */
+  strength: number;
+  /** A bug shorter than this is left alone, seconds (a brush of half a second). */
+  min_duration_s: number;
+  /** How long it takes to come and to go, seconds. */
+  fade_s: number;
+  /** The zones' size, × the analysed radius. */
+  radius_scale: number;
+  /** `pixels` — fine broken pixels; `lines` — torn horizontal bands; `mixed`. */
+  style: GlitchStyle;
+}
+
+export type GlitchStyle = 'pixels' | 'lines' | 'mixed';
+export const GLITCH_STYLES: readonly GlitchStyle[] = ['pixels', 'lines', 'mixed'];
+
+export const DEFAULT_GLITCH_SETTINGS: GlitchSettings = {
+  sensitivity: 0.5,
+  strength: 0.5,
+  min_duration_s: 0.2,
+  fade_s: 0.15,
+  radius_scale: 1,
+  style: 'pixels',
+};
+
+/** The allowed range of each numeric setting. */
+export const GLITCH_LIMITS: Record<Exclude<keyof GlitchSettings, 'style'>, [number, number]> = {
+  sensitivity: [0, 1],
+  strength: [0, 1],
+  min_duration_s: [0, 2],
+  fade_s: [0, 1],
+  radius_scale: [0.5, 2],
+};
+
+/** Stored, possibly partial or from before the settings (`effectIntensity`), → complete. */
+export function glitchSettings(
+  stored: Partial<GlitchSettings> | undefined,
+  legacyIntensity?: number,
+): GlitchSettings {
+  const out: GlitchSettings = { ...DEFAULT_GLITCH_SETTINGS };
+  if (legacyIntensity !== undefined) out.sensitivity = legacyIntensity;
+  for (const [key, [low, high]] of Object.entries(GLITCH_LIMITS) as [keyof typeof GLITCH_LIMITS, [number, number]][]) {
+    const value = stored?.[key];
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = Math.min(high, Math.max(low, value));
+  }
+  if (stored?.style && GLITCH_STYLES.includes(stored.style)) out.style = stored.style;
+  return out;
+}
+
+/** The default sensitivity, for code that has no settings at hand. */
+export const DEFAULT_EFFECT_INTENSITY = DEFAULT_GLITCH_SETTINGS.sensitivity;
+
+/**
+ * What is drawn at one moment, from a volume's score and the model's
+ * settings (decision 0027). The score says how badly a place is *bugged*,
+ * 0..1 — ordinary movement scores 0, the analysis counts only artefacts.
+ * Sensitivity says from which bugs it shows (at 0 only above 0.6, at 0.5
+ * from 0.3, at 1 all); strength how hard. The app computes exactly this.
+ */
+export function shownIntensity(score: number, sensitivity: number, strength = 0.5): number {
+  const level = Math.min(1, Math.max(0, sensitivity));
   const threshold = 0.6 * (1 - level);
   if (score <= threshold) return 0;
-  return Math.min(1, ((score - threshold) / (1 - threshold)) * (0.6 + 0.8 * level));
+  const gain = 0.4 + 1.2 * Math.min(1, Math.max(0, strength)) + 0.4 * (level - 0.5);
+  return Math.min(1, ((score - threshold) / (1 - threshold)) * gain);
+}
+
+/**
+ * A volume's glitch over the whole clip, one value per frame, with every
+ * setting applied — what the app plays (decision 0027):
+ *
+ * 1. `shownIntensity` per frame;
+ * 2. runs shorter than `min_duration_s` are dropped — a brush, not a bug;
+ * 3. each remaining run fades in and out over `fade_s`.
+ *
+ * Looping clips wrap: a run across the loop point is one run.
+ */
+export function glitchTimeline(volume: EffectVolume, fps: number, settings: GlitchSettings, loop: boolean): number[] {
+  const n = volume.intensity.length;
+  const shown = volume.intensity.map((score) => shownIntensity(score, settings.sensitivity, settings.strength));
+  if (n === 0) return shown;
+
+  // Runs of frames that show, found on the (possibly wrapped) timeline.
+  const minFrames = Math.max(1, Math.ceil(settings.min_duration_s * fps));
+  const on = shown.map((value) => value > 0);
+  const keep = new Array<boolean>(n).fill(false);
+  if (on.every(Boolean)) keep.fill(true);
+  else {
+    // Start from a frame that is off, so a wrapped run is walked whole.
+    const start = loop ? on.indexOf(false) : 0;
+    let run: number[] = [];
+    const flush = () => {
+      if (run.length >= minFrames) for (const f of run) keep[f] = true;
+      run = [];
+    };
+    for (let k = 0; k < n; k += 1) {
+      const f = (start + k) % n;
+      if (on[f]) run.push(f);
+      else flush();
+    }
+    flush();
+  }
+  const kept = shown.map((value, f) => (keep[f] ? value : 0));
+
+  // Fade: every frame near a glitch takes some of it, less the further off.
+  const fade = Math.round(settings.fade_s * fps);
+  if (fade === 0) return kept;
+  return kept.map((_, f) => {
+    let best = 0;
+    for (let d = -fade; d <= fade; d += 1) {
+      let g = f + d;
+      if (loop) g = ((g % n) + n) % n;
+      else if (g < 0 || g >= n) continue;
+      best = Math.max(best, (kept[g] as number) * (1 - Math.abs(d) / (fade + 1)));
+    }
+    return best;
+  });
 }
 
 /** Why a volume glitches — for the operator; the app need not care. */

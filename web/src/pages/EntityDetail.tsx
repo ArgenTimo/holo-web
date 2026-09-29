@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import type {
@@ -10,7 +10,7 @@ import type {
   ModelMetadata,
   RigDoc,
 } from '@holo/shared';
-import { DEFAULT_EFFECT_INTENSITY, formatsForKind } from '@holo/shared';
+import { formatsForKind, glitchSettings, type GlitchSettings } from '@holo/shared';
 
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -19,7 +19,8 @@ import { EntityProperties } from '../components/EntityProperties';
 import { EmbeddedAnimations } from '../components/EmbeddedAnimations';
 import { ModelScale } from '../components/ModelScale';
 import { AnimationReviewList } from '../components/AnimationReviewList';
-import { EffectList } from '../components/EffectList';
+import { EffectPanel } from '../components/EffectPanel';
+import type { EffectState } from '../components/EffectReport';
 import { ExtractClips } from '../components/ExtractClips';
 import { StatusCard } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
@@ -255,11 +256,18 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   // On from the start: the operator sees what it covers on any model, any
   // animation, without looking for the switch (the owner, 2026-09-28).
   const [previewEffects, setPreviewEffects] = useState<string[]>(['holo_glitch']);
-  // What the slider shows; the model's saved value until it is moved.
-  const [effectIntensity, setEffectIntensity] = useState<Record<string, number>>({});
-  const savedIntensity = kind === 'models' ? (entity as ModelDoc | null | undefined)?.effectIntensity : undefined;
-  const intensityOf = (effectId: string) =>
-    effectIntensity[effectId] ?? savedIntensity?.[effectId] ?? DEFAULT_EFFECT_INTENSITY;
+  // The glitch's settings as the panel shows them: the model's saved ones
+  // until a knob moves (decision 0027).
+  const savedModel = kind === 'models' ? (entity as ModelDoc | null | undefined) : undefined;
+  const savedGlitch = useMemo(
+    () => glitchSettings(savedModel?.effectSettings?.['holo_glitch'], savedModel?.effectIntensity?.['holo_glitch']),
+    [savedModel?.effectSettings, savedModel?.effectIntensity],
+  );
+  const [editedGlitch, setEditedGlitch] = useState<GlitchSettings | null>(null);
+  const glitch = editedGlitch ?? savedGlitch;
+  const [effectState, setEffectState] = useState<EffectState>({ status: 'off', progress: 0, track: null });
+  const [showZones, setShowZones] = useState(false);
+  const [panelTab, setPanelTab] = useState<'animations' | 'effects'>('animations');
   const embeddedAnimations =
     kind === 'models' && id ? allAnimations.filter((animation) => animation.sourceModelId === id) : [];
   const [guestAnimationId, setGuestAnimationId] = useState<string>('');
@@ -385,36 +393,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
 
       <StatusCard status={status} onFix={onFix} />
 
-      <section id="viewer">
-        <h3>{isModel ? 'Посмотреть модель' : 'Проверить анимацию на модели'}</h3>
-
-        {kind === 'models' && (
-          <AnimationReviewList
-            modelId={entity.id}
-            modelRigId={entity.rigId}
-            modelPublished={entity.status === 'published'}
-            animations={compatibleAnimations}
-            rigs={rigs}
-            verdicts={verdicts}
-            selectedId={guestAnimationId}
-            onSelect={setGuestAnimationId}
-          />
-        )}
-
-        {kind === 'models' && (
-          <EffectList
-            modelId={entity.id}
-            enabled={(entity as ModelDoc).enabledEffects ?? []}
-            preview={previewEffects}
-            onPreview={(effectId, on) =>
-              setPreviewEffects((current) =>
-                on ? [...new Set([...current, effectId])] : current.filter((e) => e !== effectId),
-              )
-            }
-            intensity={{ holo_glitch: intensityOf('holo_glitch') }}
-            onIntensity={(effectId, value) => setEffectIntensity((current) => ({ ...current, [effectId]: value }))}
-          />
-        )}
+      <section id="viewer" className={isModel ? 'studio' : undefined}>
+        {!isModel && <h3>Проверить анимацию на модели</h3>}
 
         {isStatic && (
           <div className="row wrap viewer-host">
@@ -494,12 +474,15 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
           </div>
         )}
 
+        {isModel && <h3 className="studio-title">Посмотреть модель</h3>}
+        <div className={isModel ? 'studio-stage' : undefined}>
         <ErrorBoundary label="Просмотр">
           <Viewer
             modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
             {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
             {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
-            effects={{ holoGlitch: previewEffects.includes('holo_glitch'), intensity: intensityOf('holo_glitch') }}
+            effects={{ holoGlitch: previewEffects.includes('holo_glitch'), settings: glitch, showZones }}
+            {...(isModel ? { onEffectState: setEffectState } : {})}
             placeholder={
               // «Ждём» only while something is actually coming (11 §11.5): a
               // failed conversion leaves the record at `error`, not `pending`.
@@ -519,6 +502,63 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
               : {})}
           />
         </ErrorBoundary>
+        </div>
+
+        {isModel && (
+          <aside className="studio-panel">
+            <div className="tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={panelTab === 'animations'}
+                className={panelTab === 'animations' ? 'on' : ''}
+                onClick={() => setPanelTab('animations')}
+              >
+                Анимации <span className="count">{compatibleAnimations.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={panelTab === 'effects'}
+                className={panelTab === 'effects' ? 'on' : ''}
+                onClick={() => setPanelTab('effects')}
+              >
+                Эффекты
+                {effectState.status === 'computing' ? (
+                  <span className="count">{Math.round(effectState.progress * 100)}%</span>
+                ) : (entity as ModelDoc).enabledEffects?.includes('holo_glitch') ? (
+                  <span className="dot" title="Включён для приложения" />
+                ) : null}
+              </button>
+            </div>
+            <div className="studio-panel-body">
+              {panelTab === 'animations' ? (
+                <AnimationReviewList
+                  modelId={entity.id}
+                  modelRigId={entity.rigId}
+                  modelPublished={entity.status === 'published'}
+                  animations={compatibleAnimations}
+                  rigs={rigs}
+                  verdicts={verdicts}
+                  selectedId={guestAnimationId}
+                  onSelect={setGuestAnimationId}
+                />
+              ) : (
+                <EffectPanel
+                  modelId={entity.id}
+                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_glitch') ?? false}
+                  preview={previewEffects.includes('holo_glitch')}
+                  onPreview={(on) => setPreviewEffects(on ? ['holo_glitch'] : [])}
+                  settings={glitch}
+                  onSettings={setEditedGlitch}
+                  state={effectState}
+                  showZones={showZones}
+                  onShowZones={setShowZones}
+                />
+              )}
+            </div>
+          </aside>
+        )}
       </section>
 
       <PublishPanel kind={kind} entity={entity} />
