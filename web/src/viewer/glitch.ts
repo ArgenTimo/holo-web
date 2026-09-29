@@ -2,8 +2,10 @@
  * The holo glitch, drawn (decision 0027).
  *
  * Inside each volume of an effect track — a sphere pinned to a bone — the
- * surface turns into a hologram: tinted, scan-lined, broken into blocks that
- * drop out and flicker, slices of it jumping sideways. Outside, the model is
+ * surface breaks up like a failing hologram: its own colours, bit-crushed
+ * and noisy, channels pulled apart band by band, fine pixels dropping out
+ * and torn blocks now and then, bugged cyan and magenta pixels mixed in,
+ * slices of it jumping sideways. Outside, the model is
  * untouched. Translucency is by dropped blocks, not by alpha blending, so the
  * material stays opaque and nothing about draw order changes.
  *
@@ -35,6 +37,7 @@ export interface GlitchUniforms {
   uGlitchIntensity: { value: number[] };
   uGlitchTime: { value: number };
   uGlitchColor: { value: THREE.Color };
+  uGlitchColor2: { value: THREE.Color };
   uGlitchOpacity: { value: number };
   uGlitchBlock: { value: number };
   uGlitchDropout: { value: number };
@@ -53,6 +56,7 @@ function createUniforms(): GlitchUniforms {
     uGlitchIntensity: { value: new Array<number>(MAX_VOLUMES).fill(0) },
     uGlitchTime: { value: 0 },
     uGlitchColor: { value: new THREE.Color(String(PARAMS['color'] ?? '#63e6ff')) },
+    uGlitchColor2: { value: new THREE.Color(String(PARAMS['color2'] ?? '#ff4fd8')) },
     uGlitchOpacity: { value: param('opacity', 0.35) },
     uGlitchBlock: { value: param('block_px', 6) },
     uGlitchDropout: { value: param('dropout', 0.35) },
@@ -117,21 +121,36 @@ const FRAGMENT = /* glsl */ `
 {
   float gm = glitchMask(vGlitchWorld);
   if (gm > 0.001) {
+    // The look is full from half strength on: a bug is covered, not hinted at.
+    float look = smoothstep(0.0, 0.35, gm);
     float tick = floor(uGlitchTime * uGlitchFlicker);
-    vec2 block = floor(gl_FragCoord.xy / uGlitchBlock);
-    // See-through: blocks, and finer pixels, drop out.
-    float dropped = gm * max(uGlitchDropout, 1.0 - uGlitchOpacity);
-    if (glitchHash(block + tick * 13.1) < dropped * 0.6) discard;
-    if (glitchHash(gl_FragCoord.xy + tick * 3.7) < dropped * 0.5) discard;
-    float scan = 0.5 + 0.5 * sin(vGlitchWorld.y * uGlitchScan * 6.2831 - uGlitchTime * 12.0);
-    vec3 holo = uGlitchColor * (0.45 + 0.75 * scan);
-    // A few blocks flash bright, a few go dark.
-    float flash = glitchHash(block * 1.7 + tick);
-    holo += flash > 0.93 ? vec3(0.7) : vec3(0.0);
-    holo *= flash < 0.05 ? 0.2 : 1.0;
-    // A glow at the heart of it, so even a faint glitch reads as one.
-    holo += uGlitchColor * 0.35 * gm;
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, holo, clamp(gm * 1.2, 0.0, 1.0));
+    vec2 px = floor(gl_FragCoord.xy / uGlitchBlock);
+    vec2 tear = floor(gl_FragCoord.xy / (uGlitchBlock * 4.0));
+    float band = floor(gl_FragCoord.y / (uGlitchBlock * 3.0));
+
+    // See-through: fine pixels drop out, now and then a torn block.
+    float dropped = look * max(uGlitchDropout, 1.0 - uGlitchOpacity);
+    if (glitchHash(px + tick * 7.3) < dropped * 0.3) discard;
+    if (glitchHash(tear + tick * 1.9) < dropped * 0.12) discard;
+
+    // The surface's own colours, bit-crushed, noisy, channels pulled apart
+    // band by band like a broken signal.
+    vec3 base = gl_FragColor.rgb;
+    vec3 crushed = floor(base * 4.0 + 0.5) / 4.0;
+    float shift = (glitchHash(vec2(band, tick)) - 0.5) * 1.4 * look;
+    crushed = vec3(crushed.r * (1.0 + shift), crushed.g * (1.0 - 0.3 * shift), crushed.b * (1.0 - shift));
+    crushed *= 0.5 + glitchHash(px * 1.31 + tick);
+    float scan = 0.7 + 0.3 * sin(vGlitchWorld.y * uGlitchScan * 6.2831 - uGlitchTime * 12.0);
+    crushed *= scan;
+
+    // Bugged hologram pixels mixed in: more of them the harder it glitches.
+    vec3 holo = glitchHash(px * 2.17 + tick * 5.1) < 0.5 ? uGlitchColor : uGlitchColor2;
+    float share = 0.35 + 0.35 * look;
+    // Holo pixels keep a trace of the surface under them: bugged, not pasted on.
+    vec3 result = glitchHash(px * 0.73 + tick * 2.3) < share ? mix(crushed, holo * (0.9 + 0.7 * scan), 0.75) : crushed;
+    // A faint sheen over all of it.
+    result = mix(result, uGlitchColor, 0.15 * look);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, result, look);
   }
 }
 `;
@@ -167,11 +186,11 @@ export class HoloGlitch {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;`,
+          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform vec3 uGlitchColor2;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;`,
         )
         .replace('#include <dithering_fragment>', FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'holo-glitch-1';
+    material.customProgramCacheKey = () => 'holo-glitch-4';
     material.needsUpdate = true;
   }
 

@@ -32,12 +32,13 @@ export const EFFECTS: readonly EffectDefinition[] = [
     name: 'Голо-глитч',
     trigger: 'deformation',
     params: {
-      /** Tint of the hologram, sRGB. */
+      /** The hologram's colours, sRGB: a share of the glitched pixels take them. */
       color: '#63e6ff',
+      color2: '#ff4fd8',
       /** Opacity of the surface at full intensity (1 — the model as is). */
       opacity: 0.35,
-      /** Side of a broken "pixel" block, in screen points. */
-      block_px: 6,
+      /** Side of a glitched pixel, in screen points; tears are 4× that. */
+      block_px: 2,
       /** Share of blocks dropped out at full intensity. */
       dropout: 0.35,
       /** How far slices of the surface jump sideways, metres. */
@@ -62,17 +63,18 @@ export const HOLO_GLITCH = 'holo_glitch';
  * Bumped whenever the analysis would give different numbers for the same
  * files: the converter recomputes every track made by an older one.
  */
-export const DEFORMATION_ALGORITHM = 3;
+export const DEFORMATION_ALGORITHM = 4;
 
 /** The model's intensity when the operator has not set one: 0..1. */
 export const DEFAULT_EFFECT_INTENSITY = 0.5;
 
 /**
  * What is drawn, from a volume's score at a moment and the model's
- * intensity (decision 0027). The score says how broken the place is, 0..1;
- * intensity says from what score the glitch shows, and how hard: at 0 only
- * a place broken beyond 0.6, faintly; at 0.5 from 0.3; at 1 from the first
- * sign of a break, at full strength. The app computes exactly this.
+ * intensity (decision 0027). The score says how badly a place is *bugged*,
+ * 0..1 — ordinary movement scores 0, the analysis counts only artefacts;
+ * intensity says from which bugs the glitch shows, and how hard: at 0 only
+ * the worst (above 0.6), faintly; at 0.5 from 0.3; at 1 every artefact, at
+ * full strength. The app computes exactly this.
  */
 export function shownIntensity(score: number, intensity: number): number {
   const level = Math.min(1, Math.max(0, intensity));
@@ -82,7 +84,7 @@ export function shownIntensity(score: number, intensity: number): number {
 }
 
 /** Why a volume glitches — for the operator; the app need not care. */
-export type DeformationReason = 'collapse' | 'stretch' | 'crease';
+export type DeformationReason = 'collapse' | 'stretch' | 'crease' | 'intersect';
 
 /**
  * A sphere pinned to a bone. Its centre is in the bone's space at bind:

@@ -48,7 +48,12 @@ function boneWord(bone: string): string {
   return side ? `${SIDES[side][gender]} ${word}` : word;
 }
 
-const REASON_WORDS = { collapse: 'схлопывается', stretch: 'растягивается', crease: 'ломается складкой' } as const;
+const REASON_WORDS = {
+  collapse: 'схлопывается',
+  stretch: 'растягивается',
+  crease: 'ломается складкой',
+  intersect: 'проходит сквозь другую часть тела',
+} as const;
 
 interface LoadedClip {
   clip: THREE.AnimationClip;
@@ -498,7 +503,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
       {holoGlitch && (
         <p className="muted small effect-report" role="status">
           {(() => {
-            if (!selected) return 'Голо-глитч включён — выберите анимацию: он появляется там, где она ломает модель.';
+            if (!selected) return 'Голо-глитч включён — выберите анимацию: он появляется только там, где она ломает модель (растяжения, схлопывания, изломы, проход сквозь тело).';
             if (effectTrack === null || effectTrack === 'computing') {
               return 'Голо-глитч: ищу места, где анимация ломает модель…';
             }
@@ -508,8 +513,8 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
             const worst = Math.max(0, ...effectTrack.volumes.map((v) => v.peak));
             if (shown.length === 0) {
               return worst > 0
-                ? `Голо-глитч: при интенсивности ${Math.round(glitchLevel * 100)}% закрывать нечего — искажения слабые (до ${Math.round(worst * 100)}%). Поднимите интенсивность, чтобы глитч закрывал и их.`
-                : 'Голо-глитч: эта анимация модель не искажает — закрывать нечего.';
+                ? `Голо-глитч: при интенсивности ${Math.round(glitchLevel * 100)}% закрывать нечего — артефакты лёгкие (до ${Math.round(worst * 100)}%). Поднимите интенсивность, чтобы глитч закрывал и их.`
+                : 'Голо-глитч: багов и артефактов в этой анимации нет — закрывать нечего. Обычное движение глитч не трогает.';
             }
             return (
               <>

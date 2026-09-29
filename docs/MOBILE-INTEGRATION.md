@@ -245,9 +245,10 @@ Symptom guide:
 ## 8. Effects: the holo glitch (decision 0027)
 
 Where an animation breaks the model — a knee collapses, a shoulder stretches,
-a joint folds — the owner wants a hologram glitch instead of the broken
-geometry. **The service finds those places; you only draw them.** You do not
-have to detect anything on the device.
+a joint folds, a hand goes through a thigh — the owner wants a hologram
+glitch instead of the broken geometry, **only there and only for such bugs:
+ordinary movement never glitches.** The service finds those places; you
+only draw them. You do not have to detect anything on the device.
 
 ### What you get
 
@@ -256,7 +257,7 @@ have to detect anything on the device.
 {
   "effects": [                       // every effect the service knows
     { "id": "holo_glitch", "name": "Голо-глитч", "trigger": "deformation",
-      "params": { "color": "#63e6ff", "opacity": 0.35, "block_px": 6, "dropout": 0.35,
+      "params": { "color": "#63e6ff", "color2": "#ff4fd8", "opacity": 0.35, "block_px": 2, "dropout": 0.35,
                   "jitter_m": 0.012, "flicker_hz": 14, "scanlines_per_m": 180, "falloff": 0.35 } }
   ],
   "models": [{
@@ -282,7 +283,7 @@ have to detect anything on the device.
       "center": [0.01, -0.02, 0.0],  // in that bone's space at bind, metres
       "radius": 0.14,                // metres
       "intensity": [0, 0, 0.3, 0.8, 1, …],   // how broken, 0..1, one per frame at fps
-      "peak": 1, "reason": "collapse"        // for people; ignore
+      "peak": 1, "reason": "collapse"        // collapse | stretch | crease | intersect; for people
     }]
   }]
 }
@@ -321,22 +322,32 @@ allows; any look that hides the broken geometry in the sphere is right:
 
 ```metal
 // p: world position, c/r/i: the volumes, time: seconds, params from the catalog
-float mask = glitchMask(p);                       // step 4
-if (mask > 0.001) {
-  float tick  = floor(time * flicker_hz);
-  float2 block = floor(screenPos.xy / block_px);
-  // translucency: drop whole blocks, and finer pixels — no alpha blending needed
-  if (hash(block + tick * 13.1) < mask * max(dropout, 1 - opacity) * 0.6) discard_fragment();
-  if (hash(screenPos.xy + tick * 3.7) < mask * max(dropout, 1 - opacity) * 0.5) discard_fragment();
-  float scan = 0.5 + 0.5 * sin(p.y * scanlines_per_m * 6.2831 - time * 12);
-  float3 holo = color * (0.45 + 0.75 * scan);
-  float flash = hash(block * 1.7 + tick);
-  holo += flash > 0.93 ? 0.7 : 0.0;               // some blocks flash
-  holo *= flash < 0.05 ? 0.2 : 1.0;               // some go dark
-  out.color.rgb = mix(out.color.rgb, holo, clamp(mask * 0.9, 0.0, 1.0));
+float gm = glitchMask(p);                          // step 4
+if (gm > 0.001) {
+  float look = smoothstep(0.0, 0.35, gm);          // full look from a third of strength
+  float tick = floor(time * flicker_hz);
+  float2 px   = floor(screenPos.xy / block_px);    // fine pixels, 2 pt
+  float2 tear = floor(screenPos.xy / (block_px * 4));
+  float band  = floor(screenPos.y / (block_px * 3));
+  // see-through: a few fine pixels and now and then a torn block drop out
+  float dropped = look * max(dropout, 1 - opacity);
+  if (hash(px + tick * 7.3)   < dropped * 0.3)  discard_fragment();
+  if (hash(tear + tick * 1.9) < dropped * 0.12) discard_fragment();
+  // the surface's OWN colours, bit-crushed, noisy, channels pulled apart per band
+  float3 c = floor(surfaceColor * 4 + 0.5) / 4;
+  float shift = (hash(float2(band, tick)) - 0.5) * 1.4 * look;
+  c = float3(c.r * (1 + shift), c.g * (1 - 0.3 * shift), c.b * (1 - shift));
+  c *= 0.5 + hash(px * 1.31 + tick);
+  float scan = 0.7 + 0.3 * sin(p.y * scanlines_per_m * 6.2831 - time * 12);
+  c *= scan;
+  // bugged hologram pixels mixed in, cyan and magenta, a trace of the surface kept
+  float3 holo = hash(px * 2.17 + tick * 5.1) < 0.5 ? color : color2;
+  if (hash(px * 0.73 + tick * 2.3) < 0.35 + 0.35 * look) c = mix(c, holo * (0.9 + 0.7 * scan), 0.75);
+  c = mix(c, color, 0.15 * look);                  // faint sheen
+  out.color.rgb = mix(surfaceColor, c, look);
 }
 // optional, vertex stage: horizontal slices jump sideways
-// slice = floor(p.y * 60); if (hash(slice, tick) > 0.55) offset.x += (hash(slice + 7, tick) − 0.5) · 2 · jitter_m · mask
+// slice = floor(p.y * 60); if (hash(slice, tick) > 0.55) offset.x += (hash(slice + 7, tick) − 0.5) · 2 · jitter_m · (0.5 + I) · gm
 ```
 
 **RealityKit:** a `CustomMaterial` surface shader can do the above; the up to

@@ -86,10 +86,32 @@ catalog as `effects[].intensity`) and what is drawn is
 One track serves every intensity; moving the slider does not recompute
 anything. `DEFORMATION_ALGORITHM` 3.
 
+## Bugs only, localised, detailed (2026-09-29, the owner)
+
+- "Only bugs and artefacts, not any movement": the analysis counts a
+  triangle from area down to 45 %, an edge 1.6× longer, a crease of 60° —
+  tuned on the UE5 superheroes, where a walk, an idle, a jog and a sit show
+  nothing at the default intensity, and a fully bent knee does. At 100 %
+  the slider still never reaches ordinary movement.
+- **One part through another** ("a hand through a leg — that zone and a
+  little more"): each frame every vertex (15 000 samples at most) looks for
+  the nearest point of a *different bone* within 4 cm that was at least
+  12 cm away in the bind shape — so an armpit, a crotch, fingers never
+  count — and is inside when it lies behind that point's surface by 1.5 cm
+  or more. Its spheres are pinned to its own bone: the hand's glitch moves
+  with the hand, the thigh's with the thigh; they are never merged across.
+- Spheres are small: places are 8 cm cells per bone, a sphere is the zone
+  plus 1.5 cm, 15 cm at most; overlapping ones of the same place merge into
+  the smallest sphere around both.
+- The look: 2-pt pixels; the surface's own colours bit-crushed, noisy,
+  channels pulled apart band by band; cyan and magenta hologram pixels mixed
+  in, keeping a trace of the surface; fine pixels and torn blocks drop out
+  for the see-through. `DEFORMATION_ALGORITHM` 4.
+
 ## Not covered
 
-- The mesh passing through itself (a forearm into the thigh): nothing local
-  to a triangle shows it.
+- A mesh through itself within one bone's area, and clothing through the
+  body on the same bone: parts are told apart by bone.
 - Thresholds are tuned on the owner's UE5 and Mixamo models; a model that
   glitches where nothing looks wrong, or the reverse, is a threshold to
   revisit — each change bumps `DEFORMATION_ALGORITHM`.

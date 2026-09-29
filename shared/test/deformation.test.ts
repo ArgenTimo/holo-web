@@ -80,27 +80,39 @@ describe('analyzeDeformation (decision 0027)', () => {
   const shownPeak = (track: ReturnType<typeof analyzeDeformation>, intensity: number) =>
     Math.max(0, ...track.volumes.flatMap((v) => v.intensity.map((score) => shownIntensity(score, intensity))));
 
-  it('scores a moderate bend of a well-weighted knee low: hidden by default, shown at full intensity', () => {
+  // Ordinary movement is not a bug: the owner wants the glitch on artefacts
+  // only (2026-09-29), whatever the intensity.
+  it('never glitches a moderate bend of a well-weighted knee, at any intensity', () => {
     const track = analyzeDeformation([leg(0.3)], bend(60));
     expect(shownPeak(track, DEFAULT_EFFECT_INTENSITY)).toBe(0);
-    expect(shownPeak(track, 1)).toBeGreaterThan(0);
+    expect(shownPeak(track, 1)).toBe(0);
   });
 
-  it('ignores a sliver whose vertices barely moved, however stretched it reads', () => {
-    // One long, hair-thin triangle on the shin: its short side doubles when
-    // the knee bends, by a fraction of a millimetre.
+  it('glitches a bend that does break the knee at the default intensity', () => {
+    expect(shownPeak(analyzeDeformation([leg(0.2)], bend(150)), DEFAULT_EFFECT_INTENSITY)).toBeGreaterThan(0.5);
+  });
+
+  it('ignores one tiny broken triangle: noise, not a visible bug', () => {
+    // A millimetre triangle beside the knee, one corner on the thigh and two
+    // on the shin: bending tears it 70× apart — and it is still a speck.
     const base = leg(0.3);
     const n = base.positions.length / 3;
-    const positions = [...base.positions, 0.07, 0.3, 0, 0.07, 0.1, 0, 0.0702, 0.2, 0];
-    const joints = [...base.joints, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0];
-    const weights = [...base.weights, 1, 0, 0, 0, 1, 0, 0, 0, 0.6, 0.4, 0, 0];
+    const positions = [...base.positions, 0.07, 0.49, 0, 0.07, 0.491, 0, 0.07, 0.49, 0.001];
+    const joints = [...base.joints, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+    const weights = [...base.weights, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
     const indices = [...(base.indices as number[]), n, n + 1, n + 2];
-    const withSliver = analyzeDeformation([{ ...base, positions, joints, weights, indices }], bend(20));
-    expect(withSliver.volumes).toEqual(analyzeDeformation([base], bend(20)).volumes);
+    const withSpeck = analyzeDeformation([{ ...base, positions, joints, weights, indices }], bend(60));
+    expect(withSpeck.volumes).toEqual(analyzeDeformation([base], bend(60)).volumes);
   });
 
-  it('puts one sphere on the knee, not one per bone', () => {
-    expect(analyzeDeformation([leg(0.2)], bend(150)).volumes).toHaveLength(1);
+  it('keeps every sphere at the knee, each small', () => {
+    const track = analyzeDeformation([leg(0.2)], bend(150));
+    for (const volume of track.volumes) {
+      // Bone space: the shin's origin is the knee; the thigh's is the foot's level.
+      const y = volume.bone === 'Shin' ? volume.center[1] : volume.center[1] - 0.5;
+      expect(Math.abs(y)).toBeLessThan(0.25);
+      expect(volume.radius).toBeLessThanOrEqual(0.15);
+    }
   });
 
   it('puts a sphere on the knee when a sharp bend collapses it', () => {
@@ -155,5 +167,85 @@ describe('shownIntensity (decision 0027)', () => {
     expect(shownIntensity(1, 1)).toBe(1);
     expect(shownIntensity(0.8, 0.5)).toBeLessThan(shownIntensity(0.8, 1));
     expect(shownIntensity(1, 0)).toBeCloseTo(0.6);
+  });
+});
+
+/**
+ * A hand passing through a thigh: two straight tubes on two bones, the thin
+ * one ("Hand") slid sideways into the thick one ("Thigh"). Nothing bends or
+ * stretches — only the passing through can glitch.
+ */
+function tube(x: number, radius: number, joint: number, vertexOffset: number) {
+  const rings = 21;
+  const sides = 16;
+  const positions: number[] = [];
+  const joints: number[] = [];
+  const weights: number[] = [];
+  const indices: number[] = [];
+  for (let r = 0; r < rings; r += 1) {
+    for (let s = 0; s < sides; s += 1) {
+      const angle = (s / sides) * Math.PI * 2;
+      positions.push(x + Math.cos(angle) * radius, 0.3 + (r / (rings - 1)) * 0.4, Math.sin(angle) * radius);
+      joints.push(joint, 0, 0, 0);
+      weights.push(1, 0, 0, 0);
+    }
+  }
+  for (let r = 0; r < rings - 1; r += 1) {
+    for (let s = 0; s < sides; s += 1) {
+      const a = vertexOffset + r * sides + s;
+      const b = vertexOffset + r * sides + ((s + 1) % sides);
+      indices.push(a, a + sides, b, b, a + sides, b + sides);
+    }
+  }
+  return { positions, joints, weights, indices };
+}
+
+function thighAndHand(): SkinnedPrimitiveInput {
+  const thigh = tube(0, 0.07, 0, 0);
+  const hand = tube(0.4, 0.03, 1, thigh.positions.length / 3);
+  return {
+    positions: [...thigh.positions, ...hand.positions],
+    indices: [...thigh.indices, ...hand.indices],
+    joints: [...thigh.joints, ...hand.joints],
+    weights: [...thigh.weights, ...hand.weights],
+    jointNames: ['Thigh', 'Hand'],
+    inverseBindMatrices: [identity(), identity()],
+    bindMatrix: identity(),
+  };
+}
+
+/** The hand slides `to` metres towards the thigh's axis over the second. */
+function slide(to: number) {
+  return {
+    clip: 'Through',
+    duration: 1,
+    fps: 15,
+    jointWorld: (time: number) =>
+      new Map<string, Mat4>([
+        ['Thigh', identity()],
+        ['Hand', compose([-to * time, 0, 0], [0, 0, 0, 1], [1, 1, 1])],
+      ]),
+  };
+}
+
+describe('analyzeDeformation — one part through another (decision 0027)', () => {
+  it('glitches the hand where it is inside the thigh, and only there', () => {
+    const track = analyzeDeformation([thighAndHand()], slide(0.4));
+
+    const through = track.volumes.filter((volume) => volume.reason === 'intersect');
+    expect(through.length).toBeGreaterThan(0);
+    for (const volume of track.volumes) expect(volume.reason).toBe('intersect');
+    const hand = through.find((volume) => volume.bone === 'Hand')!;
+    // Pinned to the hand; the zone in the thigh at the end, a little more.
+    expect(hand).toBeDefined();
+    expect(hand.radius).toBeLessThanOrEqual(0.15);
+    // Not while the hand is still outside: the first frames are clear.
+    expect(hand.intensity.slice(0, 5).every((value) => value === 0)).toBe(true);
+    expect(hand.peak).toBeGreaterThan(0.5);
+  });
+
+  it('does not glitch a hand that only comes close', () => {
+    // Stops with its surface 1 cm from the thigh's.
+    expect(analyzeDeformation([thighAndHand()], slide(0.29)).volumes).toEqual([]);
   });
 });

@@ -976,7 +976,8 @@
         "enum": [
           "collapse",
           "stretch",
-          "crease"
+          "crease",
+          "intersect"
         ],
         "description": "Why a volume glitches — for the operator; the app need not care."
       },
