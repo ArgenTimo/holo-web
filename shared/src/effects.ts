@@ -26,6 +26,19 @@ export interface EffectDefinition {
   id: string;
   name: string;
   trigger: EffectTrigger;
+  /**
+   * Who does the heavy part (decision 0031): `service` — the service computes
+   * it and serves the result (the glitch's tracks and contact points); the
+   * app only draws. `app` — a shader the app runs on its own, from settings.
+   */
+  computed_by: 'service' | 'app';
+  /**
+   * May the app's user change its look? `false`: the operator's settings on
+   * the model are final (the glitch hides bugs the service found — its
+   * thresholds are not a matter of taste). `true`: the settings are defaults
+   * the user may restyle.
+   */
+  customizable: boolean;
   /** How it looks. The app may ignore any it cannot honour. */
   params: Record<string, number | string>;
 }
@@ -36,6 +49,8 @@ export const EFFECTS: readonly EffectDefinition[] = [
     id: 'holo_glitch',
     name: 'Голо-глитч',
     trigger: 'deformation',
+    computed_by: 'service',
+    customizable: false,
     params: {
       /** The hologram's colours, sRGB: a share of the glitched pixels take them. */
       color: '#63e6ff',
@@ -60,6 +75,8 @@ export const EFFECTS: readonly EffectDefinition[] = [
     id: 'holo_rain',
     name: 'Голо-дождь',
     trigger: 'signal',
+    computed_by: 'app',
+    customizable: true,
     params: {
       /** The two hologram colours of the rain. */
       color: '#63e6ff',
@@ -80,6 +97,8 @@ export const EFFECTS: readonly EffectDefinition[] = [
     id: 'holo_shimmer',
     name: 'Голо-мерцание',
     trigger: 'always',
+    computed_by: 'app',
+    customizable: true,
     params: {
       color: '#63e6ff',
       color2: '#ff4fd8',

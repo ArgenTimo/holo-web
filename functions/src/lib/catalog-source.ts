@@ -77,8 +77,18 @@ export async function loadCatalog(
  * catalog for the wrong one and no way to notice (`decisions/0012`).
  */
 export function catalogEtag(catalogVersion: number, format?: RuntimeFormat): string {
-  return format ? `"c${catalogVersion}.${format}"` : `"c${catalogVersion}"`;
+  const tag = `c${catalogVersion}s${CATALOG_SHAPE}`;
+  return format ? `"${tag}.${format}"` : `"${tag}"`;
 }
+
+/**
+ * Revision of the catalog document's shape. `catalog_version` counts content
+ * changes; a new field in the contract (like `effects[].computed_by`,
+ * `decisions/0031`) changes the document without one, and a client holding
+ * the old ETag would get `304` and never see the field. Bump this whenever
+ * the builder's output changes shape.
+ */
+export const CATALOG_SHAPE = 2;
 
 /** One effect track as served, or `null` (decision 0027). */
 export async function loadEffectTrack(

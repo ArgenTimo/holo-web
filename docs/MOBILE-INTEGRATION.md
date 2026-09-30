@@ -142,7 +142,7 @@ files you cannot open.
 
 ### The ETag
 
-`/catalog` answers `ETag: "c4"`. With `?format=usdz` it answers `"c4.usdz"` —
+`/catalog` answers `ETag: "c4s2"` (opaque; `s2` is the catalog shape revision). With `?format=usdz` it answers `"c4s2.usdz"` —
 **the format is part of the validator**, because the two responses are different
 documents at the same `catalog_version`. Send back whichever one you received;
 do not construct it yourself.

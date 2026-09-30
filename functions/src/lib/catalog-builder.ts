@@ -368,6 +368,8 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
         id: effect.id,
         name: effect.name,
         trigger: effect.trigger,
+        computed_by: effect.computed_by,
+        customizable: effect.customizable,
         params: { ...effect.params },
       })),
     },

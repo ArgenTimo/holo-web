@@ -38,3 +38,4 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0028](0028-contact-glitch.md) | The glitch where the model touches the real world: contact points precomputed, contact computed live | 2026-09-29 |
 | [0029](0029-holo-rain.md) | The holo rain: micro glitches on what faces up, turned on by the app's signal | 2026-09-29 |
 | [0030](0030-holo-shimmer.md) | The holo shimmer: a quiet hologram, glitter, a glitch band sweeping down — always on when enabled | 2026-09-29 |
+| [0031](0031-effects-contract-with-the-app.md) | The effects contract with the app: `computed_by` / `customizable`, only verified animations, the ETag's shape revision | 2026-09-29 |

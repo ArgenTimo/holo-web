@@ -488,6 +488,9 @@ describe('buildCatalog — effects (decision 0027)', () => {
     const { catalog } = build();
     expect(catalog.effects.map((effect) => effect.id)).toEqual(['holo_glitch', 'holo_rain', 'holo_shimmer']);
     expect(catalog.effects[2]).toMatchObject({ trigger: 'always' });
+    // Decision 0031: who computes it, and whether the app's user may restyle it.
+    expect(catalog.effects[0]).toMatchObject({ computed_by: 'service', customizable: false });
+    expect(catalog.effects[1]).toMatchObject({ computed_by: 'app', customizable: true });
     expect(catalog.effects[1]).toMatchObject({ trigger: 'signal' });
     expect(catalog.effects[0]).toMatchObject({ trigger: 'deformation', params: { color: expect.any(String) } });
   });

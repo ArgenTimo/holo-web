@@ -81,6 +81,13 @@ export interface CatalogEffect {
   name: string;
   /** What makes it appear; `deformation` — where an animation breaks the mesh. */
   trigger: string;
+  /**
+   * `service` — computed by the service (tracks, contact points), the app
+   * draws; `app` — a shader the app runs from settings (decision 0031).
+   */
+  computed_by: string;
+  /** May the app's user restyle it? `false` — the operator's settings are final. */
+  customizable: boolean;
   /** How it looks; the app may ignore any it cannot honour. */
   params: Record<string, number | string>;
 }

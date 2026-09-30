@@ -160,7 +160,7 @@ are support and diagnostics.
 
 | Resource | Header | Behaviour |
 |---|---|---|
-| `/catalog` | `ETag: "c17"`, or `"c17.usdz"` with `?format=usdz` | `If-None-Match` equal → `304` with empty body |
+| `/catalog` | `ETag: "c17s2"`, or `"c17s2.usdz"` with `?format=usdz` (`s2` — catalog shape revision, decision 0031; the value is opaque) | `If-None-Match` equal → `304` with empty body |
 | `/files/...` | `ETag` = content hash, `Cache-Control: public, max-age=31536000, immutable` | Safe to cache forever: published paths never change. `Content-Type`: `model/gltf-binary`, `model/vnd.usdz+zip`, `application/octet-stream` (`.fbx`), `application/zip` (`.obj.zip`), `image/png` |
 | everything else | `Cache-Control: no-cache` | |
 

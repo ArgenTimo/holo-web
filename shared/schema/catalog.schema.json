@@ -592,6 +592,14 @@
           "type": "string",
           "description": "What makes it appear; `deformation` — where an animation breaks the mesh."
         },
+        "computed_by": {
+          "type": "string",
+          "description": "`service` — computed by the service (tracks, contact points), the app draws; `app` — a shader the app runs from settings (decision 0031)."
+        },
+        "customizable": {
+          "type": "boolean",
+          "description": "May the app's user restyle it? `false` — the operator's settings are final."
+        },
         "params": {
           "type": "object",
           "additionalProperties": {
@@ -607,6 +615,8 @@
         "id",
         "name",
         "trigger",
+        "computed_by",
+        "customizable",
         "params"
       ],
       "description": "An effect the app draws over models (decision 0027). The app keys its renderer off `id` and skips an id it does not know."
