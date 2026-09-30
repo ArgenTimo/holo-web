@@ -894,6 +894,17 @@ table.queue input, table.queue select { width: 100%; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
 .review-name:hover { color: var(--accent); background: none; }
+.review-note { padding: 6px 8px; list-style: none; }
+.review-foreign { margin-top: 8px; }
+.review-foreign-toggle {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  background: none; border: 1px dashed var(--border); border-radius: 6px;
+  color: var(--muted); padding: 6px 8px; text-align: left; cursor: pointer;
+}
+.review-foreign-toggle:hover { color: var(--text); background: none; }
+.review-foreign.open .review-foreign-toggle { border-style: solid; border-radius: 6px 6px 0 0; border-bottom: 0; }
+.review-foreign.open ul { border-radius: 0 0 6px 6px; }
+.review-foreign-toggle .count { margin-left: auto; font-size: 12px; }
 .verdict {
   flex: none; width: 24px; height: 24px; padding: 0; line-height: 22px;
   font-size: 13px; border-radius: 50%;

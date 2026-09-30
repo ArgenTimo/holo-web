@@ -304,6 +304,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   );
   const embeddedAnimations =
     kind === 'models' && id ? allAnimations.filter((animation) => animation.sourceModelId === id) : [];
+  const nativeAnimationIds = useMemo(() => new Set(embeddedAnimations.map((animation) => animation.id)), [embeddedAnimations]);
   const [guestAnimationId, setGuestAnimationId] = useState<string>('');
   const guestAnimation = compatibleAnimations.find((animation) => animation.id === guestAnimationId);
   const guestUrl = useStorageUrl(guestAnimation?.draftFiles.canonical?.path);
@@ -572,6 +573,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
                   modelRigId={entity.rigId}
                   modelPublished={entity.status === 'published'}
                   animations={compatibleAnimations}
+                  nativeIds={nativeAnimationIds}
                   rigs={rigs}
                   verdicts={verdicts}
                   selectedId={guestAnimationId}
