@@ -17,7 +17,7 @@ import {
 import { jobFormatsDisagree } from './config';
 import type { PipelineDeps } from './pipeline';
 import { runJob } from './pipeline';
-import { claimNextJob, completeJob, failJob, reclaimExpiredLeases } from './queue';
+import { CONVERSION_JOBS, claimNextJob, completeJob, failJob, reclaimExpiredLeases } from './queue';
 import { sweepEffectTracks } from './effect-sweep';
 import { readStoredBytes } from './storage';
 
@@ -136,7 +136,16 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
         }
 
         const started = Date.now();
-        const result = await runJob(deps, job);
+        const jobRef = db.collection(CONVERSION_JOBS).doc(job.id);
+        const result = await runJob(
+          {
+            ...deps,
+            stage: async (stage) => {
+              await jobRef.update({ progress: { stage, stageStartedAt: Timestamp.now() } });
+            },
+          },
+          job,
+        );
         const seconds = ((Date.now() - started) / 1000).toFixed(1);
 
         if (result.ok) {

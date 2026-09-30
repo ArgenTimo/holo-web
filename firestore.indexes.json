@@ -19,6 +19,15 @@
       ]
     },
     {
+      "//": "The jobs page: the latest finished jobs, for «готово» and the time estimates.",
+      "collectionGroup": "conversionJobs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "finishedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "//": "The catalog reads published entities only (05 §5.2).",
       "collectionGroup": "models",
       "queryScope": "COLLECTION",

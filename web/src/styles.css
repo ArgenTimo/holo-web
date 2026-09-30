@@ -838,6 +838,31 @@ table.queue input, table.queue select { width: 100%; }
 .toast-action { margin: 0; white-space: nowrap; font-weight: 600; }
 
 /* Failures behind the header's «не получилось» (Jobs). */
+/* The jobs page */
+.jobs-page section { margin-bottom: 24px; }
+.jobs-page h3 { margin: 0 0 8px; }
+.job-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.job-row {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+}
+.job-row.running { grid-template-columns: 1fr auto; border-color: var(--accent); }
+.job-row .job-bar, .job-row .job-stage { grid-column: 1 / -1; }
+.job-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-title a { color: var(--text); text-decoration: none; }
+.job-title a:hover { color: var(--accent); }
+.job-place { font-size: 12px; color: var(--muted); min-width: 18px; text-align: center; }
+.job-place.ok { color: var(--ok, #3ddc97); }
+.job-bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.job-bar-fill {
+  height: 100%; border-radius: 4px; transition: width 0.5s linear;
+  background: linear-gradient(90deg, var(--accent), #8fc0ff, var(--accent)); background-size: 200% 100%;
+  animation: job-shine 1.6s linear infinite;
+}
+.job-bar.waiting { height: 4px; background: repeating-linear-gradient(90deg, rgba(255,255,255,0.08) 0 8px, transparent 8px 16px); }
+.job-stage { display: flex; justify-content: space-between; gap: 12px; }
+@keyframes job-shine { from { background-position: 200% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .job-bar-fill { animation: none; transition: none; } }
 .failed-jobs { list-style: none; padding: 0; display: grid; gap: 12px; }
 .failed-jobs .log { max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 

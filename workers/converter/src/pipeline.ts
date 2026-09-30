@@ -19,6 +19,7 @@ import {
   type ConversionJobDoc,
   type EntityKind,
   type FileRef,
+  type JobStageId,
   type ModelDoc,
   type RigDoc,
   type RuntimeFormat,
@@ -80,6 +81,13 @@ function logOf(run: BlenderRun): { stdout: string; stderr: string } {
 export interface PipelineDeps {
   db: Firestore;
   config: ConverterConfig;
+  /** Told as the job enters each stage, for the console's progress bars. */
+  stage?: (id: JobStageId) => Promise<void>;
+}
+
+async function enter(deps: PipelineDeps, id: JobStageId): Promise<void> {
+  // A progress write that fails must not fail the job.
+  await deps.stage?.(id).catch((error: unknown) => console.warn(`[converter] прогресс не записан (${id})`, error));
 }
 
 /**
@@ -118,6 +126,7 @@ async function produceOutputs(
       );
     }
 
+    await enter(deps, `format:${format}`);
     const localPath = join(workDir, outputFilename(job.entityType, format));
     // obj is written into a directory — the .obj, its .mtl and the textures —
     // and packed into `localPath` below; the others are one file each.
@@ -214,6 +223,7 @@ async function finishWithCanonical(
     ? (normalizeRun.result['dropped_objects'] as JobSuccess['droppedObjects'])
     : null;
 
+  await enter(deps, 'upload');
   const canonicalUploaded = await uploadFile(
     canonicalLocal,
     draftPath(job, canonicalFilename(job.entityType)),
@@ -230,6 +240,7 @@ async function finishWithCanonical(
     };
   }
 
+  await enter(deps, 'inspect');
   const bytes = await readStoredBytes(canonicalRef.path);
   const inspection = await inspectGlb(bytes);
 
@@ -311,6 +322,7 @@ async function finishWithCanonical(
     // Read back: the operator may have picked a rig while this job ran.
     const after = await deps.db.collection('models').doc(job.entityId).get();
     const finalRigId = (after.get('rigId') as string | null) ?? null;
+    await enter(deps, 'clips');
     const queued = await extractEmbeddedClips(
       deps.db,
       { id: job.entityId, rigId: finalRigId, canonicalPath: canonicalRef.path },
@@ -338,6 +350,7 @@ export async function runNormalizeJob(
 ): Promise<JobResult> {
   return withWorkspace(async (dir) => {
     const sourceLocal = join(dir, `source.${job.sourceFormat}`);
+    await enter(deps, 'download');
     await downloadToFile(job.sourcePath, sourceLocal);
 
     let modelPath = sourceLocal;
@@ -354,6 +367,7 @@ export async function runNormalizeJob(
 
     if (job.sourceFormat === 'zip' || job.sourceFormat === 'rar' || job.sourceFormat === '7z') {
       const unpackDir = join(dir, 'unpacked');
+      await enter(deps, 'unpack');
       try {
         const archive = await extractArchive(
           sourceLocal,
@@ -384,6 +398,7 @@ export async function runNormalizeJob(
     }
 
     const canonicalLocal = join(dir, canonicalFilename(job.entityType));
+    await enter(deps, 'normalize');
     const run = await runBlender({
       blenderBin: deps.config.blenderBin,
       scriptsDir: deps.config.blenderScriptsDir,
@@ -436,6 +451,7 @@ export async function runRegenerateJob(
 ): Promise<JobResult> {
   return withWorkspace(async (dir) => {
     const canonicalLocal = join(dir, canonicalFilename(job.entityType));
+    await enter(deps, 'download');
     await downloadToFile(job.sourcePath, canonicalLocal);
 
     return finishWithCanonical(deps, job, canonicalLocal, dir, [], null);
@@ -449,9 +465,11 @@ export async function runExtractClipJob(
 ): Promise<JobResult> {
   return withWorkspace(async (dir) => {
     const sourceLocal = join(dir, 'source.glb');
+    await enter(deps, 'download');
     await downloadToFile(job.sourcePath, sourceLocal);
 
     const canonicalLocal = join(dir, canonicalFilename(job.entityType));
+    await enter(deps, 'extract');
     const run = await runBlender({
       blenderBin: deps.config.blenderBin,
       scriptsDir: deps.config.blenderScriptsDir,

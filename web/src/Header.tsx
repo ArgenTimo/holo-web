@@ -46,6 +46,7 @@ export function Header() {
         <NavLink to="/" end>
           Библиотека
         </NavLink>
+        <NavLink to="/jobs">Конвертация</NavLink>
         <NavLink to="/upload" className="nav-cta">
           Загрузить
         </NavLink>
@@ -54,7 +55,7 @@ export function Header() {
       <span className="spacer" />
 
       {counts.total > 0 && (
-        <NavLink to={counts.failed > 0 ? '/jobs' : '/'} className={counts.failed > 0 ? 'pill danger' : 'pill busy'}>
+        <NavLink to="/jobs" className={counts.failed > 0 ? 'pill danger' : 'pill busy'}>
           {counts.running > 0 && <span className="spinner" aria-hidden />}
           {[
             counts.running > 0 ? `конвертируется: ${counts.running}` : null,

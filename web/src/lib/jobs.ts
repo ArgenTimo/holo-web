@@ -5,7 +5,7 @@
  * needs the counts — both from one subscription rather than one per card.
  */
 
-import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
 
 import type { ConversionJobDoc } from '@holo/shared';
@@ -70,4 +70,43 @@ export function countJobs(jobs: ConversionJobDoc[]): JobCounts {
     else if (job.status === 'failed') counts.failed += 1;
   }
   return counts;
+}
+
+/** The latest finished jobs, newest first — for «готово» and the time estimates. */
+export function useRecentDoneJobs(enabled: boolean, count = 40): ConversionJobDoc[] {
+  const [jobs, setJobs] = useState<ConversionJobDoc[]>([]);
+
+  useEffect(() => {
+    if (!enabled) {
+      setJobs([]);
+      return;
+    }
+    return onSnapshot(
+      query(collection(db, 'conversionJobs'), where('status', '==', 'done'), orderBy('finishedAt', 'desc'), limit(count)),
+      (snapshot) => setJobs(snapshot.docs.map((d) => ({ ...(d.data() as ConversionJobDoc), id: d.id }))),
+      (error) => {
+        console.error('[jobs] done', error);
+        setJobs([]);
+      },
+    );
+  }, [enabled, count]);
+
+  return jobs;
+}
+
+/** Seconds a finished job took, or null. */
+export function jobSeconds(job: ConversionJobDoc): number | null {
+  if (!job.startedAt || !job.finishedAt) return null;
+  return Math.max(0, (job.finishedAt.toMillis() - job.startedAt.toMillis()) / 1000);
+}
+
+/** Median duration of recent finished jobs of this mode, or null with too few to say. */
+export function typicalSeconds(done: ConversionJobDoc[], mode: ConversionJobDoc['mode']): number | null {
+  const times = done
+    .filter((job) => job.mode === mode)
+    .map(jobSeconds)
+    .filter((s): s is number => s !== null)
+    .sort((a, b) => a - b);
+  if (times.length < 2) return null;
+  return times[Math.floor(times.length / 2)] as number;
 }

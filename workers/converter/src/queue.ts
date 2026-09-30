@@ -151,6 +151,8 @@ export async function claimNextJob(
         lastWorkerId: options.workerId,
         startedAt: now,
         leaseExpiresAt: Timestamp.fromMillis(now.toMillis() + options.leaseSeconds * 1000),
+        // A retry starts from the beginning; the bar must too.
+        progress: null,
       };
       tx.update(candidate.ref, update);
       return { ...job, ...update, id: candidate.id };

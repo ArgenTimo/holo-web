@@ -8,6 +8,7 @@
 
 import type { AnimationCategory, ModelKind, RuntimeFormat } from './catalog';
 import type { IssueSeverity, ValidationCode, ValidationStatus } from './validation';
+import type { JobProgress } from './job-progress';
 
 /**
  * The structural part of a Firestore `Timestamp` that both SDKs provide.
@@ -389,6 +390,8 @@ export interface ConversionJobDoc {
   queuedAt: TimestampLike;
   startedAt: TimestampLike | null;
   finishedAt: TimestampLike | null;
+  /** The stage a running job is in, for the progress bars (`job-progress.ts`). */
+  progress?: JobProgress | null;
 }
 
 /** Neutral pre-MVP default (01 §1.5). `DEFAULT_CAPABILITIES` lives with the
