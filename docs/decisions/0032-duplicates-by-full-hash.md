@@ -24,7 +24,14 @@ A duplicate is the same bytes, SHA-256 over all of them (`shared/src/dedup.ts`):
 - **An upload**: the source file's hash plus which asset of it the record is
   (`archiveEntry`). An archive of several models is one file behind several
   records on purpose; those are not copies of one another.
-- **A clip inside a model**: the extracted clip's canonical GLB.
+- **A clip inside a model**: its content hash (`workers/converter/src/clip-hash.ts`)
+  — SHA-256 over every byte of the clip's animation data, channel by channel:
+  target bone, property, interpolation, keyframe times and values. The clip's
+  name is left out («mixamo.com» in one file is «Idle» in another). It is
+  taken from the normalised file the clip sits in — the model's canonical GLB
+  for an embedded clip, the animation's own for an upload — because
+  extraction re-bakes the keys and its output does not hash the same. Stored
+  as `clipHash`. The extracted clip's GLB is compared too, as a fallback.
 
 Where it is checked:
 
@@ -36,8 +43,12 @@ Where it is checked:
    outside a secure context, or two copies may race): a duplicate is
    recorded with `validation.error` `DUPLICATE` and `duplicateOf`, and is not
    converted.
-3. **The converter**, extracting a model's clips: a clip that another record
-   already is, byte for byte, is not kept as a second record. The existing
+3. **The converter**, converting a model, hashes each clip before anything
+   is extracted: a clip the library has gets no record and no Blender run —
+   the existing animation is linked to the model. An uploaded animation whose
+   clip is already there is marked `DUPLICATE`. After extraction, a clip
+   whose GLB is another record's, byte for byte, is not kept as a second
+   record either. The existing
    animation gets the model in `alsoInModelIds`; the model's «родные» list
    shows it. Only a record this extraction just created is merged away — one
    that existed may carry the operator's verdicts.

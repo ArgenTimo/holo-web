@@ -31,6 +31,7 @@ import { chooseRig, extractEmbeddedClips, type RigChoice } from './adopt';
 
 import { describeBlenderFailure, runBlender, type BlenderRun } from './blender';
 import { mergeDuplicateClip } from './clip-dedup';
+import { clipHashesOfGlb } from './clip-hash';
 import type { ConverterConfig } from './config';
 import { inspectGlb, toAnimationMetadata, toModelMetadata } from './gltf-metadata';
 import { CONTENT_TYPES, downloadToFile, readStoredBytes, uploadFile } from './storage';
@@ -256,6 +257,10 @@ async function finishWithCanonical(
   await enter(deps, 'inspect');
   const bytes = await readStoredBytes(canonicalRef.path);
   const inspection = await inspectGlb(bytes);
+  // Clips by content (decision 0032): a model's, to skip the ones the library
+  // has; an uploaded animation's, to find it is one already there. An
+  // extracted clip keeps the hash its model's file gave it.
+  const hashes = job.mode === 'normalize' && inspection.ok ? await clipHashesOfGlb(bytes) : new Map<string, string>();
 
   const entitySnapshot = await deps.db
     .collection(collectionFor(job.entityType))
@@ -310,6 +315,33 @@ async function finishWithCanonical(
       : toAnimationMetadata(inspection.inspection)
     : null;
 
+  const extra: Record<string, unknown> = {};
+  let finalValidation = validation;
+  if (job.mode === 'normalize' && job.entityType === 'animations') {
+    const hash = hashes.values().next().value ?? null;
+    extra['clipHash'] = hash;
+    extra['duplicateOf'] = null;
+    if (hash) {
+      const same = await deps.db.collection('animations').where('clipHash', '==', hash).get();
+      const original = same.docs.find((doc) => doc.id !== job.entityId && !doc.get('duplicateOf'));
+      if (original) {
+        extra['duplicateOf'] = original.id;
+        finalValidation = {
+          status: 'error',
+          issues: [
+            {
+              code: 'DUPLICATE',
+              severity: 'error',
+              message: `Эта анимация уже есть: «${original.get('name') as string}» (${original.id}) — тот же клип, байт в байт. Удалите эту запись.`,
+            },
+            ...validation.issues,
+          ],
+          checkedAt: validation.checkedAt,
+        };
+      }
+    }
+  }
+
   const written = await writeDraft(
     deps.db,
     job,
@@ -317,7 +349,8 @@ async function finishWithCanonical(
       'draftFiles.canonical': canonicalRef,
       'draftFiles.outputs': produced.outputs,
       metadata,
-      validation,
+      validation: finalValidation,
+      ...extra,
     },
     adopt,
     inspection.ok ? inspection.inspection.boneNames : null,
@@ -341,6 +374,7 @@ async function finishWithCanonical(
       { id: job.entityId, rigId: finalRigId, canonicalPath: canonicalRef.path },
       inspection.inspection.clips.map((clip) => clip.name),
       deps.config.outputFormats,
+      hashes,
     );
     if (queued > 0) console.log(`[converter] ${job.id}: встроенных клипов в анимации: ${queued}`);
   }

@@ -299,6 +299,13 @@ export interface AnimationDoc {
    * (`dedup.ts`): one record for the clip, linked to each of them.
    */
   alsoInModelIds?: string[];
+  /**
+   * The clip's content hash as it sits in a normalised file — its source
+   * model's canonical GLB for an extracted clip, its own for an upload
+   * (`clip-hash.ts`, decision 0032). The same motion in two files, the same
+   * hash, whatever the clip is called.
+   */
+  clipHash?: string | null;
   minAppVersion: string;
   createdAt: TimestampLike;
   updatedAt: TimestampLike;

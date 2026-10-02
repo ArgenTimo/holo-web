@@ -150,6 +150,27 @@ describe.skipIf(!running)('adopt', () => {
       expect(after[0]!.currentUploadId).not.toBe(first!.currentUploadId);
     });
 
+    // Decision 0032: a clip the library has, by content hash, is linked — no
+    // record, no Blender run.
+    it('links a clip the library already has instead of extracting it', async () => {
+      await db.collection('animations').doc('anim_known').set({ name: 'Idle', sourceModelId: 'mdl_other', clipHash: 'sha256:idle' });
+
+      const queued = await extractEmbeddedClips(db, MODEL, ['Idle', 'Wave'], ['glb'], new Map([['Idle', 'sha256:idle'], ['Wave', 'sha256:wave']]));
+
+      expect(queued).toBe(1);
+      expect((await linked()).map((a) => [a.sourceClipName, a.clipHash])).toEqual([['Wave', 'sha256:wave']]);
+      const known = (await db.collection('animations').doc('anim_known').get()).data();
+      expect(known?.['alsoInModelIds']).toEqual([MODEL.id]);
+      expect((await db.collection(CONVERSION_JOBS).get()).docs.map((d) => d.get('clipName'))).toEqual(['Wave']);
+    });
+
+    // Its own record for the clip stays its own, re-extracted as before.
+    it('keeps re-extracting a clip the model already has a record of', async () => {
+      await extractEmbeddedClips(db, MODEL, ['Idle'], ['glb'], new Map([['Idle', 'sha256:idle']]));
+      expect(await extractEmbeddedClips(db, MODEL, ['Idle'], ['glb'], new Map([['Idle', 'sha256:idle']]))).toBe(1);
+      expect(await linked()).toHaveLength(1);
+    });
+
     it('steps around a command another animation on the rig already has', async () => {
       await db.collection('animations').doc('anim_other').set({ rigId: 'rig_x', command: 'idle' });
 

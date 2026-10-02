@@ -10,7 +10,7 @@
  * skeleton can play them.
  */
 
-import { Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
 
 import {
   commandsForClips,
@@ -105,12 +105,45 @@ export async function extractEmbeddedClips(
   model: { id: string; rigId: string | null; canonicalPath: string },
   clipNames: readonly string[],
   formats: readonly RuntimeFormat[],
+  /** Each clip's content hash (clip-hash.ts); a clip the library has is linked, not extracted. */
+  hashes: ReadonlyMap<string, string> = new Map(),
 ): Promise<number> {
   if (clipNames.length === 0) return 0;
   const now = Timestamp.now();
 
   const linked = await db.collection('animations').where('sourceModelId', '==', model.id).get();
   const byClip = new Map(linked.docs.map((doc) => [doc.get('sourceClipName') as string, doc]));
+
+  // Clips the library already has, by hash (decision 0032): this model is
+  // linked to them, and no record or Blender run is spent on a copy. Only a
+  // clip the model has no record of its own for — a re-upload keeps its own.
+  const existingByHash = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+  for (const hash of new Set(hashes.values())) {
+    const same = await db.collection('animations').where('clipHash', '==', hash).get();
+    const original = same.docs.find((doc) => !doc.get('duplicateOf'));
+    if (original) existingByHash.set(hash, original);
+  }
+  const fresh: string[] = [];
+  const reuse = db.batch();
+  let reused = 0;
+  for (const clip of clipNames) {
+    const hash = hashes.get(clip);
+    const existing = hash ? existingByHash.get(hash) : undefined;
+    if (existing && !byClip.has(clip)) {
+      if (existing.get('sourceModelId') !== model.id) {
+        reuse.update(existing.ref, { alsoInModelIds: FieldValue.arrayUnion(model.id) });
+      }
+      reused += 1;
+      continue;
+    }
+    fresh.push(clip);
+  }
+  if (reused > 0) {
+    await reuse.commit();
+    console.log(`[converter] ${model.id}: клипов уже в библиотеке — ${reused}, привязаны к модели без извлечения`);
+  }
+  clipNames = fresh;
+  if (clipNames.length === 0) return 0;
 
   const taken = new Set<string>();
   if (model.rigId) {
@@ -136,6 +169,7 @@ export async function extractEmbeddedClips(
         rigId: model.rigId,
         currentUploadId: uploadId,
         validation: { status: 'pending', issues: [], checkedAt: now },
+        clipHash: hashes.get(clip) ?? null,
         updatedAt: now,
       });
     } else {
@@ -151,6 +185,7 @@ export async function extractEmbeddedClips(
           now,
         ),
         currentUploadId: uploadId,
+        clipHash: hashes.get(clip) ?? null,
       } satisfies Stored<AnimationDoc>);
     }
 
