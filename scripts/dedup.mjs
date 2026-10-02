@@ -29,9 +29,10 @@ if (!/^(127\.0\.0\.1|localhost):/.test(process.env.FIRESTORE_EMULATOR_HOST)) {
 const { initializeApp } = require('firebase-admin/app');
 const { FieldValue, getFirestore } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
-const { clipModels, clipKey, planDuplicates, reviewId, sourceKey } = require('@holo/shared');
+const { clipKey, planDuplicates, sourceKey } = require('@holo/shared');
 // Built by `npm run build:converter`.
 const { clipHashesOfGlb } = require('../workers/converter/lib/clip-hash.js');
+const { applyDuplicatePlan, planAllDuplicates } = require('../workers/converter/lib/dedup-merge.js');
 
 const APPLY = process.argv.includes('--apply');
 const PROJECT = process.env.GCLOUD_PROJECT ?? 'demo-holo-web';
@@ -113,89 +114,11 @@ if (!APPLY) {
   process.exit(0);
 }
 
-let catalogTouched = false;
-
+// Hashes first, so the plan applied below — read again from the database —
+// sees them; the plan and the merge are the worker's own (dedup-merge.ts).
 for (const [id, hash] of newClipHashes) {
   if (!dropped.has(id)) await db.collection('animations').doc(id).update({ clipHash: hash });
 }
-
-/** Moves verdicts given to `from` onto `to`, where `to` has none for that pair. */
-async function moveReviews(field, from, to) {
-  const theirs = reviews.filter((r) => r[field] === from);
-  for (const r of theirs) {
-    const modelId = field === 'modelId' ? to : r.modelId;
-    const animationId = field === 'animationId' ? to : r.animationId;
-    const targetId = reviewId(modelId, animationId);
-    const target = await db.collection('animationReviews').doc(targetId).get();
-    const batch = db.batch();
-    if (!target.exists || target.get('verdict') == null) {
-      batch.set(db.collection('animationReviews').doc(targetId), { ...r, id: targetId, modelId, animationId });
-      if (r.verdict) catalogTouched = true;
-    }
-    batch.delete(db.collection('animationReviews').doc(r.id));
-    await batch.commit();
-  }
-}
-
-async function deleteKeyed(collection, field, id) {
-  const snap = await db.collection(collection).where(field, '==', id).get();
-  for (const doc of snap.docs) await doc.ref.delete();
-}
-
-// Animations first: a dropped model's clips are then already merged.
-for (const group of animationPlans) {
-  const keep = group.keep;
-  const keepRef = db.collection('animations').doc(keep.id);
-  for (const copy of group.drop) {
-    const carriers = clipModels(copy).filter((m) => m !== keep.sourceModelId);
-    const update = {};
-    if (carriers.length) update.alsoInModelIds = FieldValue.arrayUnion(...carriers);
-    if (copy.favorite) update.favorite = true;
-    if (!keep.sourceModelId && copy.sourceModelId) {
-      update.sourceModelId = copy.sourceModelId;
-      update.sourceClipName = copy.sourceClipName ?? null;
-    }
-    if (Object.keys(update).length) await keepRef.update(update);
-    await moveReviews('animationId', copy.id, keep.id);
-    const defaults = await db.collection('models').where('defaultAnimationId', '==', copy.id).get();
-    for (const m of defaults.docs) await m.ref.update({ defaultAnimationId: keep.id });
-    await deleteKeyed('effectTracks', 'animationId', copy.id);
-    await db.collection('animations').doc(copy.id).delete();
-    console.log(`удалена анимация ${name(copy)} → ${keep.id}`);
-  }
-}
-
-for (const group of modelPlan) {
-  const keep = group.keep;
-  for (const copy of group.drop) {
-    // The same file: its clips are the kept model's clips.
-    const own = await db.collection('animations').where('sourceModelId', '==', copy.id).get();
-    for (const a of own.docs) {
-      const others = (a.get('alsoInModelIds') ?? []).filter((m) => m !== keep.id && m !== copy.id);
-      await a.ref.update({ sourceModelId: keep.id, alsoInModelIds: others });
-    }
-    const carried = await db.collection('animations').where('alsoInModelIds', 'array-contains', copy.id).get();
-    for (const a of carried.docs) {
-      const ids = (a.get('alsoInModelIds') ?? []).filter((m) => m !== copy.id);
-      if (a.get('sourceModelId') !== keep.id && !ids.includes(keep.id)) ids.push(keep.id);
-      await a.ref.update({ alsoInModelIds: ids });
-    }
-    if (copy.favorite) await db.collection('models').doc(keep.id).update({ favorite: true });
-    await moveReviews('modelId', copy.id, keep.id);
-    await deleteKeyed('effectTracks', 'modelId', copy.id);
-    await db.collection('contactPoints').doc(copy.id).delete();
-    await db.collection('models').doc(copy.id).delete();
-    console.log(`удалена модель ${name(copy)} → ${keep.id}`);
-  }
-}
-
-// A verdict moved onto a published pair can change the catalog.
-if (catalogTouched) {
-  const meta = db.collection('meta').doc('catalog');
-  await db.runTransaction(async (tx) => {
-    const snap = await tx.get(meta);
-    tx.set(meta, { version: (snap.get('version') ?? 0) + 1, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  });
-  console.log('Вердикты перенесены — версия каталога поднята.');
-}
+const done = await applyDuplicatePlan(db, await planAllDuplicates(db));
+for (const line of done) console.log(`удалена ${line}`);
 console.log('Готово.');

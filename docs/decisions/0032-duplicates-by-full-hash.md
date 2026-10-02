@@ -53,6 +53,12 @@ Where it is checked:
    shows it. Only a record this extraction just created is merged away — one
    that existed may carry the operator's verdicts.
 
+**After every job, and once a minute when idle, the converter merges full
+duplicates itself** (`workers/converter/src/dedup-merge.ts`, the owner,
+2026-10-02): the same plan and merge as `npm run dedup`, unattended. More
+than 20 copies at once is not routine — a bug, or a mass re-upload — and is
+logged and left to a person.
+
 **`npm run dedup`** merges the copies that exist: a plan by default, `--apply`
 to do it. In each group the record that stays is the published one, then the
 one with verdicts, favourite, thumbnail, then the oldest; the others, if never

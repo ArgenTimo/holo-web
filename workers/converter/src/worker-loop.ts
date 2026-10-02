@@ -18,6 +18,7 @@ import { jobFormatsDisagree } from './config';
 import type { PipelineDeps } from './pipeline';
 import { runJob } from './pipeline';
 import { CONVERSION_JOBS, claimNextJob, completeJob, failJob, reclaimExpiredLeases } from './queue';
+import { sweepDuplicates } from './dedup-merge';
 import { sweepEffectTracks } from './effect-sweep';
 import { readStoredBytes } from './storage';
 
@@ -38,9 +39,14 @@ export interface WorkerLoopOptions {
    * The stand's worker does; the format matrix's does not.
    */
   effects?: boolean;
+  /** Merge full duplicates after each job (decision 0032). */
+  dedup?: boolean;
 }
 
 /** How often an idle worker looks for stale effect tracks. */
+/** How often an idle worker looks for full duplicates. */
+const DEDUP_IDLE_MS = 60_000;
+
 const EFFECT_SWEEP_MS = 5000;
 
 export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptions): Promise<void> {
@@ -55,6 +61,8 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
   let lastBeat = 0;
   let reportedStale: string | null = null;
   let lastSweep = 0;
+  let lastDedup = 0;
+  let jobJustFinished = false;
 
   async function beat(staleReason: string | null): Promise<void> {
     if (!options.status) return;
@@ -97,6 +105,14 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
         if (staleReason !== null) {
           await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
           continue;
+        }
+
+        // Full duplicates, after every job and once a minute when idle — an
+        // upload refused at intake leaves a record but no job (decision 0032).
+        if (options.dedup && (jobJustFinished || Date.now() - lastDedup >= DEDUP_IDLE_MS)) {
+          jobJustFinished = false;
+          lastDedup = Date.now();
+          await sweepDuplicates(db, console.log).catch((error: unknown) => console.error('[dedup] обход упал', error));
         }
 
         await reclaimExpiredLeases(db, claimOptions);
@@ -156,6 +172,7 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
         }
 
         const started = Date.now();
+        jobJustFinished = true;
         const jobRef = db.collection(CONVERSION_JOBS).doc(job.id);
         const result = await runJob(
           {
