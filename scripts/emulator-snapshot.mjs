@@ -25,10 +25,18 @@
  * the stand down (2026-10-02). Now an export has 30 minutes, the next one
  * waits at least three times as long as the last took, and the emulator's
  * abandoned folders are removed before each one.
+ *
+ * And a snapshot never replaces a bigger one with a much smaller one. On
+ * 2026-10-02 a snapshot was taken seconds after a restart, while the storage
+ * emulator was still loading its ~10 GB of files: it came out with two files
+ * and replaced the good one, the next start loaded it, and every file of the
+ * stand was gone. A snapshot with less than half the files or half the
+ * database of the one it would replace is refused (`--accept-shrink` takes
+ * it anyway, for a deliberate mass delete). One snapshot at a time: a lock.
  */
 
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -111,13 +119,81 @@ export function exportTo(target) {
   });
 }
 
-export async function snapshot(dataDir = DATA_DIR, runExport = exportTo) {
+/** How much a snapshot holds: stored files, and bytes of the database export. */
+export function exportSize(dir) {
+  const count = (path) => (existsSync(path) ? readdirSync(path).length : 0);
+  const bytes = (path) => {
+    if (!existsSync(path)) return 0;
+    let total = 0;
+    for (const entry of readdirSync(path, { withFileTypes: true })) {
+      const full = resolve(path, entry.name);
+      total += entry.isDirectory() ? bytes(full) : statSync(full).size;
+    }
+    return total;
+  };
+  return { files: count(resolve(dir, 'storage_export', 'blobs')), database: bytes(resolve(dir, 'firestore_export')) };
+}
+
+/** Why `next` must not replace `current`, or `null`. */
+export function shrinkReason(current, next) {
+  if (!isCompleteExport(current)) return null;
+  const was = exportSize(current);
+  const now = exportSize(next);
+  if (was.files >= 10 && now.files < was.files / 2) return `файлов ${now.files} вместо ${was.files}`;
+  if (was.database >= 10_000 && now.database < was.database / 2) return `база ${now.database} байт вместо ${was.database}`;
+  return null;
+}
+
+/** One snapshot at a time; a lock left by a dead process is taken over. */
+const held = new Set();
+function lock(dataDir) {
+  const path = `${dataDir}.lock`;
+  if (held.has(path)) return null;
+  try {
+    const fd = openSync(path, 'wx');
+    writeFileSync(fd, String(process.pid));
+    closeSync(fd);
+  } catch {
+    const holder = Number(readFileSync(path, 'utf8'));
+    let alive = false;
+    try {
+      process.kill(holder, 0);
+      alive = holder !== process.pid;
+    } catch {
+      alive = false;
+    }
+    if (alive) return null;
+    writeFileSync(path, String(process.pid));
+  }
+  held.add(path);
+  return () => {
+    held.delete(path);
+    rmSync(path, { force: true });
+  };
+}
+
+export async function snapshot(dataDir = DATA_DIR, runExport = exportTo, { acceptShrink = false } = {}) {
+  const unlock = lock(dataDir);
+  if (!unlock) throw new Error('другой снимок уже идёт');
+  try {
+    await takeSnapshot(dataDir, runExport, acceptShrink);
+  } finally {
+    unlock();
+  }
+}
+
+async function takeSnapshot(dataDir, runExport, acceptShrink) {
   // The emulators run in the project root, where the data directory is too.
   const abandoned = removeAbandonedExports(dirname(dataDir));
   if (abandoned > 0) console.warn(`[snapshot] убраны брошенные недописанные экспорты: ${abandoned}`);
   const next = `${dataDir}.next`;
   if (existsSync(next)) rmSync(next, { recursive: true, force: true });
   await runExport(next);
+  const shrink = acceptShrink ? null : shrinkReason(dataDir, next);
+  if (shrink) {
+    rmSync(next, { recursive: true, force: true });
+    throw new Error(`снимок НЕ принят — в нём слишком мало данных (${shrink}); предыдущий сохранён. Если это намеренно: --once --accept-shrink`);
+  }
   swapIn(next, dataDir);
 }
 
@@ -133,7 +209,7 @@ async function main() {
   }
 
   if (args.includes('--once')) {
-    await snapshot();
+    await snapshot(DATA_DIR, exportTo, { acceptShrink: args.includes('--accept-shrink') });
     console.log(`[snapshot] сохранено в ${DATA_DIR}`);
     return;
   }

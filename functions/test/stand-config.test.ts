@@ -78,6 +78,43 @@ describe('emulator snapshots', () => {
     expect(await marker(data)).toBe('old');
   });
 
+  // 2026-10-02: a snapshot taken while a restarted emulator was still loading
+  // its files had two of them, replaced the good one, and the files were lost.
+  async function withFiles(path: string, marker: string, files: number): Promise<void> {
+    await anExport(path, marker);
+    await mkdir(join(path, 'storage_export', 'blobs'), { recursive: true });
+    for (let i = 0; i < files; i += 1) await writeFile(join(path, 'storage_export', 'blobs', `b${i}`), 'x');
+  }
+
+  it('refuses a snapshot with far fewer files than the one it would replace', async () => {
+    await withFiles(data, 'full', 40);
+    await expect(snapshot(data, (target: string) => withFiles(target, 'empty', 2))).rejects.toThrow(/НЕ принят/);
+
+    expect(await marker(data)).toBe('full');
+    expect(existsSync(`${data}.next`)).toBe(false);
+  });
+
+  it('takes a smaller one when told the shrink is deliberate, and a normal change always', async () => {
+    await withFiles(data, 'full', 40);
+    await snapshot(data, (target: string) => withFiles(target, 'fewer', 35));
+    expect(await marker(data)).toBe('fewer');
+
+    await snapshot(data, (target: string) => withFiles(target, 'cleaned', 2), { acceptShrink: true });
+    expect(await marker(data)).toBe('cleaned');
+  });
+
+  it('runs one snapshot at a time', async () => {
+    await anExport(data, 'old');
+    let release!: () => void;
+    const first = snapshot(data, (target: string) => new Promise<void>((done) => (release = () => void anExport(target, 'first').then(done))));
+    await new Promise((settle) => setTimeout(settle, 10));
+    await expect(snapshot(data, (target: string) => anExport(target, 'second'))).rejects.toThrow(/уже идёт/);
+    release();
+    await first;
+    expect(await marker(data)).toBe('first');
+    expect(existsSync(`${data}.lock`)).toBe(false);
+  });
+
   it('refuses to swap in an export without its metadata', async () => {
     await anExport(data, 'old');
     await mkdir(`${data}.next`);
