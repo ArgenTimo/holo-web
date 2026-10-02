@@ -229,15 +229,24 @@ function staticPrimitivesOf(doc: Document): SkinnedPrimitiveInput[] {
  * heartbeat timer, and the console reported the converter dead while it
  * was only busy (2026-10-02).
  */
-async function runYielding<T>(steps: Generator<number, T, void>): Promise<T> {
+async function runYielding<T>(steps: Generator<number, T, void>, shouldStop?: () => boolean): Promise<T> {
   let sliceStart = Date.now();
   for (;;) {
     const step = steps.next();
     if (step.done) return step.value;
     if (Date.now() - sliceStart >= 50) {
       await new Promise<void>((resolve) => setImmediate(resolve));
+      if (shouldStop?.()) throw new AnalysisInterrupted();
       sliceStart = Date.now();
     }
+  }
+}
+
+/** The analysis gave way to a queued conversion; nothing is stored, it runs again later. */
+export class AnalysisInterrupted extends Error {
+  constructor() {
+    super('analysis interrupted by a queued conversion');
+    this.name = 'AnalysisInterrupted';
   }
 }
 
@@ -252,6 +261,8 @@ export async function computeEffectTrack(input: {
   animationId: string;
   modelBytes: Uint8Array;
   animationBytes: Uint8Array;
+  /** Checked between slices: true stops with `AnalysisInterrupted`. */
+  shouldStop?: () => boolean;
 }): Promise<EffectTrack> {
   const model = await read(input.modelBytes);
   const animation = await read(input.animationBytes);
@@ -268,6 +279,7 @@ export async function computeEffectTrack(input: {
           fps: FPS,
           jointWorld: (time) => worldMatrices(model, parents, clip, time),
         }),
+        input.shouldStop,
       ),
     );
   }

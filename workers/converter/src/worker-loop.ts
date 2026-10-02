@@ -104,7 +104,27 @@ export async function runWorkerLoop(deps: PipelineDeps, options: WorkerLoopOptio
 
         if (!job) {
           if (options.effects && Date.now() - lastSweep >= EFFECT_SWEEP_MS) {
-            const worked = await sweepEffectTracks({ db, readBytes: readStoredBytes, log: console.log }).catch(
+            // A queued job interrupts the analysis: checked every 2 s, the
+            // flag read between the analysis' slices.
+            let jobWaiting = false;
+            const queueWatch = setInterval(() => {
+              db.collection(CONVERSION_JOBS)
+                .where('status', '==', 'queued')
+                .limit(1)
+                .get()
+                .then((snap) => {
+                  if (!snap.empty) jobWaiting = true;
+                })
+                .catch(() => undefined);
+            }, 2000);
+            const worked = await sweepEffectTracks({
+              db,
+              readBytes: readStoredBytes,
+              log: console.log,
+              shouldStop: () => jobWaiting,
+            })
+              .finally(() => clearInterval(queueWatch))
+              .catch(
               (error: unknown) => {
                 console.error('[effects] обход упал', error);
                 return false;

@@ -8,7 +8,8 @@
  * a smarter analysis each make it stale — and the next sweep recomputes it.
  *
  * One pair per call: a queued conversion is never kept waiting behind a
- * dozen analyses.
+ * dozen analyses. And not behind one either: an analysis can take minutes,
+ * so `shouldStop` lets a queued job interrupt it (2026-10-02).
  */
 
 import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
@@ -25,7 +26,7 @@ import {
   type ModelDoc,
 } from '@holo/shared';
 
-import { computeContactPoints, computeEffectTrack } from './effect-analysis';
+import { AnalysisInterrupted, computeContactPoints, computeEffectTrack } from './effect-analysis';
 import { contentHash } from './hashing';
 
 const TRACKS = 'effectTracks';
@@ -50,6 +51,8 @@ export interface SweepDeps {
   db: Firestore;
   readBytes(path: string): Promise<Uint8Array>;
   log?(message: string): void;
+  /** True when a conversion is waiting: the analysis in progress gives way. */
+  shouldStop?: () => boolean;
 }
 
 /** @returns whether a track was computed (then call again soon). */
@@ -93,8 +96,9 @@ export async function sweepEffectTracks(deps: SweepDeps): Promise<boolean> {
         continue;
       }
 
-      await computeAndStore(deps, model, animation, modelFile, animationFile);
-      return true;
+      // Interrupted: not "worked" — the loop goes to the queue, and the pair
+      // is still stale, so a later sweep picks it up again.
+      return computeAndStore(deps, model, animation, modelFile, animationFile);
     }
   }
   return false;
@@ -106,7 +110,7 @@ async function computeAndStore(
   animation: AnimationDoc,
   modelFile: FileRef,
   animationFile: FileRef,
-): Promise<void> {
+): Promise<boolean> {
   const { db } = deps;
   const id = effectTrackId(model.id, animation.id);
   const started = Date.now();
@@ -121,6 +125,7 @@ async function computeAndStore(
       animationId: animation.id,
       modelBytes: await deps.readBytes(modelFile.path),
       animationBytes: await deps.readBytes(animationFile.path),
+      ...(deps.shouldStop ? { shouldStop: deps.shouldStop } : {}),
     });
     track = JSON.stringify(result);
     for (const clip of result.clips) {
@@ -128,6 +133,10 @@ async function computeAndStore(
       for (const volume of clip.volumes) peak = Math.max(peak, volume.peak);
     }
   } catch (caught) {
+    if (caught instanceof AnalysisInterrupted) {
+      deps.log?.(`[effects] ${model.id} × ${animation.id}: уступил очереди конвертации через ${((Date.now() - started) / 1000).toFixed(1)}s, досчитаю позже`);
+      return false;
+    }
     // Stored, keyed like a success: the same files would fail the same way.
     error = caught instanceof Error ? caught.message : String(caught);
   }
@@ -173,6 +182,7 @@ async function computeAndStore(
   deps.log?.(
     `[effects] ${model.id} × ${animation.id}: ${error ? `ошибка — ${error}` : `мест ${volumeCount}, пик ${peak}`} за ${((Date.now() - started) / 1000).toFixed(1)}s`,
   );
+  return true;
 }
 
 /** @returns whether a set was computed (the file changed or never had one). */
