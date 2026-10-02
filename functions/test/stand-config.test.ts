@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 // @ts-expect-error — a plain ES module script, without type declarations.
-import { exportTo, isCompleteExport, recover, snapshot, swapIn } from '../../scripts/emulator-snapshot.mjs';
+import { exportTo, isCompleteExport, recover, removeAbandonedExports, snapshot, swapIn } from '../../scripts/emulator-snapshot.mjs';
 
 const ROOT = resolve(__dirname, '../..');
 
@@ -87,6 +87,24 @@ describe('emulator snapshots', () => {
   });
 
   // Killed between the two renames: the data is only in .prev.
+  // 2026-10-02: exports cut off by a timeout left firebase-export-* folders
+  // behind, 37 GB of them, until the disk was full.
+  it('removes the emulator\'s abandoned export folders, and only those', async () => {
+    const { mkdir, utimes, writeFile } = await import('node:fs/promises');
+    const old = new Date(Date.now() - 10 * 60_000);
+    const abandoned = join(dir, 'firebase-export-1790928678579CID0ZW');
+    const finished = join(dir, 'firebase-export-1790928678580AbCdEf');
+    const running = join(dir, 'firebase-export-1790928678581XyZ123');
+    const mine = join(dir, 'firebase-export-notes');
+    for (const d of [abandoned, finished, running, mine]) await mkdir(join(d, 'storage_export'), { recursive: true });
+    await writeFile(join(finished, 'firebase-export-metadata.json'), '{}');
+    for (const d of [abandoned, finished, mine]) await utimes(d, old, old);
+
+    expect(removeAbandonedExports(dir)).toBe(1);
+    expect(existsSync(abandoned)).toBe(false);
+    expect([finished, running, mine].every((d) => existsSync(d))).toBe(true);
+  });
+
   it('restores the previous snapshot after an interrupted swap', async () => {
     await anExport(`${data}.prev`, 'previous');
     await mkdir(`${data}.next`);
@@ -121,7 +139,8 @@ describe.skipIf(!(await emulatorsRunning()))('a real snapshot of the running emu
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  }, 120_000);
+  // The stand holds ~10 GB of files: an export takes minutes (2026-10-02).
+  }, 15 * 60_000);
 });
 
 describe('load_env — `npm run share` overrides .env for one session (12 §12.2)', () => {
