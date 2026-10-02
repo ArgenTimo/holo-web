@@ -119,12 +119,24 @@ async function computeAndStore(
   let error: string | null = null;
   let volumeCount = 0;
   let peak = 0;
+  // The files first, apart: a storage that is restarting is not the files'
+  // fault, and an error stored here would be kept for these hashes for good
+  // (found 2026-10-02: «socket hang up» during a stand restart).
+  let modelBytes: Uint8Array;
+  let animationBytes: Uint8Array;
+  try {
+    modelBytes = await deps.readBytes(modelFile.path);
+    animationBytes = await deps.readBytes(animationFile.path);
+  } catch (caught) {
+    deps.log?.(`[effects] ${model.id} × ${animation.id}: файлы не прочитались (${caught instanceof Error ? caught.message : String(caught)}) — повторю позже`);
+    return false;
+  }
   try {
     const result = await computeEffectTrack({
       modelId: model.id,
       animationId: animation.id,
-      modelBytes: await deps.readBytes(modelFile.path),
-      animationBytes: await deps.readBytes(animationFile.path),
+      modelBytes,
+      animationBytes,
       ...(deps.shouldStop ? { shouldStop: deps.shouldStop } : {}),
     });
     track = JSON.stringify(result);
@@ -192,11 +204,19 @@ async function storeContactPoints(deps: SweepDeps, model: ModelDoc, modelFile: F
   const have = (await ref.get()).data() as ContactPointsDoc | undefined;
   if (have && have.modelHash === modelFile.contentHash && have.algorithm === CONTACT_POINTS_ALGORITHM) return false;
 
+  let modelBytes: Uint8Array;
+  try {
+    modelBytes = await deps.readBytes(modelFile.path);
+  } catch (caught) {
+    // Like the tracks': a storage hiccup is not stored as the file's error.
+    deps.log?.(`[effects] ${model.id}: файл не прочитался для точек касания — повторю позже`);
+    return false;
+  }
   let points: string | null = null;
   let error: string | null = null;
   let pointCount = 0;
   try {
-    const set = await computeContactPoints(model.id, await deps.readBytes(modelFile.path));
+    const set = await computeContactPoints(model.id, modelBytes);
     points = JSON.stringify(set);
     pointCount = set.points.length / 7;
   } catch (caught) {
