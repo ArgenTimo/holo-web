@@ -14,7 +14,7 @@ import { NodeIO, type Document, type Node } from '@gltf-transform/core';
 import { KHRONOS_EXTENSIONS } from '@gltf-transform/extensions';
 
 import {
-  analyzeDeformation,
+  analyzeDeformationSteps,
   contactPoints,
   type ContactPointSet,
   compose,
@@ -23,6 +23,7 @@ import {
   identity,
   multiply,
   slerp,
+  type EffectClipTrack,
   type EffectTrack,
   type Mat4,
   type SkinnedPrimitiveInput,
@@ -222,6 +223,24 @@ function staticPrimitivesOf(doc: Document): SkinnedPrimitiveInput[] {
   return out;
 }
 
+/**
+ * Runs an analysis a frame at a time, handing the event loop back every
+ * ~50 ms. A clip can take minutes; run in one go it blocked the worker's
+ * heartbeat timer, and the console reported the converter dead while it
+ * was only busy (2026-10-02).
+ */
+async function runYielding<T>(steps: Generator<number, T, void>): Promise<T> {
+  let sliceStart = Date.now();
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    if (Date.now() - sliceStart >= 50) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      sliceStart = Date.now();
+    }
+  }
+}
+
 /** The model's contact points for the live contact glitch (decision 0028). */
 export async function computeContactPoints(modelId: string, modelBytes: Uint8Array): Promise<ContactPointSet> {
   const doc = await read(modelBytes);
@@ -239,14 +258,19 @@ export async function computeEffectTrack(input: {
   const primitives = primitivesOf(model);
   const parents = parentsOf(model);
 
-  const clips = clipsOf(model, animation).map((clip) =>
-    analyzeDeformation(primitives, {
-      clip: clip.name,
-      duration: clip.duration,
-      fps: FPS,
-      jointWorld: (time) => worldMatrices(model, parents, clip, time),
-    }),
-  );
+  const clips: EffectClipTrack[] = [];
+  for (const clip of clipsOf(model, animation)) {
+    clips.push(
+      await runYielding(
+        analyzeDeformationSteps(primitives, {
+          clip: clip.name,
+          duration: clip.duration,
+          fps: FPS,
+          jointWorld: (time) => worldMatrices(model, parents, clip, time),
+        }),
+      ),
+    );
+  }
 
   return {
     format: 'holo-effect-track',
