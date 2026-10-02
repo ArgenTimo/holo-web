@@ -305,6 +305,7 @@ table.files input { width: 100%; }
 
 .viewer-controls select { padding: 5px 8px; }
 
+.warn { color: var(--warn, #ffb020); }
 .warning {
   margin: 0;
   padding: 9px 12px;

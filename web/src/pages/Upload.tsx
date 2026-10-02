@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { commandFromClipName, groupModelFiles, isNestedArchive, type EntityKind } from '@holo/shared';
 
+import { hashFile, recordsWithSource, type ExistingUpload } from '../lib/duplicates';
 import { useRigs } from '../lib/entities';
 import { useToast } from '../lib/toast';
 import {
@@ -14,7 +15,7 @@ import {
 } from '../lib/upload';
 import { listZipEntries } from '../lib/zip-listing';
 
-type ItemState = 'ready' | 'uploading' | 'done' | 'failed';
+type ItemState = 'ready' | 'uploading' | 'done' | 'failed' | 'duplicate';
 
 /** One asset of an archive holding several (archive.ts). */
 interface AssetChoice {
@@ -25,6 +26,8 @@ interface AssetChoice {
   /** `fbx, gltf` — what the archive carries it as; the first is converted. */
   formats: string;
   folder: string;
+  /** Already in the library: this asset of this very file (decision 0032). */
+  existing?: ExistingUpload;
 }
 
 interface QueueItem {
@@ -41,6 +44,11 @@ interface QueueItem {
   /** What the page could tell about an archive without unpacking it. */
   note?: string;
   entityIds?: { kind: EntityKind; id: string; name: string }[];
+  /** The file's SHA-256, once computed; `null` where the browser cannot. */
+  hash?: string | null;
+  /** The same file is already in the library, or earlier in this list. */
+  existing?: ExistingUpload | { inList: string };
+  checking?: boolean;
 }
 
 const ANIMATION_NAME = /anim|clip|pose|idle|walk|run|sit|dance/i;
@@ -100,6 +108,8 @@ export function Upload() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [items, setItems] = useState<QueueItem[]>([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const [rigId, setRigId] = useState('');
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -123,6 +133,12 @@ export function Upload() {
     }
     setItems((current) => [...current, ...added]);
 
+    // Duplicates are looked for at once, so the list says so before «Загрузить».
+    for (const item of added) {
+      if (item.problem) continue;
+      checks.current.set(item.id, checkDuplicate(item.id, item.file));
+    }
+
     // An archive is looked into before it is sent (archive.ts).
     for (const item of added) {
       if (item.problem || !['zip', 'rar', '7z'].includes(extensionOf(item.file.name))) continue;
@@ -130,13 +146,65 @@ export function Upload() {
         setItems((current) =>
           current.map((existing) =>
             existing.id === item.id
-              ? { ...existing, ...found, state: found.problem ? 'failed' : existing.state }
+              ? (pendingAssetMarks.current.get(item.id) ?? ((x: QueueItem) => x))({
+                  ...existing,
+                  ...found,
+                  state: found.problem ? 'failed' : existing.state,
+                })
               : existing,
           ),
         ),
       );
     }
   }, []);
+
+  // Pending checks, awaited by «Загрузить».
+  const checks = useRef(new Map<string, Promise<void>>());
+
+  async function checkDuplicate(itemId: string, file: File): Promise<void> {
+    setItems((current) => current.map((i) => (i.id === itemId ? { ...i, checking: true } : i)));
+    let hash: string | null = null;
+    let existing: ExistingUpload[] = [];
+    try {
+      hash = await hashFile(file);
+      if (hash) existing = await recordsWithSource(hash);
+    } catch (caught) {
+      // The server checks too; a failed lookup must not block the upload.
+      console.warn('[upload] проверка дублей не удалась', caught);
+    }
+    setItems((current) => {
+      const earlier = hash ? current.find((i) => i.id !== itemId && i.hash === hash && i.state !== 'duplicate') : undefined;
+      return current.map((item) => {
+        if (item.id !== itemId) return item;
+        const next: QueueItem = { ...item, hash, checking: false };
+        if (item.state !== 'ready') return next;
+        const whole = existing.find((e) => e.archiveEntry === null);
+        if (whole) return { ...next, existing: whole, state: 'duplicate' };
+        if (earlier && current.indexOf(earlier) < current.indexOf(item)) {
+          return { ...next, existing: { inList: earlier.file.name }, state: 'duplicate' };
+        }
+        return next;
+      });
+    });
+    // An archive's assets are matched once its listing is in (inspectArchive).
+    if (existing.some((e) => e.archiveEntry !== null)) {
+      const byEntry = new Map(existing.filter((e) => e.archiveEntry !== null).map((e) => [e.archiveEntry, e]));
+      const mark = (item: QueueItem): QueueItem =>
+        item.assets
+          ? {
+              ...item,
+              assets: item.assets.map((a) => {
+                const found = byEntry.get(a.key);
+                return found ? { ...a, existing: found, include: false } : a;
+              }),
+            }
+          : item;
+      setItems((current) => current.map((item) => (item.id === itemId ? mark(item) : item)));
+      pendingAssetMarks.current.set(itemId, mark);
+    }
+  }
+  // inspectArchive may finish after the check: it applies the marks then.
+  const pendingAssetMarks = useRef(new Map<string, (item: QueueItem) => QueueItem>());
 
   function patchAsset(itemId: string, key: string, change: Partial<AssetChoice>) {
     setItems((current) =>
@@ -160,7 +228,11 @@ export function Upload() {
 
   async function uploadAll() {
     setBusy(true);
-    const pending = items.filter((item) => item.state === 'ready');
+    // A duplicate found by a check still running must not be sent.
+    await Promise.all(checks.current.values());
+    // Let the checks' state reach the list before reading it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const pending = itemsRef.current.filter((item) => item.state === 'ready');
 
     for (const item of pending) {
       patch(item.id, { state: 'uploading', progress: 0 });
@@ -282,6 +354,25 @@ export function Upload() {
                   </div>
                   {item.problem && <div className="error small">{item.problem}</div>}
                   {item.note && !item.problem && <div className="muted small">{item.note}</div>}
+                  {item.checking && <div className="muted small">проверяю, нет ли такого файла…</div>}
+                  {item.existing && (
+                    <div className="warn small">
+                      {'inList' in item.existing ? (
+                        <>Тот же файл уже есть выше в списке: {item.existing.inList}</>
+                      ) : (
+                        <>
+                          Этот файл уже загружен:{' '}
+                          <button
+                            type="button"
+                            className="link"
+                            onClick={() => navigate(`/${(item.existing as ExistingUpload).kind}/${(item.existing as ExistingUpload).id}`)}
+                          >
+                            {item.existing.name} →
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                   {item.entityIds && (
                     <div className="small">
                       {item.entityIds.map((created) => (
@@ -348,6 +439,7 @@ export function Upload() {
                     </button>
                   )}
                   {item.state === 'failed' && <span className="danger small">не принят</span>}
+                  {item.state === 'duplicate' && <span className="muted small">дубль — не загружаю</span>}
                 </td>
               </tr>
               {item.assets && (
@@ -382,6 +474,15 @@ export function Upload() {
                           <span className="muted small" title={asset.folder}>
                             {asset.formats} · {asset.folder || 'корень архива'}
                           </span>
+                          {asset.existing && (
+                            <button
+                              type="button"
+                              className="link warn small"
+                              onClick={() => navigate(`/${asset.existing!.kind}/${asset.existing!.id}`)}
+                            >
+                              уже загружена: {asset.existing.name} →
+                            </button>
+                          )}
                         </li>
                       ))}
                     </ul>

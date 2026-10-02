@@ -12,7 +12,7 @@
  */
 
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
-import { Timestamp, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 
 import {
   UnknownCapabilityError,
@@ -247,12 +247,26 @@ export const deleteEntity = onCall<DeleteEntityRequest>(
       const linked = await db.collection('animations').where('sourceModelId', '==', entityId).get();
       for (const animation of linked.docs) {
         const data = animation.data() as AnimationDoc;
+        // Other models carried the same clip (decision 0032): it stays theirs.
+        const others = (data.alsoInModelIds ?? []).filter((id) => id !== entityId);
+        if (others.length > 0) {
+          batch.update(animation.ref, { sourceModelId: others[0], alsoInModelIds: others.slice(1) });
+          continue;
+        }
         if (data.version === 0 && data.status === 'draft' && !data.publishedFiles) {
           batch.delete(animation.ref);
           linkedAnimations += 1;
         } else {
           batch.update(animation.ref, { sourceModelId: null });
         }
+      }
+    }
+
+    // A clip this model only carried loses the link, not the clip.
+    if (kind === 'models') {
+      const carried = await db.collection('animations').where('alsoInModelIds', 'array-contains', entityId).get();
+      for (const animation of carried.docs) {
+        batch.update(animation.ref, { alsoInModelIds: FieldValue.arrayRemove(entityId) });
       }
     }
 

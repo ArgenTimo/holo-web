@@ -24,3 +24,4 @@ export * from './deformation';
 export * from './contact';
 export * from './effect-reference';
 export * from './job-progress';
+export * from './dedup';

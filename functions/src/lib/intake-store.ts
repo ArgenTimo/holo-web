@@ -78,8 +78,38 @@ async function recordSource(
       return { applied: false, reason: `upload ${location.uploadId} is no longer current` };
     }
 
+    // The same bytes, as the same asset, behind another record: a duplicate
+    // (decision 0032). Recorded and not converted — the operator sees why.
+    const archiveEntry = (snapshot.get('archiveEntry') as string | null | undefined) ?? null;
+    const same = await tx.get(
+      deps.db.collection(collectionFor(location.kind)).where('draftFiles.source.contentHash', '==', hash.contentHash),
+    );
+    const original = same.docs.find(
+      (other) => other.id !== location.entityId && ((other.get('archiveEntry') as string | null | undefined) ?? null) === archiveEntry,
+    );
+    if (original) {
+      tx.update(entityRef, {
+        'draftFiles.source': fileRef(path, hash, now),
+        validation: {
+          status: 'error',
+          issues: [
+            {
+              code: 'DUPLICATE',
+              severity: 'error',
+              message: `Этот файл уже загружен: «${original.get('name') as string}» (${original.id}). Дубль не конвертируется — удалите эту запись.`,
+            },
+          ],
+          checkedAt: now,
+        },
+        duplicateOf: original.id,
+        updatedAt: now,
+      });
+      return { applied: true, reason: `duplicate of ${original.id}` };
+    }
+
     tx.update(entityRef, {
       'draftFiles.source': fileRef(path, hash, now),
+      duplicateOf: null,
       // Everything downstream describes the canonical GLB, which does not exist
       // yet. Clearing it now stops the detail screen showing the previous
       // upload's metadata beside the new file's name.

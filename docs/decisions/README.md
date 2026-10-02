@@ -39,3 +39,4 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0029](0029-holo-rain.md) | The holo rain: micro glitches on what faces up, turned on by the app's signal | 2026-09-29 |
 | [0030](0030-holo-shimmer.md) | The holo shimmer: a quiet hologram, glitter, a glitch band sweeping down — always on when enabled | 2026-09-29 |
 | [0031](0031-effects-contract-with-the-app.md) | The effects contract with the app: `computed_by` / `customizable`, only verified animations, the ETag's shape revision | 2026-09-29 |
+| [0032](0032-duplicates-by-full-hash.md) | Duplicates by full hash: checked at upload, at the trigger, at clip extraction; `npm run dedup` merges what exists | 2026-10-02 |

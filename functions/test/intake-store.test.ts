@@ -137,6 +137,65 @@ describe.skipIf(!running)('applyIntake', () => {
     });
   });
 
+  // Decision 0032: the same bytes behind another record are a duplicate.
+  describe('a duplicate upload', () => {
+    async function seedOriginal(id: string, archiveEntry: string | null): Promise<void> {
+      const doc = newModelDoc({ name: 'Оригинал' }, Timestamp.now());
+      await db
+        .collection('models')
+        .doc(id)
+        .set({
+          ...doc,
+          currentUploadId: 'up_orig',
+          archiveEntry,
+          draftFiles: { source: { path: 'orig', sizeBytes: 4096, contentHash: HASH, uploadedAt: Timestamp.now() } },
+        });
+    }
+
+    it('is recorded as an error naming the original, and not converted', async () => {
+      await seedOriginal('mdl_original', null);
+      await seedModel('up_dup');
+      const path = `drafts/models/${MODEL_ID}/up_dup/source.fbx`;
+
+      const outcome = await applyIntake(deps, decideIntake(path, 4096), path);
+
+      expect(outcome.reason).toBe('duplicate of mdl_original');
+      const model = await readModel();
+      expect(model.validation.status).toBe('error');
+      expect(model.validation.issues[0]).toMatchObject({ code: 'DUPLICATE' });
+      expect(model.validation.issues[0]?.message).toContain('mdl_original');
+      expect(model.duplicateOf).toBe('mdl_original');
+      expect(await jobs()).toHaveLength(0);
+    });
+
+    // An archive of several models is one file behind several records, on purpose.
+    it('is not another asset of the same archive', async () => {
+      await seedOriginal('mdl_original', 'Girl');
+      await seedModel('up_boy');
+      await db.collection('models').doc(MODEL_ID).update({ archiveEntry: 'Boy' });
+      const path = `drafts/models/${MODEL_ID}/up_boy/source.zip`;
+
+      await applyIntake(deps, decideIntake(path, 4096), path);
+
+      expect((await readModel()).validation.status).toBe('pending');
+      expect(await jobs()).toHaveLength(1);
+    });
+
+    // A new upload into the same record is not a duplicate of itself.
+    it("is not the record's own previous file", async () => {
+      await seedModel('up_again');
+      await db
+        .collection('models')
+        .doc(MODEL_ID)
+        .update({ 'draftFiles.source': { path: 'old', sizeBytes: 4096, contentHash: HASH, uploadedAt: Timestamp.now() } });
+      const path = `drafts/models/${MODEL_ID}/up_again/source.fbx`;
+
+      await applyIntake(deps, decideIntake(path, 4096), path);
+
+      expect(await jobs()).toHaveLength(1);
+    });
+  });
+
   describe('the staleness rule (03 §3.4)', () => {
     // The scenario: the operator uploads, then uploads again before the first
     // job finishes. The first upload's trigger must not touch the record.

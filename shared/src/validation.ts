@@ -30,6 +30,8 @@ export const VALIDATION_CODES = [
   // converted without it (decision 0025).
   'TEXTURES_PARTIAL',
   'OUTPUT_FORMAT_MISSING',
+  // The same file is already behind another record (decision 0032).
+  'DUPLICATE',
 ] as const;
 
 export type ValidationCode = (typeof VALIDATION_CODES)[number];

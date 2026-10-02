@@ -11,6 +11,7 @@ import type {
   RigDoc,
 } from '@holo/shared';
 import {
+  clipModels,
   formatsForKind,
   glitchSettings,
   rainSettings,
@@ -303,7 +304,8 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
     [rainPreview, rain, rainSignal],
   );
   const embeddedAnimations =
-    kind === 'models' && id ? allAnimations.filter((animation) => animation.sourceModelId === id) : [];
+    // Its own clips, and the ones it carried that another model brought first (0032).
+    kind === 'models' && id ? allAnimations.filter((animation) => clipModels(animation).includes(id)) : [];
   const nativeAnimationIds = useMemo(() => new Set(embeddedAnimations.map((animation) => animation.id)), [embeddedAnimations]);
   const [guestAnimationId, setGuestAnimationId] = useState<string>('');
   const guestAnimation = compatibleAnimations.find((animation) => animation.id === guestAnimationId);

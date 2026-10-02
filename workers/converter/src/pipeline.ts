@@ -30,6 +30,7 @@ import {
 import { chooseRig, extractEmbeddedClips, type RigChoice } from './adopt';
 
 import { describeBlenderFailure, runBlender, type BlenderRun } from './blender';
+import { mergeDuplicateClip } from './clip-dedup';
 import type { ConverterConfig } from './config';
 import { inspectGlb, toAnimationMetadata, toModelMetadata } from './gltf-metadata';
 import { CONTENT_TYPES, downloadToFile, readStoredBytes, uploadFile } from './storage';
@@ -230,6 +231,18 @@ async function finishWithCanonical(
     CONTENT_TYPES['glb'] as string,
   );
   const canonicalRef = toFileRef(canonicalUploaded, now);
+
+  // A clip another model already carried: no second record (decision 0032),
+  // and no formats produced for a copy.
+  if (job.mode === 'extract_clip' && job.entityType === 'animations') {
+    const merged = await mergeDuplicateClip(deps.db, job, canonicalRef.contentHash);
+    if (merged) {
+      console.log(
+        `[converter] ${job.id}: клип «${job.clipName}» уже есть (${merged.keptId}) — дубль не создан, анимация привязана к модели ${merged.modelId ?? '—'}`,
+      );
+      return { ok: true, details: { blenderVersion, log: null, droppedObjects: null } };
+    }
+  }
 
   const produced = await produceOutputs(deps, job, canonicalLocal, canonicalRef, workDir, now);
   if (produced.failure) {

@@ -226,6 +226,8 @@ export interface ModelDoc {
    * page; `null` when the archive holds one asset.
    */
   archiveEntry?: string | null;
+  /** Set when the upload turned out to be another record's file (decision 0032). */
+  duplicateOf?: string | null;
   /**
    * Height to scale the character to, in metres; `null` for automatic
    * (normalize.py: a humanoid outside 1.2–2.3 m becomes 1.75 m, anything else
@@ -292,6 +294,11 @@ export interface AnimationDoc {
    */
   sourceModelId?: string | null;
   sourceClipName?: string | null;
+  /**
+   * Other models whose files carried this very clip, byte for byte
+   * (`dedup.ts`): one record for the clip, linked to each of them.
+   */
+  alsoInModelIds?: string[];
   minAppVersion: string;
   createdAt: TimestampLike;
   updatedAt: TimestampLike;
@@ -303,6 +310,8 @@ export interface AnimationDoc {
    * page; `null` when the archive holds one asset.
    */
   archiveEntry?: string | null;
+  /** Set when the upload turned out to be another record's file (decision 0032). */
+  duplicateOf?: string | null;
   /**
    * Height to scale the character to, in metres; `null` for automatic
    * (normalize.py: a humanoid outside 1.2–2.3 m becomes 1.75 m, anything else

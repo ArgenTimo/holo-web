@@ -37,7 +37,8 @@
     "doctor": "node scripts/doctor.mjs",
     "friend": "bash scripts/friend.sh",
     "friend:release": "node scripts/friend/release.mjs",
-    "docs": "node scripts/render-docs.mjs"
+    "docs": "node scripts/render-docs.mjs",
+    "dedup": "node scripts/dedup.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.3"
