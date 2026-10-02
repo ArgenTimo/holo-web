@@ -77,6 +77,11 @@ function Card({
   const status = humanStatus(kind, entity, job, OUTPUT_FORMATS as RuntimeFormat[]);
   const rig = rigs.find((r) => r.id === entity.rigId);
 
+  // The last file uploaded for the record; a clip cut from a model has none
+  // of its own, so the record's own date.
+  const uploadedAt = entity.draftFiles.source?.uploadedAt ?? entity.createdAt;
+  const uploaded = uploadedAt ? uploadedAt.toDate() : null;
+
   return (
     <div className={selected ? 'card-item selected' : 'card-item'}>
       {selecting && (
@@ -137,6 +142,12 @@ function Card({
             </>
           )}
         </div>
+
+        {uploaded && (
+          <div className="muted small card-date" title={uploaded.toLocaleString('ru-RU')}>
+            загружено {formatUploaded(uploaded)}
+          </div>
+        )}
 
         {/* T6: one line, in words — the badges said the same thing in four
             pieces and none of them said what to do. */}
@@ -570,4 +581,12 @@ export function Library() {
       </ConfirmDialog>
     </main>
   );
+}
+
+/** «30 сент., 14:05» this year, «30 сент. 2025 г.» before. */
+function formatUploaded(date: Date): string {
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return sameYear
+    ? date.toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
 }
