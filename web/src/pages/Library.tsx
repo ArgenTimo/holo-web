@@ -27,7 +27,7 @@ type Entity = ModelDoc | AnimationDoc;
 type Sort = 'recent' | 'name' | 'status';
 
 const SORT_LABEL: Record<Sort, string> = {
-  recent: 'сначала новые',
+  recent: 'избранное, затем новые',
   name: 'по названию',
   status: 'по статусу',
 };
@@ -187,7 +187,9 @@ export function Library() {
   const [tab, setTab] = usePersistedState<EntityKind>('library.tab', 'models');
   const [rigFilter, setRigFilter] = usePersistedState('library.rig', '');
   const [statusFilter, setStatusFilter] = usePersistedState('library.status', '');
-  const [sort, setSort] = usePersistedState<Sort>('library.sort', 'recent');
+  // v2: the default became «избранное, затем по дате загрузки» (the owner,
+  // 2026-10-02); a sort picked before that is not carried over.
+  const [sort, setSort] = usePersistedState<Sort>('library.sort.v2', 'recent');
   const [search, setSearch] = useState('');
   const [onlyFavorites, setOnlyFavorites] = usePersistedState('library.favorites', false);
   const [onlyPublished, setOnlyPublished] = usePersistedState('library.published', false);
@@ -307,8 +309,9 @@ export function Library() {
       const pinned = Number(b.favorite === true) - Number(a.favorite === true);
       if (pinned !== 0) return pinned;
       if (sort === 'name') return a.name.localeCompare(b.name, 'ru');
-      if (sort === 'status') return order[a.status] - order[b.status];
-      return b.createdAt.toMillis() - a.createdAt.toMillis();
+      const byStatus = sort === 'status' ? order[a.status] - order[b.status] : 0;
+      // Newest upload first — the date the card shows.
+      return byStatus || uploadedMillis(b) - uploadedMillis(a);
     });
   }, [items, rigFilter, statusFilter, search, sort, onlyFavorites, onlyPublished]);
 
@@ -581,6 +584,11 @@ export function Library() {
       </ConfirmDialog>
     </main>
   );
+}
+
+/** When the record's file was last uploaded; a clip cut from a model, when it was made. */
+function uploadedMillis(entity: { draftFiles: { source?: { uploadedAt: { toMillis(): number } } }; createdAt: { toMillis(): number } }): number {
+  return (entity.draftFiles.source?.uploadedAt ?? entity.createdAt).toMillis();
 }
 
 /** «30 сент., 14:05» this year, «30 сент. 2025 г.» before. */
