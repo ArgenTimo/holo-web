@@ -165,13 +165,56 @@ export interface CatalogShimmerSettings {
   opacity: number;
 }
 
+/**
+ * `holo_style` (decision 0033): the look of every holo effect on the model —
+ * draw the glitch, the contact, the shimmer, the rain and the wireframe in it.
+ */
+export interface CatalogStyleSettings {
+  /** The palette, `#rrggbb`. */
+  color: string;
+  color2: string;
+  /** 0..1: how far the surface takes the palette. */
+  tint: number;
+  /** Scanlines per metre of height. */
+  scanlines_per_m: number;
+  /** 0..1: how dark the gaps between scanlines are. */
+  scanline_strength: number;
+  /** 0..1: glow — silhouette, holo pixels, bands. */
+  glow: number;
+  /** Side of a hologram pixel, screen points. */
+  pixel_px: number;
+}
+
+/** `holo_wireframe` (decision 0033): the polygon mesh in the palette, a band of light passing over it. */
+export interface CatalogWireframeSettings {
+  /** 0..1: edge visibility; 0 — only inside the band. */
+  opacity: number;
+  /** 0..1: from the palette's first colour to its second. */
+  color_mix: number;
+  /** About how often the band passes, seconds; 0 — never. */
+  sweep_every_s: number;
+  /** Band height, metres. */
+  sweep_height_m: number;
+  /** Band speed, metres a second. */
+  sweep_speed_m_s: number;
+  /** 0..1: how much the edges brighten in the band. */
+  sweep_glow: number;
+  /** `down` | `up`. */
+  sweep_direction: string;
+}
+
 export interface CatalogModelEffect {
   effect_id: string;
   /**
    * How it behaves on this model, set by the operator: apply to every track
    * exactly as `glitchTimeline` does (decision 0027, MOBILE-INTEGRATION §8).
    */
-  settings: CatalogGlitchSettings | CatalogRainSettings | CatalogShimmerSettings;
+  settings:
+    | CatalogGlitchSettings
+    | CatalogRainSettings
+    | CatalogShimmerSettings
+    | CatalogStyleSettings
+    | CatalogWireframeSettings;
   /**
    * One per animation of the model's rig in this catalog that the service
    * has analysed. An animation without a track: the analysis found nothing

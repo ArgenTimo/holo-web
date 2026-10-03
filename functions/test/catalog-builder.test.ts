@@ -486,7 +486,10 @@ describe('buildCatalog — effects (decision 0027)', () => {
 
   it('lists every effect the service knows, for the app to map its renderers', () => {
     const { catalog } = build();
-    expect(catalog.effects.map((effect) => effect.id)).toEqual(['holo_glitch', 'holo_rain', 'holo_shimmer']);
+    expect(catalog.effects.map((effect) => effect.id)).toEqual(['holo_glitch', 'holo_rain', 'holo_shimmer', 'holo_style', 'holo_wireframe']);
+    // Decision 0033: the style and the wireframe are the app's to draw, restylable.
+    expect(catalog.effects[3]).toMatchObject({ computed_by: 'app', customizable: true, trigger: 'always' });
+    expect(catalog.effects[4]).toMatchObject({ computed_by: 'app', customizable: true, trigger: 'always' });
     expect(catalog.effects[2]).toMatchObject({ trigger: 'always' });
     // Decision 0031: who computes it, and whether the app's user may restyle it.
     expect(catalog.effects[0]).toMatchObject({ computed_by: 'service', customizable: false });
@@ -551,7 +554,33 @@ describe('buildCatalog — effects (decision 0027)', () => {
         contact_points: null,
         tracks: [],
       },
+      // Decision 0033: the style comes with any effect — it says how all look.
+      {
+        effect_id: 'holo_style',
+        settings: { color: '#63e6ff', color2: '#ff4fd8', tint: 0.6, scanlines_per_m: 160, scanline_strength: 0.5, glow: 0.6, pixel_px: 2 },
+        contact_points: null,
+        tracks: [],
+      },
     ]);
+  });
+
+  it('gives the wireframe its settings, and the style the operator chose', () => {
+    const { catalog } = build({
+      models: [
+        aPublishedModel({
+          enabledEffects: ['holo_wireframe'],
+          effectSettings: { holo_wireframe: { opacity: 0.6 }, holo_style: { color: '#3DFF7A', glow: 1 } },
+        }),
+      ],
+    });
+    const byId = Object.fromEntries((catalog.models[0]?.effects ?? []).map((e) => [e.effect_id, e.settings]));
+    expect(byId['holo_wireframe']).toMatchObject({ opacity: 0.6, color_mix: 0, sweep_every_s: 5, sweep_direction: 'down' });
+    expect(byId['holo_style']).toMatchObject({ color: '#3dff7a', color2: '#ff4fd8', glow: 1 });
+  });
+
+  it('lists no style for a model with no effect on', () => {
+    const { catalog } = build({ models: [aPublishedModel({ effectSettings: { holo_style: { glow: 1 } } })] });
+    expect(catalog.models[0]?.effects).toEqual([]);
   });
 
   it('gives the shimmer its settings, complete, and nothing else', () => {
@@ -600,6 +629,7 @@ describe('buildCatalog — effects (decision 0027)', () => {
           },
         ],
       },
+      expect.objectContaining({ effect_id: 'holo_style' }),
     ]);
   });
 

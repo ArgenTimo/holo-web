@@ -7,16 +7,12 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
 import {
+  APP_EFFECT_SETTINGS,
   effectById,
   GLITCH_LIMITS,
   GLITCH_STYLES,
   glitchSettings,
-  HOLO_RAIN,
-  HOLO_SHIMMER,
-  RAIN_LIMITS,
-  rainSettings,
-  SHIMMER_LIMITS,
-  shimmerSettings,
+  HOLO_STYLE,
   type GlitchSettings,
   type ModelDoc,
   type RainSettings,
@@ -31,30 +27,6 @@ interface EffectRequest {
   enabled?: boolean;
   /** Settings to change; the others are left as they are. */
   settings?: Partial<GlitchSettings> | Partial<RainSettings> | Record<string, number | string>;
-}
-
-/** The shimmer's: numbers in range, and a direction. */
-function validShimmer(raw: unknown): Record<string, number | string> | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const { sweep_direction: direction, ...numbers } = raw as Record<string, unknown>;
-  if (direction !== undefined && direction !== 'up' && direction !== 'down') return null;
-  const checked = validNumbers(numbers, SHIMMER_LIMITS);
-  if (!checked) return null;
-  return direction === undefined ? checked : { ...checked, sweep_direction: direction };
-}
-
-/** Numeric settings checked against their limits; `null` when anything is off. */
-function validNumbers(raw: unknown, limits: Record<string, [number, number]>): Record<string, number> | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const out: Record<string, number> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    const range = limits[key];
-    if (!range || typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1]) {
-      return null;
-    }
-    out[key] = value;
-  }
-  return out;
 }
 
 /** The settings request, checked field by field; `null` when anything is off. */
@@ -85,16 +57,11 @@ export const setModelEffect = onCall<EffectRequest>({ timeoutSeconds: 30 }, asyn
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Требуется вход оператора.');
   const { modelId, effectId, enabled } = request.data ?? ({} as EffectRequest);
   const rawSettings: unknown = request.data?.settings;
-  const rain = effectId === HOLO_RAIN;
-  const shimmer = effectId === HOLO_SHIMMER;
+  // Effects the app computes from settings alone (decision 0031) share one
+  // table; the glitch has its own rules.
+  const app = APP_EFFECT_SETTINGS[effectId];
   const settings =
-    request.data?.settings === undefined
-      ? undefined
-      : rain
-        ? validNumbers(rawSettings, RAIN_LIMITS)
-        : shimmer
-          ? validShimmer(rawSettings)
-          : validSettings(rawSettings);
+    request.data?.settings === undefined ? undefined : app ? app.validate(rawSettings) : validSettings(rawSettings);
   if (
     !modelId ||
     !effectById(effectId) ||
@@ -126,11 +93,9 @@ export const setModelEffect = onCall<EffectRequest>({ timeoutSeconds: 30 }, asyn
 
     const stored = model.effectSettings?.[effectId] as never;
     const normalise = (value: object | undefined): object =>
-      rain
-        ? rainSettings(value as never)
-        : shimmer
-          ? shimmerSettings(value as never)
-          : glitchSettings(value as never, value === stored ? model.effectIntensity?.[effectId] : undefined);
+      app
+        ? app.normalize(value)
+        : glitchSettings(value as never, value === stored ? model.effectIntensity?.[effectId] : undefined);
     const old = normalise(stored);
     const next = settings ? normalise({ ...old, ...settings }) : old;
     const settingsChanged = JSON.stringify(old) !== JSON.stringify(next);
@@ -140,8 +105,9 @@ export const setModelEffect = onCall<EffectRequest>({ timeoutSeconds: 30 }, asyn
     // moves if and only if the catalog does (03 §3.5). The settings of an
     // effect that is off are not in it.
     let catalogVersion = (metaSnap.data()?.['version'] as number | undefined) ?? 0;
-    const catalogChanged =
-      model.status === 'published' && (toggled || (settingsChanged && after.includes(effectId)));
+    // The style has no switch: it is in the catalog whenever any effect is.
+    const listed = effectId === HOLO_STYLE ? after.length > 0 : after.includes(effectId);
+    const catalogChanged = model.status === 'published' && (toggled || (settingsChanged && listed));
     if (catalogChanged) {
       catalogVersion += 1;
       tx.set(metaRef, { version: catalogVersion, updatedAt: FieldValue.serverTimestamp() }, { merge: true });

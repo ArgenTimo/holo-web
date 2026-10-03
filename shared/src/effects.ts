@@ -110,6 +110,31 @@ export const EFFECTS: readonly EffectDefinition[] = [
       glitter_life_s: 0.3,
     },
   },
+  {
+    // One look for every holo effect (decision 0033): the palette, the
+    // scanlines, the glow, the pixel. The glitch over bugs, the contact, the
+    // shimmer, the rain and the wireframe all take it from here, so a bug
+    // covered by the glitch looks like the rest of the hologram, failing.
+    id: 'holo_style',
+    name: 'Голо-стиль',
+    trigger: 'always',
+    computed_by: 'app',
+    customizable: true,
+    params: {},
+  },
+  {
+    // The polygon mesh, outlined in the palette, with a band of light passing
+    // over it now and then (decision 0033).
+    id: 'holo_wireframe',
+    name: 'Голо-сетка',
+    trigger: 'always',
+    computed_by: 'app',
+    customizable: true,
+    params: {
+      /** The edges brighten this much inside the band, at most. */
+      line_px: 1,
+    },
+  },
 ];
 
 export function effectById(id: string): EffectDefinition | undefined {
@@ -119,6 +144,8 @@ export function effectById(id: string): EffectDefinition | undefined {
 export const HOLO_GLITCH = 'holo_glitch';
 export const HOLO_RAIN = 'holo_rain';
 export const HOLO_SHIMMER = 'holo_shimmer';
+export const HOLO_STYLE = 'holo_style';
+export const HOLO_WIREFRAME = 'holo_wireframe';
 
 /**
  * The rain on one model (decision 0029). The app turns it on by its own
@@ -265,7 +292,10 @@ export function glitterDensity(glitter: number): number {
  * time, and the start is jittered (by the shader's hash of the cycle) only
  * within what is left of it. The app computes exactly this.
  */
-export function sweepAt(time: number, settings: ShimmerSettings, top: number, bottom: number): number | null {
+/** What a sweeping band needs: the shimmer's glitch band, the wireframe's light. */
+export type SweepSettings = Pick<ShimmerSettings, 'sweep_every_s' | 'sweep_height_m' | 'sweep_speed_m_s' | 'sweep_direction'>;
+
+export function sweepAt(time: number, settings: SweepSettings, top: number, bottom: number): number | null {
   const every = settings.sweep_every_s;
   if (every <= 0) return null;
   const h = settings.sweep_height_m;
@@ -283,6 +313,153 @@ export function sweepAt(time: number, settings: ShimmerSettings, top: number, bo
 export function sweepHash(cycle: number): number {
   const v = Math.sin(cycle * 127.1) * 43758.5453;
   return v - Math.floor(v);
+}
+
+/**
+ * The hologram's look, one for all its effects (decision 0033). The shimmer
+ * says how much of it shows all the time; a bug glitch shows all of it, and
+ * breaks it up.
+ */
+export interface StyleSettings {
+  /** The palette, sRGB `#rrggbb`: the hologram's two colours. */
+  color: string;
+  color2: string;
+  /** 0..1: how far the surface takes the palette (its shading stays). */
+  tint: number;
+  /** Scanlines per metre of height. */
+  scanlines_per_m: number;
+  /** 0..1: how dark the gaps between scanlines are. */
+  scanline_strength: number;
+  /** 0..1: the glow — along the silhouette, of the holo pixels, of the band. */
+  glow: number;
+  /** Side of a hologram pixel — glitter, glitch, splash — screen points. */
+  pixel_px: number;
+}
+
+export const DEFAULT_STYLE_SETTINGS: StyleSettings = {
+  color: '#63e6ff',
+  color2: '#ff4fd8',
+  tint: 0.6,
+  scanlines_per_m: 160,
+  scanline_strength: 0.5,
+  glow: 0.6,
+  pixel_px: 2,
+};
+
+export const STYLE_LIMITS: Record<Exclude<keyof StyleSettings, 'color' | 'color2'>, [number, number]> = {
+  tint: [0, 1],
+  scanlines_per_m: [40, 400],
+  scanline_strength: [0, 1],
+  glow: [0, 1],
+  pixel_px: [1, 4],
+};
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+export function styleSettings(stored: Partial<StyleSettings> | undefined): StyleSettings {
+  const out: StyleSettings = { ...DEFAULT_STYLE_SETTINGS, ...clampNumbers(stored, STYLE_LIMITS) };
+  if (typeof stored?.color === 'string' && HEX.test(stored.color)) out.color = stored.color.toLowerCase();
+  if (typeof stored?.color2 === 'string' && HEX.test(stored.color2)) out.color2 = stored.color2.toLowerCase();
+  return out;
+}
+
+/** The wireframe on one model (decision 0033). */
+export interface WireframeSettings {
+  /** 0..1: how visible the edges are; 0 — only inside the band. */
+  opacity: number;
+  /** 0..1: the edges' colour, from the palette's first (0) to its second (1). */
+  color_mix: number;
+  /** A band of light passes about this often, seconds; 0 — never. */
+  sweep_every_s: number;
+  /** The band's height, metres. */
+  sweep_height_m: number;
+  /** How fast it passes, metres a second. */
+  sweep_speed_m_s: number;
+  /** 0..1: how much the edges brighten in it. It lights, it does not glitch. */
+  sweep_glow: number;
+  sweep_direction: SweepDirection;
+}
+
+export const DEFAULT_WIREFRAME_SETTINGS: WireframeSettings = {
+  // Faint: a dense mesh's edges merge into a fill well before 30 %.
+  opacity: 0.1,
+  color_mix: 0,
+  sweep_every_s: 5,
+  sweep_height_m: 0.15,
+  sweep_speed_m_s: 0.8,
+  sweep_glow: 0.8,
+  sweep_direction: 'down',
+};
+
+export const WIREFRAME_LIMITS: Record<Exclude<keyof WireframeSettings, 'sweep_direction'>, [number, number]> = {
+  opacity: [0, 1],
+  color_mix: [0, 1],
+  sweep_every_s: [0, 30],
+  sweep_height_m: [0.02, 0.6],
+  sweep_speed_m_s: [0.2, 5],
+  sweep_glow: [0, 1],
+};
+
+export function wireframeSettings(stored: Partial<WireframeSettings> | undefined): WireframeSettings {
+  const out: WireframeSettings = { ...DEFAULT_WIREFRAME_SETTINGS, ...clampNumbers(stored, WIREFRAME_LIMITS) };
+  if (stored?.sweep_direction === 'up' || stored?.sweep_direction === 'down') out.sweep_direction = stored.sweep_direction;
+  return out;
+}
+
+function clampNumbers<K extends string>(stored: object | undefined, limits: Record<K, [number, number]>): Partial<Record<K, number>> {
+  const out: Partial<Record<K, number>> = {};
+  for (const [key, [low, high]] of Object.entries(limits) as [K, [number, number]][]) {
+    const value = (stored as Record<string, unknown> | undefined)?.[key];
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = Math.min(high, Math.max(low, value));
+  }
+  return out;
+}
+
+/**
+ * The effects the app computes from settings alone (decision 0031), each
+ * with how a stored value is completed and how a request is checked: one
+ * table for the callable and the catalog, instead of a branch per effect.
+ */
+export const APP_EFFECT_SETTINGS: Record<
+  string,
+  { normalize(stored: unknown): object; validate(raw: unknown): Record<string, number | string> | null }
+> = {
+  holo_rain: { normalize: (s) => rainSettings(s as never), validate: (r) => checkSettings(r, RAIN_LIMITS, {}) },
+  holo_shimmer: {
+    normalize: (s) => shimmerSettings(s as never),
+    validate: (r) => checkSettings(r, SHIMMER_LIMITS, { sweep_direction: (v) => v === 'up' || v === 'down' }),
+  },
+  holo_style: {
+    normalize: (s) => styleSettings(s as never),
+    validate: (r) => checkSettings(r, STYLE_LIMITS, { color: (v) => typeof v === 'string' && HEX.test(v), color2: (v) => typeof v === 'string' && HEX.test(v) }),
+  },
+  holo_wireframe: {
+    normalize: (s) => wireframeSettings(s as never),
+    validate: (r) => checkSettings(r, WIREFRAME_LIMITS, { sweep_direction: (v) => v === 'up' || v === 'down' }),
+  },
+};
+
+/** A settings request: numbers in their limits, the rest by its own check; `null` when anything is off. */
+function checkSettings(
+  raw: unknown,
+  limits: Record<string, [number, number]>,
+  others: Record<string, (value: unknown) => boolean>,
+): Record<string, number | string> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const out: Record<string, number | string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const range = limits[key];
+    if (range) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1]) return null;
+      out[key] = value;
+    } else if (others[key]) {
+      if (!others[key](value)) return null;
+      out[key] = value as string;
+    } else {
+      return null;
+    }
+  }
+  return out;
 }
 
 /** Stored, possibly partial → complete and in range. */

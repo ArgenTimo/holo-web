@@ -16,9 +16,13 @@ import {
   glitchSettings,
   rainSettings,
   shimmerSettings,
+  styleSettings,
+  wireframeSettings,
   type GlitchSettings,
   type RainSettings,
   type ShimmerSettings,
+  type StyleSettings,
+  type WireframeSettings,
 } from '@holo/shared';
 
 import { ConversionBadge, StatusBadge, ValidationBadge } from '../components/Badges';
@@ -31,6 +35,8 @@ import { AnimationReviewList } from '../components/AnimationReviewList';
 import { EffectPanel } from '../components/EffectPanel';
 import { RainPanel } from '../components/RainPanel';
 import { ShimmerPanel } from '../components/ShimmerPanel';
+import { StylePanel } from '../components/StylePanel';
+import { WireframePanel } from '../components/WireframePanel';
 import type { EffectState } from '../components/EffectReport';
 import type { ProbeOptions } from '../viewer/probe';
 import { ExtractClips } from '../components/ExtractClips';
@@ -299,6 +305,20 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const [editedShimmer, setEditedShimmer] = useState<ShimmerSettings | null>(null);
   const shimmer = editedShimmer ?? savedShimmer;
   const [shimmerPreview, setShimmerPreview] = useState(false);
+  // The style and the wireframe (decision 0033).
+  const savedStyle = useMemo(
+    () => styleSettings(savedModel?.effectSettings?.['holo_style'] as Partial<StyleSettings> | undefined),
+    [savedModel?.effectSettings],
+  );
+  const [editedStyle, setEditedStyle] = useState<StyleSettings | null>(null);
+  const style = editedStyle ?? savedStyle;
+  const savedWire = useMemo(
+    () => wireframeSettings(savedModel?.effectSettings?.['holo_wireframe'] as Partial<WireframeSettings> | undefined),
+    [savedModel?.effectSettings],
+  );
+  const [editedWire, setEditedWire] = useState<WireframeSettings | null>(null);
+  const wire = editedWire ?? savedWire;
+  const [wirePreview, setWirePreview] = useState(false);
   const rainShown = useMemo(
     () => (rainPreview ? { ...rain, intensity: rain.intensity * rainSignal } : null),
     [rainPreview, rain, rainSignal],
@@ -518,7 +538,15 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
             {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
             {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
-            effects={{ holoGlitch: previewEffects.includes('holo_glitch'), settings: glitch, showZones, rain: rainShown, shimmer: shimmerPreview ? shimmer : null }}
+            effects={{
+              holoGlitch: previewEffects.includes('holo_glitch'),
+              settings: glitch,
+              showZones,
+              rain: rainShown,
+              shimmer: shimmerPreview ? shimmer : null,
+              style,
+              wireframe: wirePreview ? wire : null,
+            }}
             {...(isModel ? { onEffectState: setEffectState, probe } : {})}
             placeholder={
               // «Ждём» only while something is actually coming (11 §11.5): a
@@ -569,6 +597,9 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
               </button>
             </div>
             <div className="studio-panel-body">
+              {panelTab === 'effects' && (
+                <StylePanel modelId={entity.id} settings={style} onSettings={setEditedStyle} />
+              )}
               {panelTab === 'animations' ? (
                 <AnimationReviewList
                   modelId={entity.id}
@@ -616,6 +647,16 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
                   onSettings={setEditedRain}
                   signal={rainSignal}
                   onSignal={setRainSignal}
+                />
+              )}
+              {panelTab === 'effects' && (
+                <WireframePanel
+                  modelId={entity.id}
+                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_wireframe') ?? false}
+                  preview={wirePreview}
+                  onPreview={setWirePreview}
+                  settings={wire}
+                  onSettings={setEditedWire}
                 />
               )}
             </div>

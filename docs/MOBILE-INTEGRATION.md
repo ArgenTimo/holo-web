@@ -142,7 +142,7 @@ files you cannot open.
 
 ### The ETag
 
-`/catalog` answers `ETag: "c4s2"` (opaque; `s2` is the catalog shape revision). With `?format=usdz` it answers `"c4s2.usdz"` —
+`/catalog` answers `ETag: "c4s3"` (opaque; `s2` is the catalog shape revision). With `?format=usdz` it answers `"c4s3.usdz"` —
 **the format is part of the validator**, because the two responses are different
 documents at the same `catalog_version`. Send back whichever one you received;
 do not construct it yourself.
@@ -330,38 +330,36 @@ shown[f]  = score[f] ≤ threshold ? 0 : min(1, (score[f] − threshold) / (1 �
    squares; `lines` — long horizontal segments, each band slid sideways;
    `mixed` — per band, one or the other. An unknown style: `pixels`.
 
-The look, from `web/src/viewer/glitch.ts` — match it as far as the device
-allows; any look that hides the broken geometry in the sphere is right:
+The look, from `web/src/viewer/glitch.ts` (decision 0033): inside the volume
+the surface becomes **the same hologram as the rest of the model, all of it,
+failing** — the style's palette and scanlines (§12), the shimmer's own — and
+breaks up. Match it as far as the device allows:
 
 ```metal
-// p: world position, c/r/i: the volumes, time: seconds, params from the catalog
+// p: world position, time: seconds; style.* from holo_style (§12), glitch.* from holo_glitch
 float gm = glitchMask(p);                          // step 4
 if (gm > 0.001) {
-  float look = smoothstep(0.0, 0.35, gm);          // full look from a third of strength
-  float tick = floor(time * flicker_hz);
-  float band  = floor(screenPos.y / (block_px * 1.5));
+  float look  = smoothstep(0.0, 0.35, gm);         // full look from a third of strength
+  float tick  = floor(time * flicker_hz);
+  float block = max(style.pixel_px, block_px);
+  float band  = floor(screenPos.y / (block * 1.5));
   // style: 0 pixels, 1 lines, 2 mixed (per band, flipping every other tick)
-  float lines = style == 2 ? step(0.5, hash(float2(band, floor(tick * 0.5)))) : style;
-  float2 square  = floor(screenPos.xy / block_px);                                   // 2-pt pixels
-  float2 segment = float2(floor(screenPos.x / (block_px * 18) + hash(float2(band, tick)) * 9), band);
-  float2 px   = mix(square, segment, lines);
-  float2 tear = floor(screenPos.xy / (block_px * 4));
-  // see-through: a few fine pixels and now and then a torn block drop out
+  float lines = glitch.style == 2 ? step(0.5, hash(float2(band, floor(tick * 0.5)))) : glitch.style;
+  float2 square  = floor(screenPos.xy / block);
+  float2 segment = float2(floor(screenPos.x / (block * 18) + hash(float2(band, tick)) * 9), band);
+  float2 px = mix(square, segment, lines);
+  // see-through: whole scanlines torn out, pixels dropping out
   float dropped = look * max(dropout, 1 - opacity);
-  if (hash(px + tick * 7.3)   < dropped * 0.3)  discard_fragment();
-  if (hash(tear + tick * 1.9) < dropped * 0.12) discard_fragment();
-  // the surface's OWN colours, bit-crushed, noisy, channels pulled apart per band
-  float3 c = floor(surfaceColor * 4 + 0.5) / 4;
-  float shift = (hash(float2(band, tick)) - 0.5) * (1.4 + 1.2 * lines) * look;
-  c = float3(c.r * (1 + shift), c.g * (1 - 0.3 * shift), c.b * (1 - shift));
-  c *= 0.5 + hash(px * 1.31 + tick);
-  float scan = 0.7 + 0.3 * sin(p.y * scanlines_per_m * 6.2831 - time * 12);
-  c *= scan;
-  // bugged hologram pixels mixed in, cyan and magenta, a trace of the surface kept
-  float3 holo = hash(px * 2.17 + tick * 5.1) < 0.5 ? color : color2;
-  if (hash(px * 0.73 + tick * 2.3) < 0.12 + 0.18 * look) c = mix(c, holo * (0.9 + 0.7 * scan), 0.75);
-  c = mix(c, color, 0.15 * look);                  // faint sheen
-  out.color.rgb = mix(surfaceColor, c, look);
+  if (rareHash(float2(holoLine(p), tick)) < dropped * 0.45) discard_fragment();
+  if (hash(px + tick * 7.3) < dropped * 0.3)               discard_fragment();
+  // the hologram, whole: the surface in the palette, its shading kept, scanlines at full depth
+  float3 c = holoSurface(surfaceColor, p, 1.0);    // §12
+  c *= 0.85 + 0.3 * hash(px * 1.31 + tick);
+  c *= 0.8 + 0.4 * hash(float2(tick, 5.1));        // the failing signal flickers as one
+  float3 pixel = hash(px * 2.17 + tick * 5.1) < 0.5 ? style.color : style.color2;
+  if (hash(px * 0.73 + tick * 2.3) < 0.05 + 0.1 * look) c = mix(c, pixel * (1 + 0.8 * style.glow), 0.8);
+  c += holoPalette(p) * fresnel * style.glow * 0.8;  // glows along the silhouette like the rest
+  out.color.rgb = mix(shimmeredColor, c, look);    // over the shimmer, if any
 }
 // optional, vertex stage: horizontal slices jump sideways
 // slice = floor(p.y * 60); if (hash(slice, tick) > 0.55) offset.x += (hash(slice + 7, tick) − 0.5) · 2 · jitter_m · (0.5 + strength) · gm
@@ -606,3 +604,67 @@ if (age < 1 && rareHash(cell * 1.3 + slot * 2.1) < density * (0.5 + 1.5 * fresne
   c = mix(c, spark * 1.5, sin(age * 3.14159) * 0.9);
 }
 ```
+
+---
+
+## 12. One style for all holo effects (decision 0033)
+
+`holo_style` comes in the model's `effects[]` with any effect that is on. It
+has no switch of its own: it says how **all** of them look — the glitch over
+bugs (§8), the contact (§9), the rain (§10), the shimmer (§11), the wireframe
+(§13). Draw them all from it, and they read as one hologram.
+
+```jsonc
+{ "effect_id": "holo_style",
+  "settings": { "color": "#63e6ff", "color2": "#ff4fd8", "tint": 0.6, "scanlines_per_m": 160,
+                "scanline_strength": 0.5, "glow": 0.6, "pixel_px": 2 } }
+```
+
+The functions every holo fragment shares (`glitch.ts`, `HOLO`):
+
+```metal
+float3 holoPalette(float3 p) { return mix(color, color2, 0.5 + 0.5 * sin(p.y * 3 + time * 0.7)); }
+float  holoScan(float3 p)    { return 0.5 + 0.5 * sin((p.y + time * 0.05) * scanlines_per_m * 6.2831); }
+float  holoLine(float3 p)    { return floor((p.y + time * 0.05) * scanlines_per_m); }
+// the surface as hologram, `amount` of the way; a dark surface is still a hologram, not a shadow
+float3 holoSurface(float3 base, float3 p, float amount) {
+  float light = dot(base, float3(0.299, 0.587, 0.114));
+  float3 holo = holoPalette(p) * (0.45 + 0.9 * light);
+  float3 c = mix(base, mix(base, holo, tint), amount);
+  return c * (1 - amount * scanline_strength * 0.7 * (1 - holoScan(p)));
+}
+```
+
+The shimmer is `holoSurface(c, p, hologram × 0.6)` plus its rim, flicker and
+glitter; the glitch is `holoSurface(c, p, 1)`, failing; glitter, glitch and
+splash pixels are `pixel_px` on a side. The palette in `holo_glitch`,
+`holo_rain` and `holo_shimmer` definitions' `params` is the default only — the
+model's `holo_style` wins.
+
+## 13. The holo wireframe (decision 0033)
+
+```jsonc
+{ "effect_id": "holo_wireframe",
+  "settings": { "opacity": 0.1, "color_mix": 0, "sweep_every_s": 5, "sweep_height_m": 0.15,
+                "sweep_speed_m_s": 0.8, "sweep_glow": 0.8, "sweep_direction": "down" } }
+```
+
+The polygon edges of the model, in `mix(color, color2, color_mix)`, faint
+(`opacity`, modulated by the scanlines), and a band of light passing over
+them — **it lights the edges up, it does not glitch**. The band's height this
+frame is `sweepAt` of §11 with these settings. Inside a glitch volume the
+edges fail with it: drop out where `hash(px + tick) < gm × 0.6`.
+
+```metal
+float band  = 1 - smoothstep(h * 0.2, h * 0.5, abs(p.y - bandY));   // h = sweep_height_m
+float lit   = band * sweep_glow;
+float alpha = opacity * (0.55 + 0.45 * holoScan(p)) + lit * 0.5;
+float3 c    = edgeColor * (1 + lit * (1 + glow)) + lit * 0.35 * glow;
+```
+
+How to draw edges cheaply: a second instance of the mesh, on the same
+skeleton, drawn as lines (Metal: `.line` fill mode; SceneKit
+`fillMode = .lines`; RealityKit: a `LowLevelMesh` of the triangle edges, or a
+barycentric shader on the surface), blended, without depth writes, pulled a
+hair towards the camera so it wins against its own faces. A dense mesh's
+edges merge into a fill: keep `opacity` low.

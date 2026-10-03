@@ -12,6 +12,9 @@ import {
   type GlitchSettings,
   type RainSettings,
   type ShimmerSettings,
+  DEFAULT_STYLE_SETTINGS,
+  type StyleSettings,
+  type WireframeSettings,
 } from '@holo/shared';
 
 import { EffectReport, type EffectState } from '../components/EffectReport';
@@ -39,6 +42,9 @@ export interface ViewerProps {
     showZones?: boolean;
     rain?: RainSettings | null;
     shimmer?: ShimmerSettings | null;
+    /** The look of all of them (decision 0033). */
+    style?: StyleSettings;
+    wireframe?: WireframeSettings | null;
   };
   /**
    * The glitch's state, for a panel beside the viewer. Without it the viewer
@@ -370,6 +376,16 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
   useEffect(() => {
     glitchRef.current?.setShimmer(shimmer);
   }, [shimmer, clips]);
+
+  // The style and the wireframe (decision 0033).
+  const style = effects?.style ?? DEFAULT_STYLE_SETTINGS;
+  useEffect(() => {
+    glitchRef.current?.setStyle(style);
+  }, [style, clips]);
+  const holoWire = effects?.wireframe ?? null;
+  useEffect(() => {
+    glitchRef.current?.setWireframe(holoWire);
+  }, [holoWire, clips]);
   useEffect(() => {
     const glitch = glitchRef.current;
     const root = rootRef.current;

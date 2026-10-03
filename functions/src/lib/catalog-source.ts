@@ -88,7 +88,7 @@ export function catalogEtag(catalogVersion: number, format?: RuntimeFormat): str
  * the old ETag would get `304` and never see the field. Bump this whenever
  * the builder's output changes shape.
  */
-export const CATALOG_SHAPE = 2;
+export const CATALOG_SHAPE = 3;
 
 /** One effect track as served, or `null` (decision 0027). */
 export async function loadEffectTrack(

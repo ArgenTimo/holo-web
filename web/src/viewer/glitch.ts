@@ -1,13 +1,15 @@
 /**
- * The holo glitch, drawn (decision 0027).
+ * The holo effects, drawn (decisions 0027, 0029, 0030, 0033).
  *
- * Inside each volume of an effect track — a sphere pinned to a bone — the
- * surface breaks up like a failing hologram: its own colours, bit-crushed
- * and noisy, channels pulled apart band by band, fine pixels dropping out
- * and torn blocks now and then, bugged cyan and magenta pixels mixed in,
- * slices of it jumping sideways. Outside, the model is
- * untouched. Translucency is by dropped blocks, not by alpha blending, so the
- * material stays opaque and nothing about draw order changes.
+ * One hologram, in one style (`holo_style`): the palette, the scanlines, the
+ * glow, the pixel. The shimmer shows a little of it all the time; inside a
+ * glitch volume — a sphere pinned to a bone where the animation breaks the
+ * model, or a contact — the surface becomes the whole hologram and fails:
+ * whole scanlines drop out, its pixels tear and drop out, it flickers, slices
+ * jump sideways. The wireframe draws the polygon mesh in the palette with a
+ * band of light passing over it. Every piece uses the same functions below,
+ * so they cannot drift apart. Translucency inside a volume is by dropped
+ * pixels, not by blending: the material stays opaque.
  *
  * This is the reference the app's renderer follows (docs/MOBILE-INTEGRATION.md).
  */
@@ -25,11 +27,14 @@ import {
   type ContactSphere,
   type EffectClipTrack,
   type GlitchSettings,
+  DEFAULT_STYLE_SETTINGS,
   rainLevels,
   sweepAt,
   glitterDensity,
   type RainSettings,
   type ShimmerSettings,
+  type StyleSettings,
+  type WireframeSettings,
 } from '@holo/shared';
 
 const MAX_VOLUMES = 24;
@@ -92,6 +97,18 @@ export interface GlitchUniforms {
   uShimSweepY: { value: number };
   uShimSweepH: { value: number };
   uShimSweepStrength: { value: number };
+  /** The style (decision 0033); the palette is uGlitchColor / uGlitchColor2. */
+  uStyleTint: { value: number };
+  uStyleScan: { value: number };
+  uStyleScanStrength: { value: number };
+  uStyleGlow: { value: number };
+  uStylePx: { value: number };
+  /** The wireframe (decision 0033). */
+  uWireOpacity: { value: number };
+  uWireMix: { value: number };
+  uWireSweepY: { value: number };
+  uWireSweepH: { value: number };
+  uWireGlow: { value: number };
 }
 
 function createUniforms(): GlitchUniforms {
@@ -100,8 +117,8 @@ function createUniforms(): GlitchUniforms {
     uGlitchSpheres: { value: Array.from({ length: MAX_VOLUMES }, () => new THREE.Vector4()) },
     uGlitchIntensity: { value: new Array<number>(MAX_VOLUMES).fill(0) },
     uGlitchTime: { value: 0 },
-    uGlitchColor: { value: new THREE.Color(String(PARAMS['color'] ?? '#63e6ff')) },
-    uGlitchColor2: { value: new THREE.Color(String(PARAMS['color2'] ?? '#ff4fd8')) },
+    uGlitchColor: { value: new THREE.Color(DEFAULT_STYLE_SETTINGS.color) },
+    uGlitchColor2: { value: new THREE.Color(DEFAULT_STYLE_SETTINGS.color2) },
     uGlitchOpacity: { value: param('opacity', 0.35) },
     uGlitchBlock: { value: param('block_px', 6) },
     uGlitchDropout: { value: param('dropout', 0.35) },
@@ -128,6 +145,16 @@ function createUniforms(): GlitchUniforms {
     uShimSweepY: { value: -1e5 },
     uShimSweepH: { value: 0.08 },
     uShimSweepStrength: { value: 0 },
+    uStyleTint: { value: DEFAULT_STYLE_SETTINGS.tint },
+    uStyleScan: { value: DEFAULT_STYLE_SETTINGS.scanlines_per_m },
+    uStyleScanStrength: { value: DEFAULT_STYLE_SETTINGS.scanline_strength },
+    uStyleGlow: { value: DEFAULT_STYLE_SETTINGS.glow },
+    uStylePx: { value: DEFAULT_STYLE_SETTINGS.pixel_px },
+    uWireOpacity: { value: 0 },
+    uWireMix: { value: 0 },
+    uWireSweepY: { value: -1e5 },
+    uWireSweepH: { value: 0.15 },
+    uWireGlow: { value: 0 },
   };
 }
 
@@ -173,6 +200,46 @@ float glitchMask(vec3 world) {
   float band = 1.0 - smoothstep(uShimSweepH * 0.3, uShimSweepH * 0.5, abs(world.y - uShimSweepY));
   mask = max(mask, band * uShimSweepStrength);
   return mask;
+}
+`;
+
+/**
+ * The hologram itself, for every fragment that draws it — the shimmer, the
+ * glitch, the wireframe (decision 0033). One definition: they cannot drift.
+ */
+const HOLO = /* glsl */ `
+uniform vec3 uGlitchColor;
+uniform vec3 uGlitchColor2;
+uniform float uStyleTint;
+uniform float uStyleScan;
+uniform float uStyleScanStrength;
+uniform float uStyleGlow;
+uniform float uStylePx;
+
+// The palette along the model: its two colours drifting into each other.
+vec3 holoPalette(vec3 p) {
+  return mix(uGlitchColor, uGlitchColor2, 0.5 + 0.5 * sin(p.y * 3.0 + uGlitchTime * 0.7));
+}
+// Scanlines climbing slowly: 1 on a line, 0 in the gap.
+float holoScan(vec3 p) {
+  return 0.5 + 0.5 * sin((p.y + uGlitchTime * ${0.05.toFixed(3)}) * uStyleScan * 6.2831);
+}
+// Which scanline a point is on, for tearing whole lines out.
+float holoLine(vec3 p) {
+  return floor((p.y + uGlitchTime * ${0.05.toFixed(3)}) * uStyleScan);
+}
+// The surface as hologram, \`amount\` of the way: the palette, its shading
+// kept (light stays light), the scanline gaps darkened.
+vec3 holoSurface(vec3 base, vec3 p, float amount) {
+  float light = dot(base, vec3(0.299, 0.587, 0.114));
+  // A floor of light: a dark surface is still a hologram, not a shadow.
+  vec3 holo = holoPalette(p) * (0.45 + 0.9 * light);
+  vec3 c = mix(base, mix(base, holo, uStyleTint), amount);
+  return c * (1.0 - amount * uStyleScanStrength * 0.7 * (1.0 - holoScan(p)));
+}
+float holoFresnel(vec3 p) {
+  vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+  return pow(1.0 - abs(dot(n, normalize(cameraPosition - p))), 3.0);
 }
 `;
 
@@ -234,66 +301,21 @@ const VERTEX = /* glsl */ `
 
 const FRAGMENT = /* glsl */ `
 #include <dithering_fragment>
+// The surface as the file draws it, before any hologram.
+vec3 holoBase = gl_FragColor.rgb;
 {
-  float gm = glitchMask(vGlitchWorld);
-  if (gm > 0.001) {
-    // The look is full from half strength on: a bug is covered, not hinted at.
-    float look = smoothstep(0.0, 0.35, gm);
-    float tick = floor(uGlitchTime * uGlitchFlicker);
-    // Pixels: fine squares. Lines: long horizontal segments, each band
-    // slid sideways — a torn signal. Mixed: some bands one, some the other.
-    float band = floor(gl_FragCoord.y / (uGlitchBlock * 1.5));
-    float lines = uGlitchStyle > 1.5 ? step(0.5, glitchHash(vec2(band, floor(tick * 0.5)))) : uGlitchStyle;
-    vec2 square = floor(gl_FragCoord.xy / uGlitchBlock);
-    vec2 segment = vec2(floor(gl_FragCoord.x / (uGlitchBlock * 18.0) + glitchHash(vec2(band, tick)) * 9.0), band);
-    vec2 px = mix(square, segment, lines);
-    vec2 tear = floor(gl_FragCoord.xy / (uGlitchBlock * 4.0));
-
-    // See-through: fine pixels drop out, now and then a torn block.
-    float dropped = look * max(uGlitchDropout, 1.0 - uGlitchOpacity);
-    if (glitchHash(px + tick * 7.3) < dropped * 0.3) discard;
-    if (glitchHash(tear + tick * 1.9) < dropped * 0.12) discard;
-
-    // The surface's own colours, bit-crushed, noisy, channels pulled apart
-    // band by band like a broken signal.
-    vec3 base = gl_FragColor.rgb;
-    vec3 crushed = floor(base * 4.0 + 0.5) / 4.0;
-    float shift = (glitchHash(vec2(band, tick)) - 0.5) * (1.4 + 1.2 * lines) * look;
-    crushed = vec3(crushed.r * (1.0 + shift), crushed.g * (1.0 - 0.3 * shift), crushed.b * (1.0 - shift));
-    crushed *= 0.5 + glitchHash(px * 1.31 + tick);
-    float scan = 0.7 + 0.3 * sin(vGlitchWorld.y * uGlitchScan * 6.2831 - uGlitchTime * 12.0);
-    crushed *= scan;
-
-    // Bugged hologram pixels mixed in: more of them the harder it glitches.
-    vec3 holo = glitchHash(px * 2.17 + tick * 5.1) < 0.5 ? uGlitchColor : uGlitchColor2;
-    // Mostly the surface's own colours; the hologram is an admixture.
-    float share = 0.12 + 0.18 * look;
-    // Holo pixels keep a trace of the surface under them: bugged, not pasted on.
-    vec3 result = glitchHash(px * 0.73 + tick * 2.3) < share ? mix(crushed, holo * (0.9 + 0.7 * scan), 0.75) : crushed;
-    // A faint sheen over all of it.
-    result = mix(result, uGlitchColor, 0.15 * look);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, result, look);
-  }
-}
-{
-  // The shimmer (decision 0030): that this is a hologram, quietly — tint,
-  // climbing scanlines, a glow along the silhouette, a flicker — and
-  // glitter: micro pixels sparkling, most where the surface turns away.
+  // The shimmer (decision 0030): a little of the hologram, all the time —
+  // tint and scanlines, a glow along the silhouette, a flicker — and
+  // glitter: its pixels sparkling, most where the surface turns away.
   if (uShimOn > 0.5) {
     vec3 p = vGlitchWorld;
-    vec3 n = normalize(cross(dFdx(p), dFdy(p)));
-    vec3 toEye = normalize(cameraPosition - p);
-    float fresnel = pow(1.0 - abs(dot(n, toEye)), 3.0);
-    vec3 c = gl_FragColor.rgb;
-    c = mix(c, c * vec3(0.85, 1.05, 1.15) + uGlitchColor * 0.06, uShimHologram * 0.6);
-    float scan = 0.5 + 0.5 * sin((p.y + uGlitchTime * ${SHIM.scanSpeed.toFixed(3)}) * ${SHIM.scanlines.toFixed(1)} * 6.2831);
-    c *= 1.0 - uShimHologram * 0.18 * (1.0 - scan);
+    float fresnel = holoFresnel(p);
+    vec3 c = holoSurface(gl_FragColor.rgb, p, uShimHologram * 0.6);
     float flutter = glitchHash(vec2(floor(uGlitchTime * 24.0), 3.3));
     float dip = step(0.97, glitchHash(vec2(floor(uGlitchTime * 6.0), 9.1)));
     c *= 1.0 - uShimFlicker * (0.06 * flutter + 0.25 * dip);
-    vec3 rimColor = mix(uGlitchColor, uGlitchColor2, 0.5 + 0.5 * sin(p.y * 3.0 + uGlitchTime * 0.7));
-    c += rimColor * uShimRim * fresnel * 0.7;
-    vec2 cell = floor(gl_FragCoord.xy / uShimGlitterPx);
+    c += holoPalette(p) * uShimRim * fresnel * (0.35 + 0.65 * uStyleGlow);
+    vec2 cell = floor(gl_FragCoord.xy / uStylePx);
     float t = uGlitchTime * ${SHIM.glitterRate.toFixed(2)} + glitchHash(cell * 0.53) * 23.0;
     float slot = floor(t);
     float age = fract(t) / ${(SHIM.glitterRate * SHIM.glitterLife).toFixed(3)};
@@ -301,9 +323,48 @@ const FRAGMENT = /* glsl */ `
       float twinkle = sin(age * 3.14159);
       float pick = glitchHash(cell + slot);
       vec3 spark = pick < 0.5 ? vec3(1.0) : (pick < 0.75 ? uGlitchColor : uGlitchColor2);
-      c = mix(c, spark * 1.5, twinkle * 0.9);
+      c = mix(c, spark * (1.1 + 0.6 * uStyleGlow), twinkle * 0.9);
     }
     gl_FragColor.rgb = c;
+  }
+}
+{
+  // The glitch (decisions 0027, 0033): where the animation breaks the model,
+  // the same hologram, all of it, failing. Whole scanlines tear out, its
+  // pixels drop out and tear, it flickers; under the dropped bits the world
+  // behind shows. The palette and the scanlines are the shimmer's own.
+  float gm = glitchMask(vGlitchWorld);
+  if (gm > 0.001) {
+    // The look is full from a third of the strength on: a bug is covered, not hinted at.
+    float look = smoothstep(0.0, 0.35, gm);
+    vec3 p = vGlitchWorld;
+    float tick = floor(uGlitchTime * uGlitchFlicker);
+    float block = max(uStylePx, uGlitchBlock);
+    // Pixels: the hologram's own pixels. Lines: long torn segments, each band
+    // slid sideways. Mixed: some bands one, some the other.
+    float band = floor(gl_FragCoord.y / (block * 1.5));
+    float lines = uGlitchStyle > 1.5 ? step(0.5, glitchHash(vec2(band, floor(tick * 0.5)))) : uGlitchStyle;
+    vec2 square = floor(gl_FragCoord.xy / block);
+    vec2 segment = vec2(floor(gl_FragCoord.x / (block * 18.0) + glitchHash(vec2(band, tick)) * 9.0), band);
+    vec2 px = mix(square, segment, lines);
+
+    // See-through: scanlines torn out whole, pixels dropping out.
+    float dropped = look * max(uGlitchDropout, 1.0 - uGlitchOpacity);
+    if (rareHash(vec2(holoLine(p), tick)) < dropped * 0.45) discard;
+    if (glitchHash(px + tick * 7.3) < dropped * 0.3) discard;
+
+    // The hologram, whole: the palette, the scanlines at full depth.
+    vec3 c = holoSurface(holoBase, p, 1.0);
+    c *= 0.85 + 0.3 * glitchHash(px * 1.31 + tick);
+    // The failing signal flickers as one.
+    c *= 0.8 + 0.4 * glitchHash(vec2(tick, 5.1));
+    // Its pixels flare in the palette, more the harder it fails.
+    float flare = glitchHash(px * 2.17 + tick * 5.1);
+    vec3 pixel = flare < 0.5 ? uGlitchColor : uGlitchColor2;
+    if (glitchHash(px * 0.73 + tick * 2.3) < 0.05 + 0.1 * look) c = mix(c, pixel * (1.0 + 0.8 * uStyleGlow), 0.8);
+    // And glows along the silhouette like the rest of it.
+    c += holoPalette(p) * holoFresnel(p) * uStyleGlow * 0.8;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, c, look);
   }
 }
 {
@@ -349,6 +410,36 @@ const FRAGMENT = /* glsl */ `
 }
 `;
 
+/**
+ * The wireframe's material (decision 0033): the polygon edges in the palette,
+ * faint along the scanlines, lit up by a passing band — light, not a glitch.
+ * Where a glitch volume is, the edges fail with it.
+ */
+const WIRE_VERTEX = /* glsl */ `
+#include <project_vertex>
+vGlitchWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+// A hair towards the eye: the edge wins the depth test against its own face.
+gl_Position.z -= 0.0006 * gl_Position.w;
+`;
+const WIRE_FRAGMENT = /* glsl */ `
+#include <dithering_fragment>
+{
+  vec3 p = vGlitchWorld;
+  float bandHalf = uWireSweepH * 0.5;
+  float band = 1.0 - smoothstep(bandHalf * 0.4, bandHalf, abs(p.y - uWireSweepY));
+  float lit = band * uWireGlow;
+  float gm = glitchMask(p);
+  float tick = floor(uGlitchTime * 14.0);
+  if (gm > 0.05 && glitchHash(floor(gl_FragCoord.xy / max(uStylePx, 2.0)) + tick) < gm * 0.6) discard;
+  vec3 color = mix(uGlitchColor, uGlitchColor2, uWireMix);
+  // The band lights the edges up; it does not fill the faces between them.
+  float alpha = uWireOpacity * (0.55 + 0.45 * holoScan(p)) + lit * 0.5;
+  if (alpha < 0.004) discard;
+  vec3 c = color * (1.0 + lit * (1.0 + uStyleGlow)) + vec3(lit * 0.35 * uStyleGlow);
+  gl_FragColor = vec4(c, clamp(alpha, 0.0, 1.0));
+}
+`;
+
 /** Makes every material under `root` able to glitch; returns the controller. */
 export class HoloGlitch {
   readonly uniforms = createUniforms();
@@ -361,6 +452,9 @@ export class HoloGlitch {
   private readonly originals = new Map<THREE.Material, { opacity: number; transparent: boolean; depthFunc: THREE.DepthModes }>();
   /** Depth-only twins of the model's meshes, for the see-through (`ensureDepthPass`). */
   private readonly depthPass: { mesh: THREE.Mesh; depth: THREE.Mesh }[] = [];
+  /** Wireframe twins (`ensureWireframe`), drawn after the surface. */
+  private readonly wires: THREE.Mesh[] = [];
+  private wireframe: WireframeSettings | null = null;
   private top = 1.8;
   private bottom = 0;
   /** Per volume, the glitch per frame with the settings applied. */
@@ -411,11 +505,11 @@ export class HoloGlitch {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${COMMON}\nuniform vec3 uGlitchColor;\nuniform vec3 uGlitchColor2;\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;\nuniform float uGlitchStyle;\n${RAIN_COMMON}\nuniform float uShimOn;\nuniform float uShimHologram;\nuniform float uShimRim;\nuniform float uShimFlicker;\nuniform float uShimGlitter;\nuniform float uShimGlitterPx;`,
+          `#include <common>\n${COMMON}\n${HOLO}\nuniform float uGlitchOpacity;\nuniform float uGlitchBlock;\nuniform float uGlitchDropout;\nuniform float uGlitchScan;\nuniform float uGlitchStyle;\n${RAIN_COMMON}\nuniform float uShimOn;\nuniform float uShimHologram;\nuniform float uShimRim;\nuniform float uShimFlicker;\nuniform float uShimGlitter;\nuniform float uShimGlitterPx;`,
         )
         .replace('#include <dithering_fragment>', FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'holo-glitch-11';
+    material.customProgramCacheKey = () => 'holo-glitch-12';
     material.needsUpdate = true;
   }
 
@@ -498,7 +592,7 @@ export class HoloGlitch {
     const meshes: THREE.Mesh[] = [];
     this.root.traverse((object) => {
       const mesh = object as THREE.Mesh;
-      if (mesh.isMesh && mesh.name !== 'holo-depth') meshes.push(mesh);
+      if (mesh.isMesh && mesh.name !== 'holo-depth' && mesh.name !== 'holo-wire') meshes.push(mesh);
     });
     for (const mesh of meshes) {
       let depth: THREE.Mesh;
@@ -519,6 +613,80 @@ export class HoloGlitch {
       // A child with no transform of its own: where the mesh is, it is.
       mesh.add(depth);
       this.depthPass.push({ mesh, depth });
+    }
+  }
+
+  /** A twin of `mesh` with `material`, on the same skeleton, moving with it. */
+  private twin(mesh: THREE.Mesh, material: THREE.Material): THREE.Mesh {
+    let twin: THREE.Mesh;
+    if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+      const skinned = mesh as THREE.SkinnedMesh;
+      const s = new THREE.SkinnedMesh(skinned.geometry, material);
+      s.bind(skinned.skeleton, skinned.bindMatrix);
+      s.bindMode = skinned.bindMode;
+      twin = s;
+    } else {
+      twin = new THREE.Mesh(mesh.geometry, material);
+    }
+    if (mesh.morphTargetInfluences) twin.morphTargetInfluences = mesh.morphTargetInfluences;
+    twin.frustumCulled = false;
+    mesh.add(twin);
+    return twin;
+  }
+
+  /** The look of every effect (decision 0033). */
+  setStyle(style: StyleSettings): void {
+    const u = this.uniforms;
+    u.uGlitchColor.value.set(style.color);
+    u.uGlitchColor2.value.set(style.color2);
+    u.uStyleTint.value = style.tint;
+    u.uStyleScan.value = style.scanlines_per_m;
+    u.uStyleScanStrength.value = style.scanline_strength;
+    u.uStyleGlow.value = style.glow;
+    u.uStylePx.value = style.pixel_px;
+  }
+
+  /** The wireframe, or `null` for none (decision 0033). */
+  setWireframe(wireframe: WireframeSettings | null): void {
+    this.wireframe = wireframe;
+    const u = this.uniforms;
+    if (wireframe) this.ensureWireframe();
+    for (const wire of this.wires) wire.visible = Boolean(wireframe);
+    u.uWireOpacity.value = wireframe?.opacity ?? 0;
+    u.uWireMix.value = wireframe?.color_mix ?? 0;
+    u.uWireSweepH.value = wireframe?.sweep_height_m ?? 0.15;
+    u.uWireGlow.value = wireframe?.sweep_glow ?? 0;
+    if (!wireframe) u.uWireSweepY.value = -1e5;
+  }
+
+  private ensureWireframe(): void {
+    if (this.wires.length > 0) return;
+    const material = new THREE.MeshBasicMaterial({ wireframe: true, transparent: true, depthWrite: false });
+    const uniforms = this.uniforms;
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${COMMON}`)
+        .replace('#include <project_vertex>', WIRE_VERTEX);
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>\n${COMMON}\n${HOLO}\nuniform float uWireOpacity;\nuniform float uWireMix;\nuniform float uWireSweepY;\nuniform float uWireSweepH;\nuniform float uWireGlow;`,
+        )
+        .replace('#include <dithering_fragment>', WIRE_FRAGMENT);
+    };
+    material.customProgramCacheKey = () => 'holo-wire-1';
+    const meshes: THREE.Mesh[] = [];
+    this.root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh && mesh.name !== 'holo-depth' && mesh.name !== 'holo-wire') meshes.push(mesh);
+    });
+    for (const mesh of meshes) {
+      const wire = this.twin(mesh, material);
+      wire.name = 'holo-wire';
+      // After the surface and its see-through passes.
+      wire.renderOrder = 3;
+      this.wires.push(wire);
     }
   }
 
@@ -556,6 +724,9 @@ export class HoloGlitch {
     // Where the shimmer's band is now, the same arithmetic as the app's.
     if (this.shimmer) {
       this.uniforms.uShimSweepY.value = sweepAt(elapsed, this.shimmer, this.top, this.bottom) ?? -1e5;
+    }
+    if (this.wireframe) {
+      this.uniforms.uWireSweepY.value = sweepAt(elapsed, this.wireframe, this.top, this.bottom) ?? -1e5;
     }
     if (!track) {
       this.uniforms.uGlitchCount.value = this.drawContacts(0);

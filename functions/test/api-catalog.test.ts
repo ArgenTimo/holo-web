@@ -128,7 +128,7 @@ describe('GET /api/v1/catalog', () => {
   it('sets the ETag from the catalog version (05 §5.3)', async () => {
     const response = await request(app(17)).get('/api/v1/catalog');
 
-    expect(response.headers['etag']).toBe('"c17s2"');
+    expect(response.headers['etag']).toBe('"c17s3"');
     expect(response.headers['cache-control']).toBe('no-cache');
   });
 
@@ -136,7 +136,7 @@ describe('GET /api/v1/catalog', () => {
   it('answers 304 with an empty body on a matching If-None-Match', async () => {
     const response = await request(app(17))
       .get('/api/v1/catalog')
-      .set('If-None-Match', '"c17s2"');
+      .set('If-None-Match', '"c17s3"');
 
     expect(response.status).toBe(304);
     expect(response.text).toBeFalsy();
@@ -163,7 +163,7 @@ describe('GET /api/v1/catalog', () => {
       catalogEtag,
     });
 
-    await request(api).get('/api/v1/catalog').set('If-None-Match', '"c17s2"');
+    await request(api).get('/api/v1/catalog').set('If-None-Match', '"c17s3"');
     expect(builds).toBe(0);
 
     await request(api).get('/api/v1/catalog');
@@ -173,10 +173,10 @@ describe('GET /api/v1/catalog', () => {
   it('answers 200 when the version has moved on', async () => {
     const response = await request(app(18))
       .get('/api/v1/catalog')
-      .set('If-None-Match', '"c17s2"');
+      .set('If-None-Match', '"c17s3"');
 
     expect(response.status).toBe(200);
-    expect(response.headers['etag']).toBe('"c18s2"');
+    expect(response.headers['etag']).toBe('"c18s3"');
   });
 });
 
@@ -197,13 +197,13 @@ describe('GET /api/v1/catalog?format=', () => {
   it('puts the format in the ETag', async () => {
     const response = await request(app(17)).get('/api/v1/catalog?format=usdz');
 
-    expect(response.headers['etag']).toBe('"c17s2.usdz"');
+    expect(response.headers['etag']).toBe('"c17s3.usdz"');
   });
 
   it('does not answer 304 to the unfiltered ETag', async () => {
     const response = await request(app(17))
       .get('/api/v1/catalog?format=usdz')
-      .set('If-None-Match', '"c17s2"');
+      .set('If-None-Match', '"c17s3"');
 
     expect(response.status).toBe(200);
   });
@@ -211,7 +211,7 @@ describe('GET /api/v1/catalog?format=', () => {
   it('answers 304 to its own ETag', async () => {
     const response = await request(app(17))
       .get('/api/v1/catalog?format=usdz')
-      .set('If-None-Match', '"c17s2.usdz"');
+      .set('If-None-Match', '"c17s3.usdz"');
 
     expect(response.status).toBe(304);
   });
@@ -373,6 +373,8 @@ describe('GET /api/v1/effect-tracks/{model}/{animation} (decision 0027)', () => 
           },
         ],
       },
+      // Decision 0033: the style comes with any effect.
+      expect.objectContaining({ effect_id: 'holo_style' }),
     ]);
   });
 });

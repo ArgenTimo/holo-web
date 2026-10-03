@@ -1139,6 +1139,12 @@
               },
               {
                 "$ref": "#/components/schemas/CatalogShimmerSettings"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogStyleSettings"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogWireframeSettings"
               }
             ],
             "description": "How it behaves on this model, set by the operator: apply to every track exactly as `glitchTimeline` does (decision 0027, MOBILE-INTEGRATION §8)."
@@ -1292,6 +1298,91 @@
           "opacity"
         ],
         "description": "The shimmer (`holo_shimmer`, decision 0030): shown whenever the model is."
+      },
+      "CatalogStyleSettings": {
+        "type": "object",
+        "properties": {
+          "color": {
+            "type": "string",
+            "description": "The palette, `#rrggbb`."
+          },
+          "color2": {
+            "type": "string"
+          },
+          "tint": {
+            "type": "number",
+            "description": "0..1: how far the surface takes the palette."
+          },
+          "scanlines_per_m": {
+            "type": "number",
+            "description": "Scanlines per metre of height."
+          },
+          "scanline_strength": {
+            "type": "number",
+            "description": "0..1: how dark the gaps between scanlines are."
+          },
+          "glow": {
+            "type": "number",
+            "description": "0..1: glow — silhouette, holo pixels, bands."
+          },
+          "pixel_px": {
+            "type": "number",
+            "description": "Side of a hologram pixel, screen points."
+          }
+        },
+        "required": [
+          "color",
+          "color2",
+          "tint",
+          "scanlines_per_m",
+          "scanline_strength",
+          "glow",
+          "pixel_px"
+        ],
+        "description": "`holo_style` (decision 0033): the look of every holo effect on the model — draw the glitch, the contact, the shimmer, the rain and the wireframe in it."
+      },
+      "CatalogWireframeSettings": {
+        "type": "object",
+        "properties": {
+          "opacity": {
+            "type": "number",
+            "description": "0..1: edge visibility; 0 — only inside the band."
+          },
+          "color_mix": {
+            "type": "number",
+            "description": "0..1: from the palette's first colour to its second."
+          },
+          "sweep_every_s": {
+            "type": "number",
+            "description": "About how often the band passes, seconds; 0 — never."
+          },
+          "sweep_height_m": {
+            "type": "number",
+            "description": "Band height, metres."
+          },
+          "sweep_speed_m_s": {
+            "type": "number",
+            "description": "Band speed, metres a second."
+          },
+          "sweep_glow": {
+            "type": "number",
+            "description": "0..1: how much the edges brighten in the band."
+          },
+          "sweep_direction": {
+            "type": "string",
+            "description": "`down` | `up`."
+          }
+        },
+        "required": [
+          "opacity",
+          "color_mix",
+          "sweep_every_s",
+          "sweep_height_m",
+          "sweep_speed_m_s",
+          "sweep_glow",
+          "sweep_direction"
+        ],
+        "description": "`holo_wireframe` (decision 0033): the polygon mesh in the palette, a band of light passing over it."
       },
       "ContactPointSet": {
         "type": "object",

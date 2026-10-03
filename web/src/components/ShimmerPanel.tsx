@@ -41,7 +41,6 @@ const GROUPS: {
         step: 0.01,
         format: (v) => (v === 0 ? 'нет' : v < 0.2 ? `${Math.round(v * 100)}% · единичные` : v < 0.5 ? `${Math.round(v * 100)}% · редкий` : `${Math.round(v * 100)}% · густой`),
       },
-      { key: 'glitter_px', label: 'Размер искры', hint: 'Сторона пикселя-искры.', step: 1, format: (v) => `${v} px` },
     ],
   },
   {

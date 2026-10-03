@@ -20,12 +20,10 @@ import {
   MANIFEST_VERSION,
   RUNTIME_FORMATS,
   approvedAnimationsFor,
+  APP_EFFECT_SETTINGS,
   EFFECTS,
-  HOLO_RAIN,
-  HOLO_SHIMMER,
+  HOLO_STYLE,
   glitchSettings,
-  rainSettings,
-  shimmerSettings,
   type EffectTrackDoc,
   type ContactPointsDoc,
   type CatalogModelEffect,
@@ -287,17 +285,19 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
   for (const model of models) {
     const doc = modelDocs.get(model.id);
     const modelHash = doc?.publishedFiles?.canonical?.contentHash;
-    model.effects = EFFECTS.filter((effect) => doc?.enabledEffects?.includes(effect.id)).map(
+    const enabled = doc?.enabledEffects ?? [];
+    model.effects = EFFECTS.filter(
+      // The style has no switch: it comes with any effect, and says how all
+      // of them look (decision 0033).
+      (effect) => enabled.includes(effect.id) || (effect.id === HOLO_STYLE && enabled.length > 0),
+    ).map(
       (effect): CatalogModelEffect =>
-        // The rain and the shimmer need nothing precomputed: settings only
-        // (decisions 0029, 0030).
-        effect.id === HOLO_RAIN || effect.id === HOLO_SHIMMER
+        // Effects the app computes need nothing precomputed: settings only
+        // (decisions 0029, 0030, 0033).
+        APP_EFFECT_SETTINGS[effect.id]
           ? {
               effect_id: effect.id,
-              settings:
-                effect.id === HOLO_RAIN
-                  ? rainSettings(doc?.effectSettings?.[effect.id] as never)
-                  : shimmerSettings(doc?.effectSettings?.[effect.id] as never),
+              settings: APP_EFFECT_SETTINGS[effect.id]!.normalize(doc?.effectSettings?.[effect.id]) as CatalogModelEffect['settings'],
               contact_points: null,
               tracks: [],
             }

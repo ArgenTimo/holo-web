@@ -30,7 +30,7 @@ hr { border:0; border-top:1px solid var(--line); margin:2em 0; }
 </style></head>
 <body>
 <header><strong>holo-web API</strong><a href="./guide.html">Руководство</a><a href="./mobile.html" class="on">Эффекты и интеграция</a><a href="./">Swagger</a><a href="../api/v1/health">health</a></header>
-<div class="wrap"><nav class="toc"><a class="h2" href="#1-base-address">1. Base address</a><a class="h2" href="#2-the-catalog">2. The catalog</a><a class="h3" href="#fields-worth-knowing-about">Fields worth knowing about</a><a class="h3" href="#one-format-at-a-time">One format at a time</a><a class="h2" href="#3-sync-05-5-5">3. Sync (05 §5.5)</a><a class="h3" href="#the-etag">The ETag</a><a class="h3" href="#files">Files</a><a class="h2" href="#4-errors-05-5-4">4. Errors (05 §5.4)</a><a class="h2" href="#5-ios-two-info-plist-keys-debug-build-only">5. iOS: two <code>Info.plist</code> keys, debug build only</a><a class="h2" href="#6-when-the-network-is-the-problem">6. When the network is the problem</a><a class="h2" href="#7-what-is-not-settled-yet">7. What is not settled yet</a><a class="h2" href="#8-effects-the-holo-glitch-decision-0027">8. Effects: the holo glitch (decision 0027)</a><a class="h3" href="#what-you-get">What you get</a><a class="h3" href="#drawing-it">Drawing it</a><a class="h2" href="#9-the-glitch-where-the-model-touches-the-real-world-decision-0028">9. The glitch where the model touches the real world (decision 0028)</a><a class="h3" href="#what-you-get">What you get</a><a class="h3" href="#each-frame">Each frame</a><a class="h3" href="#checking-your-arithmetic">Checking your arithmetic</a><a class="h2" href="#10-the-holo-rain-decision-0029">10. The holo rain (decision 0029)</a><a class="h2" href="#11-the-holo-shimmer-decision-0030">11. The holo shimmer (decision 0030)</a></nav>
+<div class="wrap"><nav class="toc"><a class="h2" href="#1-base-address">1. Base address</a><a class="h2" href="#2-the-catalog">2. The catalog</a><a class="h3" href="#fields-worth-knowing-about">Fields worth knowing about</a><a class="h3" href="#one-format-at-a-time">One format at a time</a><a class="h2" href="#3-sync-05-5-5">3. Sync (05 §5.5)</a><a class="h3" href="#the-etag">The ETag</a><a class="h3" href="#files">Files</a><a class="h2" href="#4-errors-05-5-4">4. Errors (05 §5.4)</a><a class="h2" href="#5-ios-two-info-plist-keys-debug-build-only">5. iOS: two <code>Info.plist</code> keys, debug build only</a><a class="h2" href="#6-when-the-network-is-the-problem">6. When the network is the problem</a><a class="h2" href="#7-what-is-not-settled-yet">7. What is not settled yet</a><a class="h2" href="#8-effects-the-holo-glitch-decision-0027">8. Effects: the holo glitch (decision 0027)</a><a class="h3" href="#what-you-get">What you get</a><a class="h3" href="#drawing-it">Drawing it</a><a class="h2" href="#9-the-glitch-where-the-model-touches-the-real-world-decision-0028">9. The glitch where the model touches the real world (decision 0028)</a><a class="h3" href="#what-you-get">What you get</a><a class="h3" href="#each-frame">Each frame</a><a class="h3" href="#checking-your-arithmetic">Checking your arithmetic</a><a class="h2" href="#10-the-holo-rain-decision-0029">10. The holo rain (decision 0029)</a><a class="h2" href="#11-the-holo-shimmer-decision-0030">11. The holo shimmer (decision 0030)</a><a class="h2" href="#12-one-style-for-all-holo-effects-decision-0033">12. One style for all holo effects (decision 0033)</a><a class="h2" href="#13-the-holo-wireframe-decision-0033">13. The holo wireframe (decision 0033)</a></nav>
 <main><h1 id="holo-web-mobile-app">holo-web → mobile app</h1>
 <p>Everything the app is allowed to depend on. The contract is <a href="05-api.md"><code>05-api.md</code></a>; this is the short version, with the things that actually go wrong.</p>
 <hr />
@@ -105,7 +105,7 @@ hr { border:0; border-top:1px solid var(--line); margin:2em 0; }
 <h2 id="3-sync-05-5-5">3. Sync (05 §5.5)</h2>
 <ol><li>On launch and on foreground: <code>GET /catalog</code> with <code>If-None-Match</code>.</li><li><strong><code>304</code></strong> → nothing changed, stop. (This is the common case and costs the server nothing.)</li><li><strong><code>200</code></strong> → for every file, compare <code>content_hash</code> with your cache and download only what is missing or different.</li><li>Entries that disappeared: hide them, delete cached files lazily. <strong>Files already downloaded keep working</strong> — a published URL is never revoked.</li><li>Entries whose <code>min_app_version</code> is above yours: hide.</li><li>Play an animation on a model <strong>only if their <code>rig_id</code> match</strong>. Nothing else is safe: tracks bind by bone name, and a mismatch is silent — the clip plays and the character stands still.</li><li>Map your UI through <code>command</code>, never through <code>name</code> or <code>id</code>.</li><li>To offer only what the owner checked on a model: its <code>approved_animations</code> (or <code>GET /animations?model_id={id}</code>). An entry with <code>same_rig: false</code> was approved on a retargeted preview — rule 6 still decides whether you can play it.</li></ol>
 <h3 id="the-etag">The ETag</h3>
-<p><code>/catalog</code> answers <code>ETag: "c4s2"</code> (opaque; <code>s2</code> is the catalog shape revision). With <code>?format=usdz</code> it answers <code>"c4s2.usdz"</code> — <strong>the format is part of the validator</strong>, because the two responses are different documents at the same <code>catalog_version</code>. Send back whichever one you received; do not construct it yourself.</p>
+<p><code>/catalog</code> answers <code>ETag: "c4s3"</code> (opaque; <code>s2</code> is the catalog shape revision). With <code>?format=usdz</code> it answers <code>"c4s3.usdz"</code> — <strong>the format is part of the validator</strong>, because the two responses are different documents at the same <code>catalog_version</code>. Send back whichever one you received; do not construct it yourself.</p>
 <h3 id="files">Files</h3>
 <p><code>/files/...</code> answers <code>ETag: &lt;content_hash&gt;</code> and <code>Cache-Control: public, max-age=31536000, immutable</code>. A published path never changes content, so caching it for ever is correct.</p>
 <hr />
@@ -191,35 +191,31 @@ shown[f]  = score[f] ≤ threshold ? 0 : min(1, (score[f] − threshold) / (1 �
 #    (looping: f + d wraps; otherwise out of range is skipped)</code></pre>
 <p><strong>Per frame:</strong></p>
 <ol><li><code>t</code> = the playing clip's time; the track clip is the one whose <code>clip</code> equals the clip's name.</li><li>For each volume: <code>i = lerp(out[floor(t·fps)], out[floor(t·fps)+1])</code> (looping clips wrap <code>t</code>; held ones clamp). Skip it at <code>i = 0</code>.</li><li>Its centre in the world: <strong><code>boneWorld(t) × center</code></strong> — exactly where a vertex bound 100 % to that bone would be; its radius <code>radius × radius_scale</code>.</li><li>On the surface, at world point <code>p</code>: <code>mask = max over volumes of i × (1 − smoothstep(r·(1 − falloff), r, |p − c|))</code>. Where <code>mask &gt; 0</code>: the glitch, blended by <code>mask</code>. <code>style</code>: <code>pixels</code> — fine squares; <code>lines</code> — long horizontal segments, each band slid sideways; <code>mixed</code> — per band, one or the other. An unknown style: <code>pixels</code>.</li></ol>
-<p>The look, from <code>web/src/viewer/glitch.ts</code> — match it as far as the device allows; any look that hides the broken geometry in the sphere is right:</p>
-<pre data-lang="metal"><code>// p: world position, c/r/i: the volumes, time: seconds, params from the catalog
+<p>The look, from <code>web/src/viewer/glitch.ts</code> (decision 0033): inside the volume the surface becomes <strong>the same hologram as the rest of the model, all of it, failing</strong> — the style's palette and scanlines (§12), the shimmer's own — and breaks up. Match it as far as the device allows:</p>
+<pre data-lang="metal"><code>// p: world position, time: seconds; style.* from holo_style (§12), glitch.* from holo_glitch
 float gm = glitchMask(p);                          // step 4
 if (gm &gt; 0.001) {
-  float look = smoothstep(0.0, 0.35, gm);          // full look from a third of strength
-  float tick = floor(time * flicker_hz);
-  float band  = floor(screenPos.y / (block_px * 1.5));
+  float look  = smoothstep(0.0, 0.35, gm);         // full look from a third of strength
+  float tick  = floor(time * flicker_hz);
+  float block = max(style.pixel_px, block_px);
+  float band  = floor(screenPos.y / (block * 1.5));
   // style: 0 pixels, 1 lines, 2 mixed (per band, flipping every other tick)
-  float lines = style == 2 ? step(0.5, hash(float2(band, floor(tick * 0.5)))) : style;
-  float2 square  = floor(screenPos.xy / block_px);                                   // 2-pt pixels
-  float2 segment = float2(floor(screenPos.x / (block_px * 18) + hash(float2(band, tick)) * 9), band);
-  float2 px   = mix(square, segment, lines);
-  float2 tear = floor(screenPos.xy / (block_px * 4));
-  // see-through: a few fine pixels and now and then a torn block drop out
+  float lines = glitch.style == 2 ? step(0.5, hash(float2(band, floor(tick * 0.5)))) : glitch.style;
+  float2 square  = floor(screenPos.xy / block);
+  float2 segment = float2(floor(screenPos.x / (block * 18) + hash(float2(band, tick)) * 9), band);
+  float2 px = mix(square, segment, lines);
+  // see-through: whole scanlines torn out, pixels dropping out
   float dropped = look * max(dropout, 1 - opacity);
-  if (hash(px + tick * 7.3)   &lt; dropped * 0.3)  discard_fragment();
-  if (hash(tear + tick * 1.9) &lt; dropped * 0.12) discard_fragment();
-  // the surface's OWN colours, bit-crushed, noisy, channels pulled apart per band
-  float3 c = floor(surfaceColor * 4 + 0.5) / 4;
-  float shift = (hash(float2(band, tick)) - 0.5) * (1.4 + 1.2 * lines) * look;
-  c = float3(c.r * (1 + shift), c.g * (1 - 0.3 * shift), c.b * (1 - shift));
-  c *= 0.5 + hash(px * 1.31 + tick);
-  float scan = 0.7 + 0.3 * sin(p.y * scanlines_per_m * 6.2831 - time * 12);
-  c *= scan;
-  // bugged hologram pixels mixed in, cyan and magenta, a trace of the surface kept
-  float3 holo = hash(px * 2.17 + tick * 5.1) &lt; 0.5 ? color : color2;
-  if (hash(px * 0.73 + tick * 2.3) &lt; 0.12 + 0.18 * look) c = mix(c, holo * (0.9 + 0.7 * scan), 0.75);
-  c = mix(c, color, 0.15 * look);                  // faint sheen
-  out.color.rgb = mix(surfaceColor, c, look);
+  if (rareHash(float2(holoLine(p), tick)) &lt; dropped * 0.45) discard_fragment();
+  if (hash(px + tick * 7.3) &lt; dropped * 0.3)               discard_fragment();
+  // the hologram, whole: the surface in the palette, its shading kept, scanlines at full depth
+  float3 c = holoSurface(surfaceColor, p, 1.0);    // §12
+  c *= 0.85 + 0.3 * hash(px * 1.31 + tick);
+  c *= 0.8 + 0.4 * hash(float2(tick, 5.1));        // the failing signal flickers as one
+  float3 pixel = hash(px * 2.17 + tick * 5.1) &lt; 0.5 ? style.color : style.color2;
+  if (hash(px * 0.73 + tick * 2.3) &lt; 0.05 + 0.1 * look) c = mix(c, pixel * (1 + 0.8 * style.glow), 0.8);
+  c += holoPalette(p) * fresnel * style.glow * 0.8;  // glows along the silhouette like the rest
+  out.color.rgb = mix(shimmeredColor, c, look);    // over the shimmer, if any
 }
 // optional, vertex stage: horizontal slices jump sideways
 // slice = floor(p.y * 60); if (hash(slice, tick) &gt; 0.55) offset.x += (hash(slice + 7, tick) − 0.5) · 2 · jitter_m · (0.5 + strength) · gm</code></pre>
@@ -327,7 +323,35 @@ if (age &lt; 1 &amp;&amp; rareHash(cell * 1.3 + slot * 2.1) &lt; density * (0.5 
   float pick = hash(cell + slot);
   float3 spark = pick &lt; 0.5 ? float3(1) : (pick &lt; 0.75 ? holo : holo2);
   c = mix(c, spark * 1.5, sin(age * 3.14159) * 0.9);
-}</code></pre></main></div>
+}</code></pre>
+<hr />
+<h2 id="12-one-style-for-all-holo-effects-decision-0033">12. One style for all holo effects (decision 0033)</h2>
+<p><code>holo_style</code> comes in the model's <code>effects[]</code> with any effect that is on. It has no switch of its own: it says how <strong>all</strong> of them look — the glitch over bugs (§8), the contact (§9), the rain (§10), the shimmer (§11), the wireframe (§13). Draw them all from it, and they read as one hologram.</p>
+<pre data-lang="jsonc"><code>{ "effect_id": "holo_style",
+  "settings": { "color": "#63e6ff", "color2": "#ff4fd8", "tint": 0.6, "scanlines_per_m": 160,
+                "scanline_strength": 0.5, "glow": 0.6, "pixel_px": 2 } }</code></pre>
+<p>The functions every holo fragment shares (<code>glitch.ts</code>, <code>HOLO</code>):</p>
+<pre data-lang="metal"><code>float3 holoPalette(float3 p) { return mix(color, color2, 0.5 + 0.5 * sin(p.y * 3 + time * 0.7)); }
+float  holoScan(float3 p)    { return 0.5 + 0.5 * sin((p.y + time * 0.05) * scanlines_per_m * 6.2831); }
+float  holoLine(float3 p)    { return floor((p.y + time * 0.05) * scanlines_per_m); }
+// the surface as hologram, `amount` of the way; a dark surface is still a hologram, not a shadow
+float3 holoSurface(float3 base, float3 p, float amount) {
+  float light = dot(base, float3(0.299, 0.587, 0.114));
+  float3 holo = holoPalette(p) * (0.45 + 0.9 * light);
+  float3 c = mix(base, mix(base, holo, tint), amount);
+  return c * (1 - amount * scanline_strength * 0.7 * (1 - holoScan(p)));
+}</code></pre>
+<p>The shimmer is <code>holoSurface(c, p, hologram × 0.6)</code> plus its rim, flicker and glitter; the glitch is <code>holoSurface(c, p, 1)</code>, failing; glitter, glitch and splash pixels are <code>pixel_px</code> on a side. The palette in <code>holo_glitch</code>, <code>holo_rain</code> and <code>holo_shimmer</code> definitions' <code>params</code> is the default only — the model's <code>holo_style</code> wins.</p>
+<h2 id="13-the-holo-wireframe-decision-0033">13. The holo wireframe (decision 0033)</h2>
+<pre data-lang="jsonc"><code>{ "effect_id": "holo_wireframe",
+  "settings": { "opacity": 0.1, "color_mix": 0, "sweep_every_s": 5, "sweep_height_m": 0.15,
+                "sweep_speed_m_s": 0.8, "sweep_glow": 0.8, "sweep_direction": "down" } }</code></pre>
+<p>The polygon edges of the model, in <code>mix(color, color2, color_mix)</code>, faint (<code>opacity</code>, modulated by the scanlines), and a band of light passing over them — <strong>it lights the edges up, it does not glitch</strong>. The band's height this frame is <code>sweepAt</code> of §11 with these settings. Inside a glitch volume the edges fail with it: drop out where <code>hash(px + tick) &lt; gm × 0.6</code>.</p>
+<pre data-lang="metal"><code>float band  = 1 - smoothstep(h * 0.2, h * 0.5, abs(p.y - bandY));   // h = sweep_height_m
+float lit   = band * sweep_glow;
+float alpha = opacity * (0.55 + 0.45 * holoScan(p)) + lit * 0.5;
+float3 c    = edgeColor * (1 + lit * (1 + glow)) + lit * 0.35 * glow;</code></pre>
+<p>How to draw edges cheaply: a second instance of the mesh, on the same skeleton, drawn as lines (Metal: <code>.line</code> fill mode; SceneKit <code>fillMode = .lines</code>; RealityKit: a <code>LowLevelMesh</code> of the triangle edges, or a barycentric shader on the surface), blended, without depth writes, pulled a hair towards the camera so it wins against its own faces. A dense mesh's edges merge into a fill: keep <code>opacity</code> low.</p></main></div>
 <script>
   // "BASE" in the examples is this very address.
   const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
