@@ -187,7 +187,7 @@ export interface CatalogStyleSettings {
 
 /** `holo_wireframe` (decision 0033): the polygon mesh in the palette, a band of light passing over it. */
 export interface CatalogWireframeSettings {
-  /** 0..1: edge visibility; 0 — only inside the band. */
+  /** 0..1: edge visibility; 0 — only inside the band. Alpha = 0.15 × opacity² (`wireAlpha`). */
   opacity: number;
   /** 0..1: from the palette's first colour to its second. */
   color_mix: number;

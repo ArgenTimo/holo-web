@@ -15,7 +15,7 @@ const running = await firestoreEmulatorRunning();
 const CLIP = 'sha256:c11pc11pc11pc11pc11pc11pc11pc11pc11pc11pc11pc11pc11pc11pc11pc11p';
 
 describe.skipIf(!running)('mergeDuplicateClip', () => {
-  const db = running ? testFirestore() : (null as never);
+  const db = running ? testFirestore('demo-holo-web-clip-dedup') : (null as never);
 
   async function seed(id: string, fields: Partial<AnimationDoc> & { createdMs?: number }): Promise<void> {
     const { createdMs, ...rest } = fields;

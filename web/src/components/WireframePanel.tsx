@@ -13,7 +13,7 @@ import { useEffectSaver } from './useEffectSaver';
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 const SLIDERS: { key: keyof typeof WIREFRAME_LIMITS; label: string; hint: string; step: number; format(v: number): string }[] = [
-  { key: 'opacity', label: 'Видимость сетки', hint: '0 — сетка видна только в полосе.', step: 0.05, format: percent },
+  { key: 'opacity', label: 'Видимость сетки', hint: '0 — сетка видна только в полосе. Шкала плавная: внизу — едва заметная.', step: 0.01, format: percent },
   { key: 'color_mix', label: 'Цвет', hint: 'От основного цвета палитры к второму.', step: 0.05, format: (v) => (v === 0 ? 'основной' : v === 1 ? 'второй' : percent(v)) },
   { key: 'sweep_every_s', label: 'Полоса: как часто', hint: 'Примерно раз в столько секунд; 0 — никогда.', step: 0.5, format: (v) => (v === 0 ? 'никогда' : `~${v.toFixed(1)} с`) },
   { key: 'sweep_height_m', label: 'Полоса: высота', hint: 'Толщина светлой полосы.', step: 0.01, format: (v) => `${Math.round(v * 100)} см` },

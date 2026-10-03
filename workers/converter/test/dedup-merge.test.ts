@@ -14,7 +14,7 @@ const running = await firestoreEmulatorRunning();
 const COLLECTIONS = ['models', 'animations', 'animationReviews', 'effectTracks', 'contactPoints', 'meta'];
 
 describe.skipIf(!running)('sweepDuplicates', () => {
-  const db = running ? testFirestore() : (null as never);
+  const db = running ? testFirestore('demo-holo-web-dedup-merge') : (null as never);
   const at = (ms: number) => Timestamp.fromMillis(ms);
   const source = (hash: string) => ({ path: 'p', sizeBytes: 1, contentHash: hash, uploadedAt: at(1) });
   const exists = async (c: string, id: string) => (await db.collection(c).doc(id).get()).exists;

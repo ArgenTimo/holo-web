@@ -35,6 +35,7 @@ import {
   type ShimmerSettings,
   type StyleSettings,
   type WireframeSettings,
+  wireAlpha,
 } from '@holo/shared';
 
 const MAX_VOLUMES = 24;
@@ -277,8 +278,8 @@ const shimParam = (name: string, fallback: number) => {
 const SHIM = {
   scanlines: shimParam('scanlines_per_m', 140),
   scanSpeed: shimParam('scan_speed_m_s', 0.05),
-  glitterRate: shimParam('glitter_rate_hz', 2.5),
-  glitterLife: shimParam('glitter_life_s', 0.3),
+  glitterRate: shimParam('glitter_rate_hz', 5),
+  glitterLife: shimParam('glitter_life_s', 0.18),
 };
 
 const VERTEX = /* glsl */ `
@@ -315,15 +316,17 @@ vec3 holoBase = gl_FragColor.rgb;
     float dip = step(0.97, glitchHash(vec2(floor(uGlitchTime * 6.0), 9.1)));
     c *= 1.0 - uShimFlicker * (0.06 * flutter + 0.25 * dip);
     c += holoPalette(p) * uShimRim * fresnel * (0.35 + 0.65 * uStyleGlow);
-    vec2 cell = floor(gl_FragCoord.xy / uStylePx);
+    // Glitter as the rain's splashes: a pixel flashes at once and fades,
+    // a palette colour with a white heart (the owner, 2026-10-03).
+    vec2 cell = floor(gl_FragCoord.xy / uShimGlitterPx);
     float t = uGlitchTime * ${SHIM.glitterRate.toFixed(2)} + glitchHash(cell * 0.53) * 23.0;
     float slot = floor(t);
     float age = fract(t) / ${(SHIM.glitterRate * SHIM.glitterLife).toFixed(3)};
     if (age < 1.0 && rareHash(cell * 1.3 + slot * 2.1) < uShimGlitter * (0.5 + 1.5 * fresnel)) {
-      float twinkle = sin(age * 3.14159);
-      float pick = glitchHash(cell + slot);
-      vec3 spark = pick < 0.5 ? vec3(1.0) : (pick < 0.75 ? uGlitchColor : uGlitchColor2);
-      c = mix(c, spark * (1.1 + 0.6 * uStyleGlow), twinkle * 0.9);
+      float flash = (1.0 - age) * (1.0 - age);
+      vec3 tint = glitchHash(cell + slot) < 0.5 ? uGlitchColor : uGlitchColor2;
+      vec3 spark = mix(tint, vec3(1.0), 0.6) * (1.1 + 0.5 * flash) * (1.0 + 0.4 * uStyleGlow);
+      c = mix(c, spark, clamp(flash * 1.1, 0.0, 0.95));
     }
     gl_FragColor.rgb = c;
   }
@@ -652,7 +655,7 @@ export class HoloGlitch {
     const u = this.uniforms;
     if (wireframe) this.ensureWireframe();
     for (const wire of this.wires) wire.visible = Boolean(wireframe);
-    u.uWireOpacity.value = wireframe?.opacity ?? 0;
+    u.uWireOpacity.value = wireAlpha(wireframe?.opacity ?? 0);
     u.uWireMix.value = wireframe?.color_mix ?? 0;
     u.uWireSweepH.value = wireframe?.sweep_height_m ?? 0.15;
     u.uWireGlow.value = wireframe?.sweep_glow ?? 0;

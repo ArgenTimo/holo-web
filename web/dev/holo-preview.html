@@ -45,8 +45,8 @@ camera.lookAt(0, box.min.y + h * (q.get('look') ? Number(q.get('look')) : 0.5), 
 const fx = new HoloGlitch(gltf.scene);
 fx.setStyle(styleSettings(JSON.parse(q.get('style') || '{}')));
 fx.setSettings({ ...DEFAULT_GLITCH_SETTINGS, style: q.get('gstyle') || 'pixels' });
-if (q.get('shimmer') === '1') fx.setShimmer(shimmerSettings({ sweep_every_s: 0, hologram: Number(q.get('holo') ?? 0.3), rim: Number(q.get('rim') ?? 0.4), opacity: Number(q.get('opacity') ?? 1) }));
-if (q.get('wire') === '1') fx.setWireframe(wireframeSettings({ opacity: Number(q.get('wo') ?? 0.3), sweep_every_s: 2, sweep_speed_m_s: 1, sweep_height_m: 0.3 }));
+if (q.get('shimmer') === '1') fx.setShimmer(shimmerSettings({ sweep_every_s: 0, glitter: Number(q.get('glitter') ?? 0.3), glitter_px: Number(q.get('gpx') ?? 1), hologram: Number(q.get('holo') ?? 0.3), rim: Number(q.get('rim') ?? 0.4), opacity: Number(q.get('opacity') ?? 1) }));
+if (q.get('wire') === '1') fx.setWireframe(wireframeSettings({ opacity: Number(q.get('wo') ?? 0.5), sweep_every_s: 2, sweep_speed_m_s: 1, sweep_height_m: 0.3 }));
 if (q.get('bugs') === '1') {
   const bones = [];
   gltf.scene.traverse((o) => o.isBone && bones.push(o.name));

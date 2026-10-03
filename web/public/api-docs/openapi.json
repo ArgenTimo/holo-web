@@ -1346,7 +1346,7 @@
         "properties": {
           "opacity": {
             "type": "number",
-            "description": "0..1: edge visibility; 0 — only inside the band."
+            "description": "0..1: edge visibility; 0 — only inside the band. Alpha = 0.15 × opacity² (`wireAlpha`)."
           },
           "color_mix": {
             "type": "number",

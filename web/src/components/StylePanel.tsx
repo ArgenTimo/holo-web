@@ -26,7 +26,7 @@ const SLIDERS: { key: keyof typeof STYLE_LIMITS; label: string; hint: string; st
   { key: 'scanlines_per_m', label: 'Частота сканлиний', hint: 'Сканлиний на метр высоты.', step: 10, format: (v) => `${v}/м` },
   { key: 'scanline_strength', label: 'Глубина сканлиний', hint: 'Насколько темны промежутки между линиями.', step: 0.05, format: percent },
   { key: 'glow', label: 'Свечение', hint: 'Контур, вспышки пикселей, полосы.', step: 0.05, format: percent },
-  { key: 'pixel_px', label: 'Пиксель голограммы', hint: 'Размер пикселя глиттера и глитча.', step: 1, format: (v) => `${v} px` },
+  { key: 'pixel_px', label: 'Пиксель глитча', hint: 'Размер пикселя, которым распадается голограмма в глитче. У глиттера — свой размер, в «Голо-мерцании».', step: 1, format: (v) => `${v} px` },
 ];
 
 interface Props {

@@ -105,9 +105,12 @@ export const EFFECTS: readonly EffectDefinition[] = [
       /** Scanlines per metre of height, and how fast they climb, metres a second. */
       scanlines_per_m: 140,
       scan_speed_m_s: 0.05,
-      /** A glitter pixel's clock, per second, and how long it sparkles. */
-      glitter_rate_hz: 2.5,
-      glitter_life_s: 0.3,
+      /**
+       * A glitter pixel's clock, per second, and how long its flash lasts —
+       * the rain's splashes' (the owner, 2026-10-03: they look better).
+       */
+      glitter_rate_hz: 5,
+      glitter_life_s: 0.18,
     },
   },
   {
@@ -365,7 +368,11 @@ export function styleSettings(stored: Partial<StyleSettings> | undefined): Style
 
 /** The wireframe on one model (decision 0033). */
 export interface WireframeSettings {
-  /** 0..1: how visible the edges are; 0 — only inside the band. */
+  /**
+   * 0..1: how visible the edges are; 0 — only inside the band. On a curve:
+   * the edges' alpha is `wireAlpha(opacity)`, at most 0.15 — a dense mesh
+   * is a fill above that, and the low end is where the fine choices are.
+   */
   opacity: number;
   /** 0..1: the edges' colour, from the palette's first (0) to its second (1). */
   color_mix: number;
@@ -381,8 +388,7 @@ export interface WireframeSettings {
 }
 
 export const DEFAULT_WIREFRAME_SETTINGS: WireframeSettings = {
-  // Faint: a dense mesh's edges merge into a fill well before 30 %.
-  opacity: 0.1,
+  opacity: 0.5,
   color_mix: 0,
   sweep_every_s: 5,
   sweep_height_m: 0.15,
@@ -399,6 +405,15 @@ export const WIREFRAME_LIMITS: Record<Exclude<keyof WireframeSettings, 'sweep_di
   sweep_speed_m_s: [0.2, 5],
   sweep_glow: [0, 1],
 };
+
+/** The most the edges' alpha reaches, at `opacity` 1 (the owner, 2026-10-03). */
+export const WIRE_MAX_ALPHA = 0.15;
+
+/** The edges' alpha from the setting: a square curve, fine at the faint end. */
+export function wireAlpha(opacity: number): number {
+  const o = Math.min(1, Math.max(0, opacity));
+  return WIRE_MAX_ALPHA * o * o;
+}
 
 export function wireframeSettings(stored: Partial<WireframeSettings> | undefined): WireframeSettings {
   const out: WireframeSettings = { ...DEFAULT_WIREFRAME_SETTINGS, ...clampNumbers(stored, WIREFRAME_LIMITS) };

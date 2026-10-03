@@ -352,11 +352,12 @@ cachedEtag = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
 ### 6.6 Голо-сетка (`holo_wireframe`, всегда)
 
 ```jsonc
-"settings": { "opacity": 0.1, "color_mix": 0, "sweep_every_s": 5, "sweep_height_m": 0.15,
+"settings": { "opacity": 0.5, "color_mix": 0, "sweep_every_s": 5, "sweep_height_m": 0.15,
               "sweep_speed_m_s": 0.8, "sweep_glow": 0.8, "sweep_direction": "down" }
 ```
 
-Полигональная сетка модели цветом палитры (`color_mix`: 0 — основной, 1 — второй) и
+Полигональная сетка модели цветом палитры (`color_mix`: 0 — основной, 1 — второй;
+`opacity` — по кривой: альфа рёбер `0.15 × opacity²`) и
 проходящая по ней полоса света: подсвечивает рёбра, **не глитчит**. Положение полосы — та
 же `sweepAt`, что у мерцания. Как рисовать — [mobile.html §13](./mobile.html).
 

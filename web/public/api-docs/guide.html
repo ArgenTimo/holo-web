@@ -197,9 +197,9 @@ cachedEtag = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")</
               "scanline_strength": 0.5, "glow": 0.6, "pixel_px": 2 }</code></pre>
 <p>Глитч на багах — это та же голограмма, что и у всей модели, только целиком и «сбоящая»: те же цвета и сканлинии, выпадающие строки и пиксели. Цвета в <code>params</code> определений <code>holo_glitch</code>/<code>holo_rain</code>/<code>holo_shimmer</code> — лишь умолчания: побеждает <code>holo_style</code> модели. Общие функции шейдера — <a href="./mobile.html">mobile.html §12</a>.</p>
 <h3 id="6-6-голо-сетка-holo-wireframe-всегда">6.6 Голо-сетка (<code>holo_wireframe</code>, всегда)</h3>
-<pre data-lang="jsonc"><code>"settings": { "opacity": 0.1, "color_mix": 0, "sweep_every_s": 5, "sweep_height_m": 0.15,
+<pre data-lang="jsonc"><code>"settings": { "opacity": 0.5, "color_mix": 0, "sweep_every_s": 5, "sweep_height_m": 0.15,
               "sweep_speed_m_s": 0.8, "sweep_glow": 0.8, "sweep_direction": "down" }</code></pre>
-<p>Полигональная сетка модели цветом палитры (<code>color_mix</code>: 0 — основной, 1 — второй) и проходящая по ней полоса света: подсвечивает рёбра, <strong>не глитчит</strong>. Положение полосы — та же <code>sweepAt</code>, что у мерцания. Как рисовать — <a href="./mobile.html">mobile.html §13</a>.</p>
+<p>Полигональная сетка модели цветом палитры (<code>color_mix</code>: 0 — основной, 1 — второй; <code>opacity</code> — по кривой: альфа рёбер <code>0.15 × opacity²</code>) и проходящая по ней полоса света: подсвечивает рёбра, <strong>не глитчит</strong>. Положение полосы — та же <code>sweepAt</code>, что у мерцания. Как рисовать — <a href="./mobile.html">mobile.html §13</a>.</p>
 <h3 id="6-7-проверьте-свою-реализацию">6.7 Проверьте свою реализацию</h3>
 <p><code>GET /api/v1/effects/holo_glitch/reference</code> — входы и выходы всей арифметики эффектов, посчитанные кодом сервиса. Совпало до 4 знаков — на телефоне будет ровно как в консоли.</p>
 <hr />

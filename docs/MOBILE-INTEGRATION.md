@@ -636,8 +636,10 @@ float3 holoSurface(float3 base, float3 p, float amount) {
 ```
 
 The shimmer is `holoSurface(c, p, hologram × 0.6)` plus its rim, flicker and
-glitter; the glitch is `holoSurface(c, p, 1)`, failing; glitter, glitch and
-splash pixels are `pixel_px` on a side. The palette in `holo_glitch`,
+glitter; the glitch is `holoSurface(c, p, 1)`, failing, its pixels
+`pixel_px` on a side. Glitter keeps its own size (`glitter_px`) and is drawn
+like the rain's splashes: a flash `(1 − age)²`, colour `mix(palette colour,
+white, 0.6) × (1.1 + 0.5 × flash) × (1 + 0.4 × glow)`, at 5 Hz for 0.18 s. The palette in `holo_glitch`,
 `holo_rain` and `holo_shimmer` definitions' `params` is the default only — the
 model's `holo_style` wins.
 
@@ -645,7 +647,7 @@ model's `holo_style` wins.
 
 ```jsonc
 { "effect_id": "holo_wireframe",
-  "settings": { "opacity": 0.1, "color_mix": 0, "sweep_every_s": 5, "sweep_height_m": 0.15,
+  "settings": { "opacity": 0.5, "color_mix": 0, "sweep_every_s": 5, "sweep_height_m": 0.15,
                 "sweep_speed_m_s": 0.8, "sweep_glow": 0.8, "sweep_direction": "down" } }
 ```
 
@@ -658,7 +660,8 @@ edges fail with it: drop out where `hash(px + tick) < gm × 0.6`.
 ```metal
 float band  = 1 - smoothstep(h * 0.2, h * 0.5, abs(p.y - bandY));   // h = sweep_height_m
 float lit   = band * sweep_glow;
-float alpha = opacity * (0.55 + 0.45 * holoScan(p)) + lit * 0.5;
+float edge  = 0.15 * opacity * opacity;                             // wireAlpha: at most 0.15, fine at the faint end
+float alpha = edge * (0.55 + 0.45 * holoScan(p)) + lit * 0.5;
 float3 c    = edgeColor * (1 + lit * (1 + glow)) + lit * 0.35 * glow;
 ```
 
@@ -667,4 +670,4 @@ skeleton, drawn as lines (Metal: `.line` fill mode; SceneKit
 `fillMode = .lines`; RealityKit: a `LowLevelMesh` of the triangle edges, or a
 barycentric shader on the surface), blended, without depth writes, pulled a
 hair towards the camera so it wins against its own faces. A dense mesh's
-edges merge into a fill: keep `opacity` low.
+edges merge into a fill: that is why the alpha tops out at 0.15.

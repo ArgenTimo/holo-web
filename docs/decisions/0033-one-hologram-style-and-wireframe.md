@@ -46,7 +46,10 @@ shape revision is now `s3` (decision 0031).
 - **Line width.** WebGL draws lines one pixel wide; wider needs barycentric
   edges in the surface shader, a second geometry. One pixel reads well.
 - **Thin out a dense mesh's edges.** A high-poly model's edges merge into a
-  fill at a distance; the default `opacity` is low (0.1) instead.
+  fill at a distance. Instead the visibility is on a curve: the edges' alpha
+  is `0.15 × opacity²` (`wireAlpha`) — 0.15 at the top, where the first
+  version had its 15 %, and most of the slider for the faint end (the
+  owner, 2026-10-03).
 - **Restyle the bug glitch per user.** The glitch is still the operator's
   (`customizable: false`); what changed is that its look follows the style.
 
@@ -55,5 +58,7 @@ shape revision is now `s3` (decision 0031).
 - Palette fields in the definitions' `params` are defaults only; a model's
   `holo_style` wins. They stay, for apps that read them (no removal without
   notice).
-- The shimmer's «Размер искры» moved to the style's «Пиксель голограммы»:
-  one pixel for glitter, glitch and splashes.
+- Glitter keeps its own size and is drawn like the rain's splashes — a
+  single pixel flashing at once and fading, palette with a white heart, at
+  5 Hz for 0.18 s: the owner found them prettier than the old twinkle. The
+  style's pixel is the glitch's.

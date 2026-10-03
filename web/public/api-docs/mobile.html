@@ -341,17 +341,18 @@ float3 holoSurface(float3 base, float3 p, float amount) {
   float3 c = mix(base, mix(base, holo, tint), amount);
   return c * (1 - amount * scanline_strength * 0.7 * (1 - holoScan(p)));
 }</code></pre>
-<p>The shimmer is <code>holoSurface(c, p, hologram × 0.6)</code> plus its rim, flicker and glitter; the glitch is <code>holoSurface(c, p, 1)</code>, failing; glitter, glitch and splash pixels are <code>pixel_px</code> on a side. The palette in <code>holo_glitch</code>, <code>holo_rain</code> and <code>holo_shimmer</code> definitions' <code>params</code> is the default only — the model's <code>holo_style</code> wins.</p>
+<p>The shimmer is <code>holoSurface(c, p, hologram × 0.6)</code> plus its rim, flicker and glitter; the glitch is <code>holoSurface(c, p, 1)</code>, failing, its pixels <code>pixel_px</code> on a side. Glitter keeps its own size (<code>glitter_px</code>) and is drawn like the rain's splashes: a flash <code>(1 − age)²</code>, colour <code>mix(palette colour, white, 0.6) × (1.1 + 0.5 × flash) × (1 + 0.4 × glow)</code>, at 5 Hz for 0.18 s. The palette in <code>holo_glitch</code>, <code>holo_rain</code> and <code>holo_shimmer</code> definitions' <code>params</code> is the default only — the model's <code>holo_style</code> wins.</p>
 <h2 id="13-the-holo-wireframe-decision-0033">13. The holo wireframe (decision 0033)</h2>
 <pre data-lang="jsonc"><code>{ "effect_id": "holo_wireframe",
-  "settings": { "opacity": 0.1, "color_mix": 0, "sweep_every_s": 5, "sweep_height_m": 0.15,
+  "settings": { "opacity": 0.5, "color_mix": 0, "sweep_every_s": 5, "sweep_height_m": 0.15,
                 "sweep_speed_m_s": 0.8, "sweep_glow": 0.8, "sweep_direction": "down" } }</code></pre>
 <p>The polygon edges of the model, in <code>mix(color, color2, color_mix)</code>, faint (<code>opacity</code>, modulated by the scanlines), and a band of light passing over them — <strong>it lights the edges up, it does not glitch</strong>. The band's height this frame is <code>sweepAt</code> of §11 with these settings. Inside a glitch volume the edges fail with it: drop out where <code>hash(px + tick) &lt; gm × 0.6</code>.</p>
 <pre data-lang="metal"><code>float band  = 1 - smoothstep(h * 0.2, h * 0.5, abs(p.y - bandY));   // h = sweep_height_m
 float lit   = band * sweep_glow;
-float alpha = opacity * (0.55 + 0.45 * holoScan(p)) + lit * 0.5;
+float edge  = 0.15 * opacity * opacity;                             // wireAlpha: at most 0.15, fine at the faint end
+float alpha = edge * (0.55 + 0.45 * holoScan(p)) + lit * 0.5;
 float3 c    = edgeColor * (1 + lit * (1 + glow)) + lit * 0.35 * glow;</code></pre>
-<p>How to draw edges cheaply: a second instance of the mesh, on the same skeleton, drawn as lines (Metal: <code>.line</code> fill mode; SceneKit <code>fillMode = .lines</code>; RealityKit: a <code>LowLevelMesh</code> of the triangle edges, or a barycentric shader on the surface), blended, without depth writes, pulled a hair towards the camera so it wins against its own faces. A dense mesh's edges merge into a fill: keep <code>opacity</code> low.</p></main></div>
+<p>How to draw edges cheaply: a second instance of the mesh, on the same skeleton, drawn as lines (Metal: <code>.line</code> fill mode; SceneKit <code>fillMode = .lines</code>; RealityKit: a <code>LowLevelMesh</code> of the triangle edges, or a barycentric shader on the surface), blended, without depth writes, pulled a hair towards the camera so it wins against its own faces. A dense mesh's edges merge into a fill: that is why the alpha tops out at 0.15.</p></main></div>
 <script>
   // "BASE" in the examples is this very address.
   const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
