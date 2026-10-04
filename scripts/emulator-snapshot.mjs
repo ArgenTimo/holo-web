@@ -35,7 +35,7 @@
  * it anyway, for a deliberate mass delete). One snapshot at a time: a lock.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,8 +45,25 @@ export const DATA_DIR = resolve(ROOT, '.emulator-data');
 const METADATA = 'firebase-export-metadata.json';
 const PROJECT = 'demo-holo-web';
 
+/**
+ * A complete export: its metadata is there and not empty, and so is the
+ * database's. 2026-10-03: a reboot during a write left every small file of
+ * an export at 0 bytes — present, and worthless; it must not count.
+ */
 export function isCompleteExport(dir) {
-  return existsSync(resolve(dir, METADATA));
+  const nonEmpty = (path) => existsSync(path) && statSync(path).size > 0;
+  if (!nonEmpty(resolve(dir, METADATA))) return false;
+  const firestore = resolve(dir, 'firestore_export', 'firestore_export.overall_export_metadata');
+  return !existsSync(resolve(dir, 'firestore_export')) || nonEmpty(firestore);
+}
+
+/** Flushes a directory's files to disk: a rename can reach the disk before the data does. */
+function flush(dir) {
+  try {
+    execFileSync('sync', ['-f', dir]);
+  } catch {
+    execFileSync('sync');
+  }
 }
 
 /**
@@ -59,12 +76,15 @@ export function recover(dataDir = DATA_DIR) {
   // A half-written export is worth nothing; never import from it.
   if (existsSync(next)) rmSync(next, { recursive: true, force: true });
 
-  if (isCompleteExport(dataDir)) {
-    if (existsSync(prev)) rmSync(prev, { recursive: true, force: true });
-    return 'ok';
-  }
+  if (isCompleteExport(dataDir)) return 'ok';
   if (isCompleteExport(prev)) {
-    if (existsSync(dataDir)) rmSync(dataDir, { recursive: true, force: true });
+    // The broken one is set aside, not deleted: its files may be whole
+    // (2026-10-03: the stored files were, only the small metadata was not).
+    if (existsSync(dataDir)) {
+      const aside = resolve(dirname(dataDir), '.emulator-backups', `broken-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+      execFileSync('mkdir', ['-p', dirname(aside)]);
+      renameSync(dataDir, aside);
+    }
     renameSync(prev, dataDir);
     return 'restored-previous';
   }
@@ -79,11 +99,15 @@ export function swapIn(next, dataDir = DATA_DIR) {
   if (!isCompleteExport(next)) {
     throw new Error(`refusing to swap in an incomplete export: ${next}`);
   }
+  // On disk before it replaces anything (2026-10-03, see isCompleteExport).
+  flush(next);
   const prev = `${dataDir}.prev`;
+  // One generation kept: if the newest turns out broken, the one before it is
+  // there (recover). It costs the size of a snapshot.
   if (existsSync(prev)) rmSync(prev, { recursive: true, force: true });
   if (existsSync(dataDir)) renameSync(dataDir, prev);
   renameSync(next, dataDir);
-  rmSync(prev, { recursive: true, force: true });
+  flush(dataDir);
 }
 
 const EXPORT_TIMEOUT_MS = 30 * 60_000;

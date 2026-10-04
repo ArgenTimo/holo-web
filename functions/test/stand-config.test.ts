@@ -52,6 +52,7 @@ describe('emulator snapshots', () => {
   async function anExport(path: string, marker: string): Promise<void> {
     await mkdir(join(path, 'firestore_export'), { recursive: true });
     await writeFile(join(path, 'firebase-export-metadata.json'), '{}');
+    await writeFile(join(path, 'firestore_export', 'firestore_export.overall_export_metadata'), 'meta');
     await writeFile(join(path, 'firestore_export', 'marker'), marker);
   }
 
@@ -62,7 +63,8 @@ describe('emulator snapshots', () => {
     await snapshot(data, (target: string) => anExport(target, 'new'));
 
     expect(await marker(data)).toBe('new');
-    expect(existsSync(`${data}.prev`)).toBe(false);
+    // One generation kept, for when the newest turns out broken.
+    expect(await marker(`${data}.prev`)).toBe('old');
     expect(existsSync(`${data}.next`)).toBe(false);
   });
 
@@ -121,6 +123,22 @@ describe('emulator snapshots', () => {
 
     expect(() => swapIn(`${data}.next`, data)).toThrow(/incomplete/);
     expect(await marker(data)).toBe('old');
+  });
+
+  // 2026-10-03: a reboot during a write left every small file of the data at
+  // 0 bytes. Such data is broken; the snapshot before it comes back, and the
+  // broken one is set aside, not deleted — its stored files may be whole.
+  it('treats an export with empty metadata as broken and brings back the previous one', async () => {
+    await anExport(`${data}.prev`, 'previous');
+    await mkdir(join(data, 'firestore_export'), { recursive: true });
+    await writeFile(join(data, 'firebase-export-metadata.json'), '');
+    await writeFile(join(data, 'firestore_export', 'firestore_export.overall_export_metadata'), '');
+
+    expect(isCompleteExport(data)).toBe(false);
+    expect(recover(data)).toBe('restored-previous');
+    expect(await marker(data)).toBe('previous');
+    const { readdir } = await import('node:fs/promises');
+    expect((await readdir(join(dir, '.emulator-backups'))).some((n) => n.startsWith('broken-'))).toBe(true);
   });
 
   // Killed between the two renames: the data is only in .prev.

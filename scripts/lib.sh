@@ -108,15 +108,19 @@ start_snapshots() {
 }
 
 # --import fails on a directory with no export metadata, so only pass it once
-# a clean shutdown has actually written some.
+# a snapshot has actually written some.
+#
+# No --export-on-exit: it writes over the data directory in place, and a
+# shutdown that does not wait for it — a reboot — leaves the data half
+# written. On 2026-10-03 that emptied the database. The snapshots (above)
+# write aside and swap in only a complete, flushed export; losing at most the
+# last two minutes is the price.
 emulator_import_flags() {
-  # A snapshot interrupted between its two renames leaves the data in
-  # .emulator-data.prev; put it back before deciding what to import (T5).
+  # A broken newest snapshot, or one interrupted between its renames: the
+  # one before it is put back before deciding what to import (T5).
   node "$ROOT/scripts/emulator-snapshot.mjs" --recover >&2
   mkdir -p "$EMULATOR_DATA"
-  if [ -f "$EMULATOR_DATA/firebase-export-metadata.json" ]; then
-    printf -- '--import=%s --export-on-exit=%s' "$EMULATOR_DATA" "$EMULATOR_DATA"
-  else
-    printf -- '--export-on-exit=%s' "$EMULATOR_DATA"
+  if [ -s "$EMULATOR_DATA/firebase-export-metadata.json" ]; then
+    printf -- '--import=%s' "$EMULATOR_DATA"
   fi
 }
