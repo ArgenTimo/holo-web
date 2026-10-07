@@ -23,7 +23,9 @@ npm run friend:release    # needs the dev stand (npm run dev / npm run share) ru
 ```
 
 It copies the published models and animations (records and files, every
-version), rigs, approvals, effect tracks and contact points into
+version), rigs, approvals, effect tracks, contact points and the effect
+presets in the app's UI (only those — the rest are the studio's work in
+progress; decision 0034) into
 `.friend/releases/<time>/` and switches `.friend/current`. The running
 instance picks it up within seconds; `catalog_version` changes, the address
 does not. The friend's app sees the change on its next catalog request.

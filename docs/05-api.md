@@ -79,6 +79,25 @@ Only **published** content is ever returned.
       "files": [ { "format": "glb", "url": "...", "content_hash": "sha256:...", "size_bytes": 812345 } ],
       "published_at": "2026-09-21T13:51:40Z"
     }
+  ],
+  "effect_presets": [
+    {
+      "id": "fxp_01J8...",
+      "name": "Сборка",
+      "icon": "sparkle",
+      "version": 4,
+      "order": 0,
+      "definition": {
+        "trigger": "place",
+        "duration_s": 2.5,
+        "loop": false,
+        "layers": [
+          { "type": "materialize", "speed": 1.2, "colors": ["#ff6a1a", "#ffd36b"],
+            "alpha": { "ramp": [0, 1], "seconds": 1.5, "ease": "out" } },
+          { "type": "glow", "enabled": true, "strength": { "pulse": [0.4, 1], "hz": 2 } }
+        ]
+      }
+    }
   ]
 }
 ```
@@ -92,7 +111,8 @@ Only **published** content is ever returned.
   `animations`;
 - `rigs` is recomputed over what remains, so it still lists exactly the rigs the
   returned entries reference;
-- `thumbnail` is unaffected — it is a PNG, not a runtime format.
+- `thumbnail` is unaffected — it is a PNG, not a runtime format;
+- `effects` and `effect_presets` are unaffected — they have no files.
 
 Accepted values are the delivery formats, `glb`, `usdz`, `fbx` and `obj`
 (decision 0023). Anything else is `BAD_REQUEST`. `obj` exists for models only —
@@ -116,6 +136,15 @@ cannot use.
   animation of its rig (`url`, `content_hash`). Top-level `effects`: every
   effect the service knows. The app skips an `effect_id` it has no renderer
   for (decision 0027).
+- `effect_presets`: the effect presets the operator put in the app's AR UI,
+  in UI order (`order`, then `name`); `[]` when none, never omitted. Each is
+  drawn entirely by the app from `definition` — a stack of `layers`, each a
+  `type` and its params (number, string, boolean, up to four colour strings,
+  or a curve: `{ramp,seconds,delay_s?,loop?,ease?}`, `{pulse,hz}`,
+  `{flicker,hz}`). The service checks only the structure, never the layer
+  types: **an app skips a layer `type` it does not know**, and an app that
+  draws no presets ignores the whole field. `version` moves on every edit
+  (decision 0034).
 - `unlocked_by: []` means free. In pre-MVP it is always empty. **Do not omit it.**
 - `capabilities` lists what the entry supports. The app queries membership and
   **must ignore unknown values** — never switch exhaustively over the list.
@@ -160,7 +189,7 @@ are support and diagnostics.
 
 | Resource | Header | Behaviour |
 |---|---|---|
-| `/catalog` | `ETag: "c17s3"`, or `"c17s3.usdz"` with `?format=usdz` (`s2` — catalog shape revision, decision 0031; the value is opaque) | `If-None-Match` equal → `304` with empty body |
+| `/catalog` | `ETag: "c17s4"`, or `"c17s4.usdz"` with `?format=usdz` (`s4` — catalog shape revision, decisions 0031, 0034; the value is opaque) | `If-None-Match` equal → `304` with empty body |
 | `/files/...` | `ETag` = content hash, `Cache-Control: public, max-age=31536000, immutable` | Safe to cache forever: published paths never change. `Content-Type`: `model/gltf-binary`, `model/vnd.usdz+zip`, `application/octet-stream` (`.fbx`), `application/zip` (`.obj.zip`), `image/png` |
 | everything else | `Cache-Control: no-cache` | |
 

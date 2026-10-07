@@ -9,6 +9,7 @@ import {
   aPublishedAnimation,
   aPublishedModel,
   aRig,
+  anEffectPreset,
   ts,
   withUsdz,
 } from './support/fixtures';
@@ -658,5 +659,57 @@ describe('buildCatalog — effects (decision 0027)', () => {
       effectTracks: [track('anim_sit')],
     });
     expect(catalog.models[0]?.effects[0]?.tracks).toEqual([]);
+  });
+});
+
+describe('buildCatalog — effect presets (decision 0034)', () => {
+  it('serves only the presets in the app UI', () => {
+    const { catalog } = build({
+      effectPresets: [
+        anEffectPreset({ id: 'fxp_shown', inUi: true }),
+        anEffectPreset({ id: 'fxp_hidden', inUi: false }),
+      ],
+    });
+    expect(catalog.effect_presets.map((p) => p.id)).toEqual(['fxp_shown']);
+  });
+
+  it('orders them by order, then name, whatever the input order', () => {
+    const { catalog } = build({
+      effectPresets: [
+        anEffectPreset({ id: 'fxp_c', name: 'Б', order: 2, inUi: true }),
+        anEffectPreset({ id: 'fxp_b', name: 'Б', order: 1, inUi: true }),
+        anEffectPreset({ id: 'fxp_a', name: 'А', order: 1, inUi: true }),
+        anEffectPreset({ id: 'fxp_z', name: 'Я', order: -5, inUi: true }),
+      ],
+    });
+    expect(catalog.effect_presets.map((p) => p.id)).toEqual(['fxp_z', 'fxp_a', 'fxp_b', 'fxp_c']);
+  });
+
+  it('serves id, name, icon, version, order and the definition as stored, nothing else', () => {
+    const preset = anEffectPreset({ inUi: true, version: 7, order: 3 });
+    const { catalog } = build({ effectPresets: [preset] });
+    expect(catalog.effect_presets).toEqual([
+      {
+        id: preset.id,
+        name: preset.name,
+        icon: preset.icon,
+        version: 7,
+        order: 3,
+        definition: preset.definition,
+      },
+    ]);
+  });
+
+  // 00 rule 4: a field of the contract is present with its neutral value.
+  it('always emits effect_presets, empty when none are in the UI', () => {
+    expect(build().catalog.effect_presets).toEqual([]);
+    expect(build({ effectPresets: [anEffectPreset()] }).catalog.effect_presets).toEqual([]);
+  });
+
+  it('drops and reports a preset whose stored definition no longer passes the check', () => {
+    const broken = anEffectPreset({ id: 'fxp_broken', inUi: true, definition: { layers: [] } as never });
+    const { catalog, skipped } = build({ effectPresets: [broken, anEffectPreset({ id: 'fxp_ok', inUi: true })] });
+    expect(catalog.effect_presets.map((p) => p.id)).toEqual(['fxp_ok']);
+    expect(skipped).toEqual([expect.objectContaining({ kind: 'effectPresets', id: 'fxp_broken' })]);
   });
 });

@@ -6,7 +6,9 @@
  * Copies out of the dev stand's emulators everything the public API needs and
  * nothing else: the published models and animations (their records and every
  * published file, every version — a URL once served keeps working), the rigs,
- * approvals, effect tracks and contact points, and the catalog version. Into
+ * approvals, effect tracks and contact points, the effect presets in the
+ * app's UI (decision 0034 — only those: the rest are the studio's drafts), and
+ * the catalog version. Into
  * `.friend/releases/<time>/`, then points `.friend/current` at it; a running
  * friend server picks it up within seconds, same address.
  *
@@ -46,13 +48,14 @@ const all = async (query) => (await query.get()).docs.map((d) => plain({ ...d.da
 
 async function main() {
   const started = Date.now();
-  const [models, animations, rigs, reviews, effectTracks, contactPoints, meta] = await Promise.all([
+  const [models, animations, rigs, reviews, effectTracks, contactPoints, effectPresets, meta] = await Promise.all([
     all(db.collection('models').where('status', '==', 'published')),
     all(db.collection('animations').where('status', '==', 'published')),
     all(db.collection('rigs')),
     all(db.collection('animationReviews').where('verdict', '==', 'approved')),
     all(db.collection('effectTracks')),
     all(db.collection('contactPoints')),
+    all(db.collection('effectPresets').where('inUi', '==', true)),
     db.collection('meta').doc('catalog').get(),
   ]).catch((error) => {
     console.error('Не достучался до эмуляторов. Стенд запущен (npm run dev / npm run share)?');
@@ -96,6 +99,7 @@ async function main() {
     reviews,
     effectTracks,
     contactPoints,
+    effectPresets,
     files: [...paths].filter((path) => !missing.includes(path)),
   };
   await writeFile(join(dir, 'data.json'), JSON.stringify(data));
@@ -106,7 +110,7 @@ async function main() {
 
   console.log(
     `Выпуск ${stamp}: моделей ${models.length}, анимаций ${animations.length}, файлов ${data.files.length} ` +
-      `(${(bytes / 1024 / 1024).toFixed(1)} МБ), каталог v${data.catalogVersion}, за ${((Date.now() - started) / 1000).toFixed(1)} с.`,
+      `(${(bytes / 1024 / 1024).toFixed(1)} МБ), пресетов эффектов ${effectPresets.length}, каталог v${data.catalogVersion}, за ${((Date.now() - started) / 1000).toFixed(1)} с.`,
   );
   if (missing.length) console.warn(`Не нашлось в Storage (${missing.length}): ${missing.slice(0, 5).join(', ')}…`);
   if (models.length === 0) console.warn('Опубликованных моделей нет — другу будет пусто. Опубликуйте что-нибудь в консоли.');

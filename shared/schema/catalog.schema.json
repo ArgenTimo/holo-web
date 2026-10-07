@@ -39,6 +39,13 @@
             "$ref": "#/definitions/CatalogEffect"
           },
           "description": "Every effect the service knows, whether or not a model uses it (decision 0027)."
+        },
+        "effect_presets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CatalogEffectPreset"
+          },
+          "description": "Effect presets for the app's AR UI, in UI order (decision 0034). Always present; empty when there are none. A client that does not draw presets may ignore it."
         }
       },
       "required": [
@@ -48,7 +55,8 @@
         "rigs",
         "models",
         "animations",
-        "effects"
+        "effects",
+        "effect_presets"
       ],
       "description": "The full catalog — the response of `GET /api/v1/catalog`.\n\n`catalog_version` is the global counter behind the `ETag` (03 §3.1); it is the only way the app learns that anything changed."
     },
@@ -711,6 +719,226 @@
         "params"
       ],
       "description": "An effect the app draws over models (decision 0027). The app keys its renderer off `id` and skips an id it does not know."
+    },
+    "CatalogEffectPreset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "`fxp_…`; stable across edits."
+        },
+        "name": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string",
+          "description": "A key from the app's icon set (`/^[a-z0-9_-]{1,32}$/`); unknown — the app's default icon."
+        },
+        "version": {
+          "type": "number",
+          "description": "Moves on every edit of the preset; cache a compiled preset by `id` + `version`."
+        },
+        "order": {
+          "type": "number",
+          "description": "Position in the UI, ascending; the list is already in this order."
+        },
+        "definition": {
+          "$ref": "#/definitions/EffectPresetDefinition"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "icon",
+        "version",
+        "order",
+        "definition"
+      ],
+      "description": "An effect preset the operator put in the app's AR UI (decision 0034): drawn entirely by the app, from `definition`. An app that does not draw presets ignores the whole list."
+    },
+    "EffectPresetDefinition": {
+      "type": "object",
+      "properties": {
+        "trigger": {
+          "type": "string",
+          "enum": [
+            "always",
+            "place"
+          ],
+          "description": "`always` — while the model is shown; `place` — when it is placed."
+        },
+        "duration_s": {
+          "type": "number",
+          "description": "0 — endless; otherwise seconds, up to 600."
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EffectPresetLayer"
+          },
+          "description": "1..16, drawn in order."
+        }
+      },
+      "required": [
+        "trigger",
+        "duration_s",
+        "loop",
+        "layers"
+      ],
+      "description": "What an effect preset does: a stack of layers the app draws (decision 0034)."
+    },
+    "EffectPresetLayer": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Absent — on."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "$ref": "#/definitions/EffectParamValue"
+          },
+          {
+            "not": {}
+          }
+        ]
+      },
+      "description": "One layer of an effect preset. `type` names what the app draws (`/^[a-z0-9_]{1,32}$/`); the service does not know the types — an app skips a layer whose type it does not know. Every other key is a param of it."
+    },
+    "EffectParamValue": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "$ref": "#/definitions/EffectCurve"
+        }
+      ],
+      "description": "One param of a layer: a number, a string (≤ 64 chars), a flag, up to four colour strings, or a curve."
+    },
+    "EffectCurve": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/EffectCurveRamp"
+        },
+        {
+          "$ref": "#/definitions/EffectCurvePulse"
+        },
+        {
+          "$ref": "#/definitions/EffectCurveFlicker"
+        }
+      ]
+    },
+    "EffectCurveRamp": {
+      "type": "object",
+      "properties": {
+        "ramp": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "From the first value to the second."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "How long the ramp takes; > 0."
+        },
+        "delay_s": {
+          "type": "number",
+          "description": "Wait before it starts, seconds; ≥ 0. Absent — 0."
+        },
+        "loop": {
+          "type": "string",
+          "enum": [
+            "once",
+            "loop",
+            "pingpong"
+          ],
+          "description": "Absent — `once`."
+        },
+        "ease": {
+          "type": "string",
+          "enum": [
+            "linear",
+            "in",
+            "out",
+            "inout"
+          ],
+          "description": "Absent — `linear`."
+        }
+      },
+      "required": [
+        "ramp",
+        "seconds"
+      ],
+      "description": "A value that changes over time, for an effect preset's layer param (decision 0034). The app evaluates it; the service only checks its shape."
+    },
+    "EffectCurvePulse": {
+      "type": "object",
+      "properties": {
+        "pulse": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "hz": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "pulse",
+        "hz"
+      ],
+      "description": "A smooth oscillation between two values, `hz` times a second."
+    },
+    "EffectCurveFlicker": {
+      "type": "object",
+      "properties": {
+        "flicker": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "hz": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "flicker",
+        "hz"
+      ],
+      "description": "Random jumps between two values, about `hz` times a second."
     }
   },
   "$id": "https://holo-web.local/schema/catalog.schema.json",

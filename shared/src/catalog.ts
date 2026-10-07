@@ -305,6 +305,84 @@ export interface CatalogAnimation {
 }
 
 /**
+ * A value that changes over time, for an effect preset's layer param
+ * (decision 0034). The app evaluates it; the service only checks its shape.
+ */
+export interface EffectCurveRamp {
+  /** From the first value to the second. */
+  ramp: [number, number];
+  /** How long the ramp takes; > 0. */
+  seconds: number;
+  /** Wait before it starts, seconds; ≥ 0. Absent — 0. */
+  delay_s?: number;
+  /** Absent — `once`. */
+  loop?: 'once' | 'loop' | 'pingpong';
+  /** Absent — `linear`. */
+  ease?: 'linear' | 'in' | 'out' | 'inout';
+}
+
+/** A smooth oscillation between two values, `hz` times a second. */
+export interface EffectCurvePulse {
+  pulse: [number, number];
+  hz: number;
+}
+
+/** Random jumps between two values, about `hz` times a second. */
+export interface EffectCurveFlicker {
+  flicker: [number, number];
+  hz: number;
+}
+
+export type EffectCurve = EffectCurveRamp | EffectCurvePulse | EffectCurveFlicker;
+
+/**
+ * One param of a layer: a number, a string (≤ 64 chars), a flag, up to four
+ * colour strings, or a curve.
+ */
+export type EffectParamValue = number | string | boolean | string[] | EffectCurve;
+
+/**
+ * One layer of an effect preset. `type` names what the app draws
+ * (`/^[a-z0-9_]{1,32}$/`); the service does not know the types — an app skips
+ * a layer whose type it does not know. Every other key is a param of it.
+ */
+export interface EffectPresetLayer {
+  type: string;
+  /** Absent — on. */
+  enabled?: boolean;
+  [param: string]: EffectParamValue | undefined;
+}
+
+/** What an effect preset does: a stack of layers the app draws (decision 0034). */
+export interface EffectPresetDefinition {
+  /** `always` — while the model is shown; `place` — when it is placed. */
+  trigger: 'always' | 'place';
+  /** 0 — endless; otherwise seconds, up to 600. */
+  duration_s: number;
+  loop: boolean;
+  /** 1..16, drawn in order. */
+  layers: EffectPresetLayer[];
+}
+
+/**
+ * An effect preset the operator put in the app's AR UI (decision 0034):
+ * drawn entirely by the app, from `definition`. An app that does not draw
+ * presets ignores the whole list.
+ */
+export interface CatalogEffectPreset {
+  /** `fxp_…`; stable across edits. */
+  id: string;
+  name: string;
+  /** A key from the app's icon set (`/^[a-z0-9_-]{1,32}$/`); unknown — the app's default icon. */
+  icon: string;
+  /** Moves on every edit of the preset; cache a compiled preset by `id` + `version`. */
+  version: number;
+  /** Position in the UI, ascending; the list is already in this order. */
+  order: number;
+  definition: EffectPresetDefinition;
+}
+
+/**
  * The full catalog — the response of `GET /api/v1/catalog`.
  *
  * `catalog_version` is the global counter behind the `ETag` (03 §3.1); it is
@@ -320,4 +398,10 @@ export interface Catalog {
   animations: CatalogAnimation[];
   /** Every effect the service knows, whether or not a model uses it (decision 0027). */
   effects: CatalogEffect[];
+  /**
+   * Effect presets for the app's AR UI, in UI order (decision 0034). Always
+   * present; empty when there are none. A client that does not draw presets
+   * may ignore it.
+   */
+  effect_presets: CatalogEffectPreset[];
 }

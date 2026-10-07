@@ -16,6 +16,8 @@ export const COLLECTIONS = {
   effectTracks: 'effectTracks',
   /** Written by the converter only (decision 0028). */
   contactPoints: 'contactPoints',
+  /** Written by the effect-preset callables only (decision 0034). */
+  effectPresets: 'effectPresets',
 } as const;
 
 export function collectionFor(kind: EntityKind): string {

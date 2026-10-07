@@ -79,6 +79,27 @@ read by the console's header. Server-written only, like all of `meta`.
 | `startedAt`, `heartbeatAt` | timestamp | No heartbeat for 45 s → the header says the converter is not running |
 | `staleReason` | string \| null | Set when the worker's code changed on disk after it started; it then takes no jobs (`11` §11.5) |
 
+### `effectPresets/{presetId}`
+
+Decision 0034. Written by the callables `saveEffectPreset`,
+`deleteEffectPreset` and `setEffectPresetsUi` only (rules: read if signed in,
+write never).
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string | 1..60 chars, trimmed |
+| `icon` | string | `/^[a-z0-9_-]{1,32}$/`; a key of the app's icon set, not interpreted here |
+| `version` | int | 1 on create, +1 on every save of name, icon or definition |
+| `inUi` | bool | In the app's AR UI, and so in the catalog's `effect_presets` |
+| `order` | int | Position in that UI |
+| `definition` | map | Stored as the wire has it (snake_case): `trigger`, `duration_s`, `loop`, `layers`. Checked for structure only (`shared/src/effect-presets.ts`) |
+| `createdAt`, `updatedAt` | timestamp | |
+| `createdBy`, `updatedBy` | string | Auth uid |
+
+Id: `fxp_` + ULID. A save of a preset with `inUi`, a delete of one, and a
+change of which presets are in the UI or of their order bump
+`meta/catalog.version` in the same transaction.
+
 ### `meta/catalog`
 
 | Field | Type | Notes |

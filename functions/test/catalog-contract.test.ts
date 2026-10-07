@@ -16,7 +16,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { buildCatalog } from '../src/lib/catalog-builder';
 import { ProxyFileUrlStrategy } from '../src/lib/file-url-strategy';
-import { aFileRef, aPublishedAnimation, aPublishedModel, aRig } from './support/fixtures';
+import { aFileRef, aPublishedAnimation, aPublishedModel, aRig, anEffectPreset } from './support/fixtures';
 
 const SCHEMA_PATH = resolve(__dirname, '../../shared/schema/catalog.schema.json');
 
@@ -67,6 +67,39 @@ describe('catalog.schema.json', () => {
     expectValid(catalog);
   });
 
+  // Decision 0034: layers of any type, with curves and colour lists.
+  it('accepts a catalog with effect presets', () => {
+    const { catalog } = buildCatalog({
+      catalogVersion: 3,
+      generatedAt: new Date('2026-09-21T14:03:11Z'),
+      rigs: [],
+      models: [],
+      animations: [],
+      effectPresets: [anEffectPreset({ inUi: true, order: 1 })],
+      fileUrls,
+    });
+
+    expect(catalog.effect_presets).toHaveLength(1);
+    expectValid(catalog);
+  });
+
+  it('rejects a catalog without effect_presets', () => {
+    const { catalog } = buildCatalog({
+      catalogVersion: 0,
+      generatedAt: new Date('2026-09-21T14:03:11Z'),
+      rigs: [],
+      models: [],
+      animations: [],
+      fileUrls,
+    });
+
+    const broken = JSON.parse(JSON.stringify(catalog));
+    delete broken.effect_presets;
+
+    expect(validate(broken)).toBe(false);
+    expect(JSON.stringify(validate.errors)).toContain('effect_presets');
+  });
+
   it('accepts an empty catalog', () => {
     const { catalog } = buildCatalog({
       catalogVersion: 0,
@@ -78,7 +111,7 @@ describe('catalog.schema.json', () => {
     });
 
     expectValid(catalog);
-    expect(catalog).toMatchObject({ models: [], animations: [], rigs: [] });
+    expect(catalog).toMatchObject({ models: [], animations: [], rigs: [], effect_presets: [] });
   });
 
   it.each([

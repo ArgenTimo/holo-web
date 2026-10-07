@@ -14,6 +14,7 @@ import type {
   Catalog,
   EffectTrackDoc,
   ContactPointsDoc,
+  EffectPresetDoc,
   ModelDoc,
   RigDoc,
   RuntimeFormat,
@@ -41,7 +42,7 @@ export async function loadCatalog(
   catalogVersion: number,
   options: CatalogSourceOptions = {},
 ): Promise<CatalogBuildResult> {
-  const [models, animations, rigs, reviews, effectTracks, contactPoints] = await Promise.all([
+  const [models, animations, rigs, reviews, effectTracks, contactPoints, effectPresets] = await Promise.all([
     db.collection(COLLECTIONS.models).where('status', '==', 'published').get(),
     db.collection(COLLECTIONS.animations).where('status', '==', 'published').get(),
     db.collection(COLLECTIONS.rigs).get(),
@@ -52,6 +53,8 @@ export async function loadCatalog(
       .select('modelId', 'animationId', 'effect', 'algorithm', 'modelHash', 'animationHash', 'contentHash', 'sizeBytes')
       .get(),
     db.collection(COLLECTIONS.contactPoints).select('modelId', 'modelHash', 'contentHash', 'sizeBytes', 'pointCount').get(),
+    // Only those in the app's UI (decision 0034); the builder checks again.
+    db.collection(COLLECTIONS.effectPresets).where('inUi', '==', true).get(),
   ]);
 
   return buildCatalog({
@@ -63,6 +66,7 @@ export async function loadCatalog(
     reviews: reviews.docs.map((doc) => withId<AnimationReviewDoc>(doc)),
     effectTracks: effectTracks.docs.map((doc) => withId<EffectTrackDoc>(doc)),
     contactPoints: contactPoints.docs.map((doc) => withId<ContactPointsDoc>(doc)),
+    effectPresets: effectPresets.docs.map((doc) => withId<EffectPresetDoc>(doc)),
     fileUrls,
     ...(options.format ? { format: options.format } : {}),
   });
@@ -86,9 +90,9 @@ export function catalogEtag(catalogVersion: number, format?: RuntimeFormat): str
  * changes; a new field in the contract (like `effects[].computed_by`,
  * `decisions/0031`) changes the document without one, and a client holding
  * the old ETag would get `304` and never see the field. Bump this whenever
- * the builder's output changes shape.
+ * the builder's output changes shape — 4: `effect_presets` (decision 0034).
  */
-export const CATALOG_SHAPE = 3;
+export const CATALOG_SHAPE = 4;
 
 /** One effect track as served, or `null` (decision 0027). */
 export async function loadEffectTrack(

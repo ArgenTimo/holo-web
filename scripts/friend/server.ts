@@ -21,6 +21,7 @@ import {
   type AnimationDoc,
   type AnimationReviewDoc,
   type ContactPointsDoc,
+  type EffectPresetDoc,
   type EffectTrackDoc,
   type FileSet,
   type ModelDoc,
@@ -48,6 +49,8 @@ interface Release {
   reviews: AnimationReviewDoc[];
   effectTracks: EffectTrackDoc[];
   contactPoints: ContactPointsDoc[];
+  /** In the app's UI only (decision 0034); absent in a release made before them. */
+  effectPresets?: EffectPresetDoc[];
   files: Set<string>;
   releasedAt: string;
 }
@@ -128,6 +131,7 @@ const api = createApi({
       reviews: r.reviews,
       effectTracks: r.effectTracks,
       contactPoints: r.contactPoints,
+      effectPresets: r.effectPresets ?? [],
       fileUrls: urls,
       ...(format ? { format } : {}),
     });

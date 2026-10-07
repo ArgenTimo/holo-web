@@ -80,7 +80,7 @@ describe.skipIf(!running)('firestore.rules', () => {
       await assertFails(setDoc(doc(anonymous(), collection, 'x'), { name: 'nope' }));
     });
 
-    it.each(['rigs', 'models', 'animations', 'conversionJobs'])('cannot read %s', async (collection) => {
+    it.each(['rigs', 'models', 'animations', 'conversionJobs', 'effectPresets'])('cannot read %s', async (collection) => {
       await assertFails(getDoc(doc(anonymous(), collection, 'x')));
     });
 
@@ -165,6 +165,21 @@ describe.skipIf(!running)('firestore.rules', () => {
 
     it('cannot write contact points', async () => {
       await assertFails(setDoc(doc(operator(), 'contactPoints', 'mdl_x'), { points: '{}' }));
+    });
+
+    // Decision 0034: the console and the studio list the presets.
+    it('can read effect presets', async () => {
+      await env.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), 'effectPresets', 'fxp_x'), { name: 'Сборка', inUi: true });
+      });
+
+      await assertSucceeds(getDoc(doc(operator(), 'effectPresets', 'fxp_x')));
+    });
+
+    // A preset in the UI is in the catalog: only the callables, which bump
+    // the catalog version with it and check the definition, write one.
+    it('cannot write effect presets', async () => {
+      await assertFails(setDoc(doc(operator(), 'effectPresets', 'fxp_x'), { name: 'Сборка', inUi: true }));
     });
 
     // The audit trail is the only record of what the phone was served when.

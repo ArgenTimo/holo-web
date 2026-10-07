@@ -60,6 +60,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Decision 0034: effect presets. The console and the studio read them;
+    // only the callables write, with the catalog counter in one transaction
+    // when a preset in the app's UI changes.
+    match /effectPresets/{presetId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
     // The audit trail is written server-side only.
     match /audit/{entryId} {
       allow read: if signedIn();

@@ -41,7 +41,10 @@ import {
   type RigDoc,
   type RuntimeFormat,
   type AnimationReviewDoc,
+  type CatalogEffectPreset,
+  type EffectPresetDoc,
   type TimestampLike,
+  checkEffectDefinition,
 } from '@holo/shared';
 
 import type { FileUrlStrategy } from './file-url-strategy';
@@ -58,6 +61,8 @@ export interface CatalogBuilderInput {
   effectTracks?: EffectTrackDoc[];
   /** The models' contact points (decision 0028). */
   contactPoints?: ContactPointsDoc[];
+  /** Effect presets; only those in the UI are served (decision 0034). */
+  effectPresets?: EffectPresetDoc[];
   fileUrls: FileUrlStrategy;
   /**
    * `?format=` (05 §5.2). When set, every entry carries only this format and
@@ -75,7 +80,7 @@ export interface CatalogBuilderInput {
  * the drop from being silent.
  */
 export interface SkippedEntry {
-  kind: EntityKind;
+  kind: EntityKind | 'effectPresets';
   id: string;
   reason: string;
 }
@@ -222,6 +227,13 @@ function byId(a: { id: string }, b: { id: string }): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/** UI order, then name, then id: the same list twice is the same bytes. */
+function byOrderThenName(a: CatalogEffectPreset, b: CatalogEffectPreset): number {
+  if (a.order !== b.order) return a.order - b.order;
+  if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+  return byId(a, b);
+}
+
 /**
  * Narrows an entry to one runtime format.
  *
@@ -350,6 +362,28 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
 
   const rigs = input.rigs.filter((rig) => referenced.has(rig.id)).map(buildRig);
 
+  // Effect presets the operator put in the AR UI, in its order (decision
+  // 0034). A stored definition that no longer passes the check is an
+  // invariant violation — only the callable writes them, and it checks.
+  const effectPresets: CatalogEffectPreset[] = [];
+  for (const doc of input.effectPresets ?? []) {
+    if (doc.inUi !== true) continue;
+    const definition = checkEffectDefinition(doc.definition);
+    if (!definition.ok) {
+      skipped.push({ kind: 'effectPresets', id: doc.id, reason: `definition: ${definition.error}` });
+      continue;
+    }
+    effectPresets.push({
+      id: doc.id,
+      name: doc.name,
+      icon: doc.icon,
+      version: doc.version,
+      order: doc.order ?? 0,
+      definition: definition.value,
+    });
+  }
+  effectPresets.sort(byOrderThenName);
+
   // Stable order so two builds of the same data are byte-identical, which is
   // what makes the contract tests meaningful.
   models.sort(byId);
@@ -372,6 +406,8 @@ export function buildCatalog(input: CatalogBuilderInput): CatalogBuildResult {
         customizable: effect.customizable,
         params: { ...effect.params },
       })),
+      // Always present, empty when none (00 rule 4).
+      effect_presets: effectPresets,
     },
     skipped,
   };

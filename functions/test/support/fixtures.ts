@@ -15,6 +15,7 @@ import {
   type RigDoc,
   type TimestampLike,
 } from '@holo/shared';
+import type { EffectPresetDefinition, EffectPresetDoc } from '@holo/shared';
 
 export const HUMANOID_BONES = ['Hips', 'Spine', 'Chest', 'Neck', 'Head'];
 
@@ -191,6 +192,45 @@ export function aPublishedAnimation(overrides: Partial<AnimationDoc> = {}): Anim
     updatedAt: T_CREATED,
     publishedAt: ts('2026-09-21T13:51:40Z'),
     currentUploadId: 'up_1',
+    ...overrides,
+  };
+}
+
+/** A definition of the studio's kind: layers, curves, colours (decision 0034). */
+export function anEffectDefinition(overrides: Partial<EffectPresetDefinition> = {}): EffectPresetDefinition {
+  return {
+    trigger: 'place',
+    duration_s: 2.5,
+    loop: false,
+    layers: [
+      {
+        type: 'materialize',
+        enabled: true,
+        speed: 1.2,
+        direction: 'up',
+        colors: ['#ff6a1a', '#ffd36b'],
+        alpha: { ramp: [0, 1], seconds: 1.5, delay_s: 0.2, loop: 'once', ease: 'out' },
+      },
+      { type: 'glow', strength: { pulse: [0.4, 1], hz: 2 }, flick: { flicker: [0, 1], hz: 12 } },
+    ],
+    ...overrides,
+  };
+}
+
+/** A stored preset, not in the UI unless said so. */
+export function anEffectPreset(overrides: Partial<EffectPresetDoc> = {}): EffectPresetDoc {
+  return {
+    id: 'fxp_01J8ZZZZZZZZZZZZZZZZZZZZZZ',
+    name: 'Сборка',
+    icon: 'sparkle',
+    version: 1,
+    inUi: false,
+    order: 0,
+    definition: anEffectDefinition(),
+    createdAt: T_PUBLISHED,
+    updatedAt: T_PUBLISHED,
+    createdBy: 'operator-uid',
+    updatedBy: 'operator-uid',
     ...overrides,
   };
 }

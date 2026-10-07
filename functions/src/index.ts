@@ -19,6 +19,12 @@ import { deleteEntity, saveEntity } from './callable/entities';
 import { adoptRig, saveRig } from './callable/rigs';
 import { reviewAnimation } from './callable/reviews';
 import { setModelEffect } from './callable/effects';
+import {
+  deleteEffectPreset,
+  listEffectPresets,
+  saveEffectPreset,
+  setEffectPresetsUi,
+} from './callable/effect-presets';
 import { FirestoreCatalogVersion } from './lib/catalog-version';
 import { onDraftObjectFinalized } from './triggers/on-draft-object-finalized';
 
@@ -42,6 +48,10 @@ export { reviewAnimation };
 
 // Decision 0027: an effect on or off for the app, with the catalog version.
 export { setModelEffect };
+
+// Decision 0034: effect presets from the effects studio; the ones in the AR UI
+// are in the catalog, with the catalog version.
+export { deleteEffectPreset, listEffectPresets, saveEffectPreset, setEffectPresetsUi };
 
 // Capabilities are a closed registry checked on write (03 §3.6), and deletion
 // is allowed only for something never published (03 §3.3).

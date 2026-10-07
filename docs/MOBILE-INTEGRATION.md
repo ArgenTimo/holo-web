@@ -142,7 +142,7 @@ files you cannot open.
 
 ### The ETag
 
-`/catalog` answers `ETag: "c4s3"` (opaque; `s2` is the catalog shape revision). With `?format=usdz` it answers `"c4s3.usdz"` —
+`/catalog` answers `ETag: "c4s4"` (opaque; `s4` is the catalog shape revision). With `?format=usdz` it answers `"c4s4.usdz"` —
 **the format is part of the validator**, because the two responses are different
 documents at the same `catalog_version`. Send back whichever one you received;
 do not construct it yourself.
@@ -671,3 +671,26 @@ skeleton, drawn as lines (Metal: `.line` fill mode; SceneKit
 barycentric shader on the surface), blended, without depth writes, pulled a
 hair towards the camera so it wins against its own faces. A dense mesh's
 edges merge into a fill: that is why the alpha tops out at 0.15.
+
+---
+
+## 14. Effect presets (decision 0034)
+
+The catalog's top-level `effect_presets` lists the effect presets the
+operator put in the app's AR UI, already in UI order: `{ id, name, icon,
+version, order, definition }`. A preset is drawn **entirely by the app** from
+`definition` — `trigger` (`always` | `place`), `duration_s` (0 — endless),
+`loop`, and 1..16 `layers`, each a `type` plus params: number, string, bool,
+up to four colour strings, or a curve (`{ramp:[a,b], seconds, delay_s?,
+loop?: once|loop|pingpong, ease?: linear|in|out|inout}`, `{pulse:[a,b], hz}`,
+`{flicker:[a,b], hz}`). Example: API-GUIDE §6.8.
+
+- **An app that does not draw presets may ignore the field.** It is always
+  present (`[]` when none).
+- **Skip a layer whose `type` you do not know**, and a param you do not know.
+  The service checks the structure only, never the types: new layer kinds
+  appear without a contract change.
+- `icon` is a key from the app's icon set; fall back to a default for one
+  you do not have.
+- Cache a parsed preset by `id` + `version`; `version` moves on every edit.
+

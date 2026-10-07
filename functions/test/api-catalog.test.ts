@@ -128,7 +128,7 @@ describe('GET /api/v1/catalog', () => {
   it('sets the ETag from the catalog version (05 §5.3)', async () => {
     const response = await request(app(17)).get('/api/v1/catalog');
 
-    expect(response.headers['etag']).toBe('"c17s3"');
+    expect(response.headers['etag']).toBe('"c17s4"');
     expect(response.headers['cache-control']).toBe('no-cache');
   });
 
@@ -136,7 +136,7 @@ describe('GET /api/v1/catalog', () => {
   it('answers 304 with an empty body on a matching If-None-Match', async () => {
     const response = await request(app(17))
       .get('/api/v1/catalog')
-      .set('If-None-Match', '"c17s3"');
+      .set('If-None-Match', '"c17s4"');
 
     expect(response.status).toBe(304);
     expect(response.text).toBeFalsy();
@@ -146,6 +146,14 @@ describe('GET /api/v1/catalog', () => {
   // catalog_version, but it must get the new document, not a 304.
   it('answers 200 to an ETag from before a catalog shape change', async () => {
     const response = await request(app(17)).get('/api/v1/catalog').set('If-None-Match', '"c17"');
+
+    expect(response.status).toBe(200);
+  });
+
+  // Decision 0034: `effect_presets` is new in shape 4; a client holding the
+  // shape-3 ETag of the same catalog_version must get it.
+  it('answers 200 to an ETag from before effect_presets', async () => {
+    const response = await request(app(17)).get('/api/v1/catalog').set('If-None-Match', '"c17s3"');
 
     expect(response.status).toBe(200);
   });
@@ -163,7 +171,7 @@ describe('GET /api/v1/catalog', () => {
       catalogEtag,
     });
 
-    await request(api).get('/api/v1/catalog').set('If-None-Match', '"c17s3"');
+    await request(api).get('/api/v1/catalog').set('If-None-Match', '"c17s4"');
     expect(builds).toBe(0);
 
     await request(api).get('/api/v1/catalog');
@@ -173,10 +181,10 @@ describe('GET /api/v1/catalog', () => {
   it('answers 200 when the version has moved on', async () => {
     const response = await request(app(18))
       .get('/api/v1/catalog')
-      .set('If-None-Match', '"c17s3"');
+      .set('If-None-Match', '"c17s4"');
 
     expect(response.status).toBe(200);
-    expect(response.headers['etag']).toBe('"c18s3"');
+    expect(response.headers['etag']).toBe('"c18s4"');
   });
 });
 
@@ -197,13 +205,13 @@ describe('GET /api/v1/catalog?format=', () => {
   it('puts the format in the ETag', async () => {
     const response = await request(app(17)).get('/api/v1/catalog?format=usdz');
 
-    expect(response.headers['etag']).toBe('"c17s3.usdz"');
+    expect(response.headers['etag']).toBe('"c17s4.usdz"');
   });
 
   it('does not answer 304 to the unfiltered ETag', async () => {
     const response = await request(app(17))
       .get('/api/v1/catalog?format=usdz')
-      .set('If-None-Match', '"c17s3"');
+      .set('If-None-Match', '"c17s4"');
 
     expect(response.status).toBe(200);
   });
@@ -211,7 +219,7 @@ describe('GET /api/v1/catalog?format=', () => {
   it('answers 304 to its own ETag', async () => {
     const response = await request(app(17))
       .get('/api/v1/catalog?format=usdz')
-      .set('If-None-Match', '"c17s3.usdz"');
+      .set('If-None-Match', '"c17s4.usdz"');
 
     expect(response.status).toBe(304);
   });

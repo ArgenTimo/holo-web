@@ -41,3 +41,4 @@ Anything that contradicts `docs/00-index.md` or changes the contract in
 | [0031](0031-effects-contract-with-the-app.md) | The effects contract with the app: `computed_by` / `customizable`, only verified animations, the ETag's shape revision | 2026-09-29 |
 | [0032](0032-duplicates-by-full-hash.md) | Duplicates by full hash: checked at upload, at the trigger, at clip extraction; `npm run dedup` merges what exists | 2026-10-02 |
 | [0033](0033-one-hologram-style-and-wireframe.md) | One hologram style (`holo_style`) for every effect; the bug glitch redone as that hologram failing; the holo wireframe | 2026-10-03 |
+| [0034](0034-effect-presets.md) | Effect presets from the effects studio stored here; those in the AR UI served as `effect_presets` (amends 0031) | 2026-10-07 |
