@@ -27,7 +27,7 @@ export function Login() {
   return (
     <main className="login">
       <form className="card" onSubmit={onSubmit}>
-        <h1>holo-web</h1>
+        <h1>publishing-studio</h1>
         <p className="muted">Панель оператора</p>
 
         <label htmlFor="email">Почта</label>

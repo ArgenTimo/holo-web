@@ -1170,3 +1170,6 @@ table.queue input, table.queue select { width: 100%; }
 .props-tab section { margin: 0; }
 .header .studio-switch { align-self: center; }
 .studio-panel a { color: var(--accent); }
+
+/* the platform's name before the studio's (holo-studio / <studio>) */
+.plat { font-weight: 400; opacity: .55; margin-right: 2px; font-size: .85em; }

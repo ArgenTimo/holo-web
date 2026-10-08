@@ -39,7 +39,7 @@ export function Header() {
   return (
     <header className="header">
       <NavLink to="/" className="brand">
-        holo-web
+        <small className="plat">holo-studio /</small> publishing-studio
       </NavLink>
       <StudioSwitch />
 
