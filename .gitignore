@@ -262,3 +262,6 @@ firebase-export-*/
 # The owner's asset packs for trying uploads: large, and not ours to publish.
 _data/
 .emulator-backups/
+
+# platform API (scripts/platform.sh): its state, uploads in transit, exports for holo-hub
+.platform-data/

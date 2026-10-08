@@ -12,7 +12,8 @@
     "functions",
     "web",
     "workers/converter",
-    "tools/seed"
+    "tools/seed",
+    "platform"
   ],
   "scripts": {
     "build:shared": "npm run build --workspace @holo/shared",
@@ -38,7 +39,9 @@
     "friend": "bash scripts/friend.sh",
     "friend:release": "node scripts/friend/release.mjs",
     "docs": "node scripts/render-docs.mjs",
-    "dedup": "node scripts/dedup.mjs"
+    "dedup": "node scripts/dedup.mjs",
+    "platform": "npm run build --workspace @holo/platform && npm run start --workspace @holo/platform",
+    "build:platform": "npm run build --workspace @holo/platform"
   },
   "devDependencies": {
     "typescript": "^5.9.3"
