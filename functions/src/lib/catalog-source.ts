@@ -46,7 +46,7 @@ export async function loadCatalog(
     db.collection(COLLECTIONS.models).where('status', '==', 'published').get(),
     db.collection(COLLECTIONS.animations).where('status', '==', 'published').get(),
     db.collection(COLLECTIONS.rigs).get(),
-    db.collection('animationReviews').where('verdict', '==', 'approved').get(),
+    db.collection(COLLECTIONS.animationReviews).where('verdict', '==', 'approved').get(),
     // Without the tracks themselves: the catalog only links to them.
     db
       .collection(COLLECTIONS.effectTracks)

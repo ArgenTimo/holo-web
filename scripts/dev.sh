@@ -44,9 +44,16 @@ VITE_PID=$!
 
 # The converter waits for Firestore, so it can start alongside the emulators
 # rather than after them: an unreachable queue is a retry, not a crash (11).
-info "Starting the converter worker..."
-npm run --prefix "$ROOT" start --workspace @holo/converter &
-CONVERTER_PID=$!
+# Under scripts/stand-up.sh the converter is its own supervised unit (holo-converter): starting another one here
+# (holo-share restarts this script) left two workers pulling Blender memory side by side.
+if systemctl --user is-active --quiet holo-converter 2>/dev/null; then
+  info "Converter: the supervised holo-converter unit is running — not starting a second one."
+  CONVERTER_PID=""
+else
+  info "Starting the converter worker..."
+  npm run --prefix "$ROOT" start --workspace @holo/converter &
+  CONVERTER_PID=$!
+fi
 
 start_snapshots
 

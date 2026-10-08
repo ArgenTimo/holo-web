@@ -21,6 +21,8 @@ Only **published** content is ever returned.
 | GET | `/effect-tracks/{model_id}/{animation_id}` | Where an effect goes for that animation on that model (decision 0027); linked from the catalog |
 | GET | `/animations?rig_id={id}&model_id={id}` | Published animations; optional rig filter; `model_id` — only those approved for that model (decision 0026) |
 | GET | `/rigs` | Rigs referenced by published content |
+| GET | `/contact-points/{model_id}` | The model's contact points for the live contact glitch (decision 0028), only those the catalog lists; `ETag` = their content hash |
+| GET | `/effects/{effect_id}/reference` | Worked examples of an effect's arithmetic for checking an app's implementation (`holo_glitch` only; decision 0028) |
 | GET | `/files/{kind}/{id}/v{version}/{filename}` | File bytes. `kind` ∈ `models`, `animations` |
 
 ## 5.2 Catalog response

@@ -100,6 +100,20 @@ Id: `fxp_` + ULID. A save of a preset with `inUi`, a delete of one, and a
 change of which presets are in the UI or of their order bump
 `meta/catalog.version` in the same transaction.
 
+### `animationReviews/{modelId}__{animationId}`
+
+The operator's verdict on one animation for one model (decision 0026): `modelId`, `animationId`, `verdict`
+(`approved` \| `rejected` \| `null` once withdrawn), the rigs when judged (`modelRigId`, `animationRigId`,
+`retargeted`), `reviewedAt`. Written by the `reviewAnimation` callable only; the catalog lists for a model only the
+animations approved for it. Type: `AnimationReviewDoc` (`shared/src/animation-review.ts`).
+
+### `effectTracks/{id}` and `contactPoints/{modelId}`
+
+Computed by the converter only (decisions 0027, 0028): where the glitch goes for a model × animation (`track`, JSON)
+and the model's contact points (`points`, JSON), each with the canonical GLB hashes it was computed from and an
+`algorithm` number. Served by `/effect-tracks/…` and `/contact-points/…` only while the catalog lists them. Types:
+`EffectTrackDoc`, `ContactPointsDoc` (`shared/src/effects.ts`).
+
 ### `meta/catalog`
 
 | Field | Type | Notes |

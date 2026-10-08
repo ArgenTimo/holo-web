@@ -27,7 +27,7 @@ export const reviewAnimation = onCall<ReviewRequest>({ timeoutSeconds: 30 }, asy
   const db = getFirestore();
   const modelRef = db.collection(COLLECTIONS.models).doc(modelId);
   const animationRef = db.collection(COLLECTIONS.animations).doc(animationId);
-  const reviewRef = db.collection('animationReviews').doc(reviewId(modelId, animationId));
+  const reviewRef = db.collection(COLLECTIONS.animationReviews).doc(reviewId(modelId, animationId));
   const metaRef = db.collection(COLLECTIONS.meta).doc('catalog');
   const now = Timestamp.now();
 

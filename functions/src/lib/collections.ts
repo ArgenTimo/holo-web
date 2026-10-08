@@ -18,6 +18,8 @@ export const COLLECTIONS = {
   contactPoints: 'contactPoints',
   /** Written by the effect-preset callables only (decision 0034). */
   effectPresets: 'effectPresets',
+  /** The operator's verdict on an animation for a model (decision 0026); written by reviewAnimation only. */
+  animationReviews: 'animationReviews',
 } as const;
 
 export function collectionFor(kind: EntityKind): string {
