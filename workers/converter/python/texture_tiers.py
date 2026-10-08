@@ -20,7 +20,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-Image.MAX_IMAGE_PIXELS = None
+# The GLB comes from an upload: decode only the formats a glTF may carry (PNG, JPEG, WebP) — Pillow would otherwise
+# guess any format, some of which call external programs — and check the size from the header BEFORE decoding,
+# so a tiny file claiming a huge image cannot exhaust memory (security review 2026-10-08).
+MAX_SIDE = 16384
+Image.MAX_IMAGE_PIXELS = MAX_SIDE * MAX_SIDE
+ALLOWED_FORMATS = ("PNG", "JPEG", "WEBP")
 JSON_CHUNK, BIN_CHUNK = 0x4E4F534A, 0x004E4942
 
 
@@ -29,6 +34,8 @@ def read_glb(path: Path) -> tuple[dict, bytes]:
     magic, version, _ = struct.unpack_from("<III", data, 0)
     if magic != 0x46546C67 or version != 2:
         raise ValueError("not a GLB v2")
+    if len(data) > 2 * 1024 ** 3:
+        raise ValueError("GLB larger than 2 GB")
     off, gltf, binary = 12, None, b""
     while off < len(data):
         length, kind = struct.unpack_from("<II", data, off)
@@ -130,8 +137,11 @@ def main() -> None:
             continue                                    # an external / data-URI image: left as it is
         v = gltf["bufferViews"][im["bufferView"]]
         start = v.get("byteOffset", 0)
-        decoded[i] = Image.open(io.BytesIO(binary[start: start + v["byteLength"]]))
-        decoded[i].load()
+        img = Image.open(io.BytesIO(binary[start: start + v["byteLength"]]), formats=ALLOWED_FORMATS)
+        if max(img.size) > MAX_SIDE:
+            raise ValueError(f"image {i} is {img.size[0]}x{img.size[1]} — larger than {MAX_SIDE} px")
+        img.load()
+        decoded[i] = img
     max_px = max((max(img.size) for img in decoded.values()), default=0)
     normals = normal_images(gltf)
     tiers = []
