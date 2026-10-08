@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AutoThumbs } from '../components/AutoThumbs';
 import { Link, useNavigate } from 'react-router-dom';
 
 import {
@@ -424,6 +425,8 @@ export function Library() {
         >
           ● В API
         </button>
+
+        {tab === 'models' && <AutoThumbs models={models} />}
 
         <details className="header-menu">
           <summary>Фильтры и выбор нескольких ▾</summary>

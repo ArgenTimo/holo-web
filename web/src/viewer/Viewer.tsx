@@ -81,6 +81,8 @@ const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
 // should come from memory, not the network, the second time.
 THREE.Cache.enabled = true;
 
+const AUTO_THUMB = new URLSearchParams(window.location.search).get('autothumb') === '1';
+
 export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effects, onEffectState, probe }: ViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -105,6 +107,8 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
   const [ownShowZones, setOwnShowZones] = useState(false);
 
   const [clips, setClips] = useState<LoadedClip[]>([]);
+  /** the model file currently shown, once fully loaded (the automatic thumbnail waits for it) */
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   // A clip's key, not its name: a model's own `Walk_InPlace` and the separate
   // animation being checked on it are both called that (2026-09-28), and by
   // name the check silently played the model's copy.
@@ -278,6 +282,7 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
           clipKey(loaded.find((c) => c.source === 'animation') ?? loaded[0]),
         );
         setProgress(null);
+        setLoadedUrl(modelUrl);
       })
       .catch((caught) => {
         if (cancelled) return;
@@ -511,6 +516,21 @@ export function Viewer({ modelUrl, animationUrl, onThumbnail, placeholder, effec
       setCapturing(false);
     }
   }, [onThumbnail]);
+
+  // Automatic thumbnail (`?autothumb=1`, opened by the platform API's headless browser — platform/, decision 0037):
+  // the same capture as the button, once the model is in; the result is left on window for the browser's driver.
+  const captureRef = useRef(capture);
+  captureRef.current = capture;
+  useEffect(() => {
+    // not on `capture`: the page passes a new onThumbnail on every render — the timer must survive those
+    if (!AUTO_THUMB || !onThumbnail || !modelUrl || loadedUrl !== modelUrl) return;
+    const w = window as unknown as { __autothumb?: string };
+    if (w.__autothumb) return;
+    w.__autothumb = 'capturing';
+    setTimeout(() => {
+      captureRef.current().then(() => { w.__autothumb = 'done'; }, (e: unknown) => { w.__autothumb = `error: ${String(e)}`; });
+    }, 1500);
+  }, [loadedUrl, modelUrl, onThumbnail]);
 
   const hasClips = clips.length > 0;
 
