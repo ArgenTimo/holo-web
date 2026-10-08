@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 
+import { StudioSwitch } from './components/StudioSwitch';
+
 import { useAuth } from './lib/auth';
 import { useCatalogVersion } from './lib/catalog-version';
 import { OUTPUT_FORMATS, PUBLIC_BASE_URL, publicBaseUrlIsUnreachable } from './lib/config';
@@ -39,6 +41,7 @@ export function Header() {
       <NavLink to="/" className="brand">
         holo-web
       </NavLink>
+      <StudioSwitch />
 
       {/* T6: the four actions are upload, view, check an animation on a model,
           publish. Upload is here; the other three are on a record's screen. */}

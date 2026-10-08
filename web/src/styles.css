@@ -169,9 +169,12 @@ select {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 12px;
 }
+/* long file names (no spaces) must not widen a card past its column — that scrolled the whole page sideways */
+.grid > * { min-width: 0; }
+.grid .card-title, .grid h3, .grid b { overflow-wrap: anywhere; }
 
 .card-item {
   display: flex;
@@ -1135,3 +1138,35 @@ table.queue input, table.queue select { width: 100%; }
 .style-colors { display: flex; gap: 16px; margin-bottom: 8px; }
 .style-color { display: flex; align-items: center; gap: 8px; }
 .style-color input { width: 44px; height: 28px; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: none; }
+
+/* --- the holo platform: studio switcher, effects-studio link, model tabs (2026-10-07) --------------- */
+.studio-switch { position: relative; }
+.studio-switch-btn { background: none; border: 1px solid transparent; color: var(--muted); padding: 4px 8px; }
+.studio-switch-btn:hover { color: var(--text); border-color: var(--border); background: none; }
+.studio-switch-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; min-width: 300px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; gap: 2px;
+}
+.studio-switch-menu button {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; text-align: left; margin: 0;
+  background: none; border: 0; padding: 7px 9px; border-radius: 6px; color: var(--text);
+}
+.studio-switch-menu button:hover:not(:disabled) { background: var(--bg); }
+.studio-switch-menu button:disabled { opacity: 0.55; }
+.studio-switch-menu .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.fx-link {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 12px;
+  border: 1px solid rgba(167, 123, 255, 0.45); border-radius: 8px; background: rgba(167, 123, 255, 0.07);
+}
+.fx-link p { margin: 4px 0 0; }
+.fx-link button { align-self: flex-start; }
+.studio-panel { width: 100%; }
+.studio { grid-template-columns: minmax(0, 1fr) 440px; }
+.studio-panel .tabs button { padding: 11px 6px; font-size: 0.92em; }
+.props-tab { display: flex; flex-direction: column; gap: 14px; font-size: 0.94em; }
+.props-tab .files { font-size: 0.86em; }
+.props-tab .files td, .props-tab .files th { padding: 4px 6px; }
+.props-tab section { margin: 0; }
+.header .studio-switch { align-self: center; }
+.studio-panel a { color: var(--accent); }

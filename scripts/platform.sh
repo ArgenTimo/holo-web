@@ -14,7 +14,7 @@ case "${1:-}" in
     systemd-run --user --unit="$UNIT" --description="holo-web: API для платформы (127.0.0.1:$PORT)" --working-directory="$ROOT/platform" \
       -E "PATH=$PATH" -E "PLATFORM_PORT=$PORT" -E "WEB_PORT=$WEB_PORT" -p Restart=on-failure -p RestartSec=5 -p MemoryMax=1G \
       -p StandardOutput=append:"$ROOT/.share/platform.log" -p StandardError=append:"$ROOT/.share/platform.log" \
-      "$(command -v node)" lib/index.js >/dev/null 2>&1
+      "$(command -v node)" lib/index.js --holo-platform >/dev/null 2>&1   # the flag: stand-up.sh finds the converter by «node lib/index.js»
     echo "API для платформы: http://127.0.0.1:$PORT (консоль http://127.0.0.1:$WEB_PORT)" ;;
   stop) systemctl --user stop "$UNIT" 2>/dev/null; echo "остановлен" ;;
   restart) "$0" stop >/dev/null; "$0" start ;;

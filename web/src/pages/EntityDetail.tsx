@@ -40,6 +40,7 @@ import { WireframePanel } from '../components/WireframePanel';
 import type { EffectState } from '../components/EffectReport';
 import type { ProbeOptions } from '../viewer/probe';
 import { ExtractClips } from '../components/ExtractClips';
+import { FxStudioLink } from '../components/FxStudioLink';
 import { StatusCard } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
 import { OUTPUT_FORMATS } from '../lib/config';
@@ -285,7 +286,7 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
   const glitch = editedGlitch ?? savedGlitch;
   const [effectState, setEffectState] = useState<EffectState>({ status: 'off', progress: 0, track: null });
   const [showZones, setShowZones] = useState(false);
-  const [panelTab, setPanelTab] = useState<'animations' | 'effects'>('animations');
+  const [panelTab, setPanelTab] = useState<'animations' | 'effects' | 'publish' | 'props'>('animations');
   // The object dragged through the model for the contact glitch (decision 0028).
   const [probe, setProbe] = useState<ProbeOptions | null>(null);
   // The rain (decision 0029): shown on demand; the signal stands in for the app's.
@@ -421,262 +422,9 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
     }
   }
 
-  return (
-    <main className="page">
-      <nav className="crumbs">
-        <Link to="/">Библиотека</Link>
-        <span>/</span>
-        <span>{isModel ? 'Модели' : 'Анимации'}</span>
-      </nav>
-
-      <div className="row wrap title-row">
-        <button
-          type="button"
-          className={entity.favorite ? 'card-favorite on inline' : 'card-favorite inline'}
-          title={entity.favorite ? 'Убрать из избранного' : 'В избранное'}
-          aria-pressed={entity.favorite === true}
-          onClick={() =>
-            void saveEntity({ kind, entityId: entity.id, favorite: !entity.favorite }).catch((caught) =>
-              toast.error(describeCallableError(caught)),
-            )
-          }
-        >
-          {entity.favorite ? '★' : '☆'}
-        </button>
-        <h2>{entity.name}</h2>
-        {entity.status === 'published' && <span className="card-api on">● в API</span>}
-        {entity.version > 0 && <span className="muted small">версия {entity.version}</span>}
-      </div>
-
-      <StatusCard status={status} onFix={onFix} />
-
-      <section id="viewer" className={isModel ? 'studio' : undefined}>
-        {!isModel && <h3>Проверить анимацию на модели</h3>}
-
-        {isStatic && (
-          <div className="row wrap viewer-host">
-            <button
-              type="button"
-              onClick={() => void onAutoRig()}
-              disabled={working !== null || (entity as ModelDoc).autoRig === true}
-            >
-              {working === 'autorig'
-                ? 'Запускаю…'
-                : (entity as ModelDoc).autoRig
-                  ? 'Базовый риг добавляется…'
-                  : 'Добавить базовый риг'}
-            </button>
-            <span className="muted small">
-              В модели нет скелета. Сервис подгонит под её силуэт скелет Mixamo (62 кости) и привяжет к нему
-              меш — после этого на ней играют анимации Mixamo и остальные через перенос. Риг автоматический:
-              для стоящей фигуры в T- или A-позе; проверьте на анимации.
-            </span>
-          </div>
-        )}
-
-        {rigNeedsFixing && (
-          <div className="row wrap viewer-host">
-            <button type="button" onClick={() => void onAdoptRig()} disabled={working !== null}>
-              {working === 'adopt' ? 'Определяю…' : 'Определить риг по скелету'}
-            </button>
-            <span className="muted small">
-              {entity.rigId
-                ? `Кости файла не подходят к риге «${rig?.name ?? entity.rigId}». `
-                : ''}
-              В файле уже есть скелет ({entity.metadata?.boneNames.length} костей): сервис найдёт риг с
-              теми же костями или создаст его из этого скелета.
-            </span>
-          </div>
-        )}
-
-        {kind === 'animations' && (
-          <div className="row wrap viewer-host">
-            <label htmlFor="host">Проиграть на модели</label>
-            <select id="host" value={hostModelId} onChange={(e) => {
-                setHostChosen(true);
-                setHostModelId(e.target.value);
-              }}>
-              <option value="">только файл анимации</option>
-              {sameRigModels.length > 0 && (
-                <optgroup label="Тот же риг — как в приложении">
-                  {sameRigModels.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {otherModels.length > 0 && (
-                <optgroup label="Другие скелеты — перенос, только предпросмотр">
-                  {otherModels.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.name} · {rigs.find((r) => r.id === model.rigId)?.name ?? 'без скелета'}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-            <span className="muted small">
-              Тот же риг: {sameRigModels.length}, другие скелеты: {otherModels.length}.
-            </span>
-            <label className="choice">
-              <input
-                type="checkbox"
-                checked={previewEffects.includes('holo_glitch')}
-                onChange={(e) => setPreviewEffects(e.target.checked ? ['holo_glitch'] : [])}
-                disabled={!hostUrl}
-              />
-              голо-глитч
-            </label>
-          </div>
-        )}
-
-        {isModel && <h3 className="studio-title">Посмотреть модель</h3>}
-        <div className={isModel ? 'studio-stage' : undefined}>
-        <ErrorBoundary label="Просмотр">
-          <Viewer
-            modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
-            {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
-            {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
-            effects={{
-              holoGlitch: previewEffects.includes('holo_glitch'),
-              settings: glitch,
-              showZones,
-              rain: rainShown,
-              shimmer: shimmerPreview ? shimmer : null,
-              style,
-              wireframe: wirePreview ? wire : null,
-            }}
-            {...(isModel ? { onEffectState: setEffectState, probe } : {})}
-            placeholder={
-              // «Ждём» only while something is actually coming (11 §11.5): a
-              // failed conversion leaves the record at `error`, not `pending`.
-              entity.validation.status === 'error'
-                ? 'Модель не получилась — причина ниже, в разделе «Проверка»'
-                : entity.draftFiles.source
-                  ? 'Ждём конвертацию — превью строится по каноническому GLB'
-                  : 'Файл не загружен'
-            }
-            {...(isModel && entity.currentUploadId
-              ? {
-                  onThumbnail: async (blob: Blob) => {
-                    await uploadThumbnail(kind, entity.id, entity.currentUploadId as string, blob);
-                    toast.success('Превью снято.');
-                  },
-                }
-              : {})}
-          />
-        </ErrorBoundary>
-        </div>
-
-        {isModel && (
-          <aside className="studio-panel">
-            <div className="tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={panelTab === 'animations'}
-                className={panelTab === 'animations' ? 'on' : ''}
-                onClick={() => setPanelTab('animations')}
-              >
-                Анимации <span className="count">{compatibleAnimations.length}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={panelTab === 'effects'}
-                className={panelTab === 'effects' ? 'on' : ''}
-                onClick={() => setPanelTab('effects')}
-              >
-                Эффекты
-                {effectState.status === 'computing' ? (
-                  <span className="count">{Math.round(effectState.progress * 100)}%</span>
-                ) : (entity as ModelDoc).enabledEffects?.includes('holo_glitch') ? (
-                  <span className="dot" title="Включён для приложения" />
-                ) : null}
-              </button>
-            </div>
-            <div className="studio-panel-body">
-              {panelTab === 'effects' && (
-                <StylePanel modelId={entity.id} settings={style} onSettings={setEditedStyle} />
-              )}
-              {panelTab === 'animations' ? (
-                <AnimationReviewList
-                  modelId={entity.id}
-                  modelRigId={entity.rigId}
-                  modelPublished={entity.status === 'published'}
-                  animations={compatibleAnimations}
-                  nativeIds={nativeAnimationIds}
-                  rigs={rigs}
-                  verdicts={verdicts}
-                  selectedId={guestAnimationId}
-                  onSelect={setGuestAnimationId}
-                />
-              ) : (
-                <EffectPanel
-                  modelId={entity.id}
-                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_glitch') ?? false}
-                  preview={previewEffects.includes('holo_glitch')}
-                  onPreview={(on) => setPreviewEffects(on ? ['holo_glitch'] : [])}
-                  settings={glitch}
-                  onSettings={setEditedGlitch}
-                  state={effectState}
-                  showZones={showZones}
-                  onShowZones={setShowZones}
-                  probe={probe}
-                  onProbe={setProbe}
-                />
-              )}
-              {panelTab === 'effects' && (
-                <ShimmerPanel
-                  modelId={entity.id}
-                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_shimmer') ?? false}
-                  preview={shimmerPreview}
-                  onPreview={setShimmerPreview}
-                  settings={shimmer}
-                  onSettings={setEditedShimmer}
-                />
-              )}
-              {panelTab === 'effects' && (
-                <RainPanel
-                  modelId={entity.id}
-                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_rain') ?? false}
-                  preview={rainPreview}
-                  onPreview={setRainPreview}
-                  settings={rain}
-                  onSettings={setEditedRain}
-                  signal={rainSignal}
-                  onSignal={setRainSignal}
-                />
-              )}
-              {panelTab === 'effects' && (
-                <WireframePanel
-                  modelId={entity.id}
-                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_wireframe') ?? false}
-                  preview={wirePreview}
-                  onPreview={setWirePreview}
-                  settings={wire}
-                  onSettings={setEditedWire}
-                />
-              )}
-            </div>
-          </aside>
-        )}
-      </section>
-
-      <PublishPanel kind={kind} entity={entity} />
-
-      {isModel && <EmbeddedAnimations model={entity as ModelDoc} animations={embeddedAnimations} />}
-
-      {isModel && entity.metadata && <ModelScale model={entity as ModelDoc} />}
-
-      <details
-        id="more"
-        className="more"
-        open={moreOpen}
-        onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}
-      >
-        <summary>Подробности и дополнительные действия</summary>
+  // properties, checks, files, actions, delete — the «Свойства» tab of a model, a <details> of an animation
+  const more = (
+    <>
 
         <div className="row wrap badges">
           <StatusBadge status={entity.status} />
@@ -853,7 +601,283 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
             </ConfirmDialog>
           </section>
         )}
+    </>
+  );
+
+  return (
+    <main className="page">
+      <nav className="crumbs">
+        <Link to="/">Библиотека</Link>
+        <span>/</span>
+        <span>{isModel ? 'Модели' : 'Анимации'}</span>
+      </nav>
+
+      <div className="row wrap title-row">
+        <button
+          type="button"
+          className={entity.favorite ? 'card-favorite on inline' : 'card-favorite inline'}
+          title={entity.favorite ? 'Убрать из избранного' : 'В избранное'}
+          aria-pressed={entity.favorite === true}
+          onClick={() =>
+            void saveEntity({ kind, entityId: entity.id, favorite: !entity.favorite }).catch((caught) =>
+              toast.error(describeCallableError(caught)),
+            )
+          }
+        >
+          {entity.favorite ? '★' : '☆'}
+        </button>
+        <h2>{entity.name}</h2>
+        {entity.status === 'published' && <span className="card-api on">● в API</span>}
+        {entity.version > 0 && <span className="muted small">версия {entity.version}</span>}
+      </div>
+
+      <StatusCard status={status} onFix={onFix} />
+
+      <section id="viewer" className={isModel ? 'studio' : undefined}>
+        {!isModel && <h3>Проверить анимацию на модели</h3>}
+
+        {isStatic && (
+          <div className="row wrap viewer-host">
+            <button
+              type="button"
+              onClick={() => void onAutoRig()}
+              disabled={working !== null || (entity as ModelDoc).autoRig === true}
+            >
+              {working === 'autorig'
+                ? 'Запускаю…'
+                : (entity as ModelDoc).autoRig
+                  ? 'Базовый риг добавляется…'
+                  : 'Добавить базовый риг'}
+            </button>
+            <span className="muted small">
+              В модели нет скелета. Сервис подгонит под её силуэт скелет Mixamo (62 кости) и привяжет к нему
+              меш — после этого на ней играют анимации Mixamo и остальные через перенос. Риг автоматический:
+              для стоящей фигуры в T- или A-позе; проверьте на анимации.
+            </span>
+          </div>
+        )}
+
+        {rigNeedsFixing && (
+          <div className="row wrap viewer-host">
+            <button type="button" onClick={() => void onAdoptRig()} disabled={working !== null}>
+              {working === 'adopt' ? 'Определяю…' : 'Определить риг по скелету'}
+            </button>
+            <span className="muted small">
+              {entity.rigId
+                ? `Кости файла не подходят к риге «${rig?.name ?? entity.rigId}». `
+                : ''}
+              В файле уже есть скелет ({entity.metadata?.boneNames.length} костей): сервис найдёт риг с
+              теми же костями или создаст его из этого скелета.
+            </span>
+          </div>
+        )}
+
+        {kind === 'animations' && (
+          <div className="row wrap viewer-host">
+            <label htmlFor="host">Проиграть на модели</label>
+            <select id="host" value={hostModelId} onChange={(e) => {
+                setHostChosen(true);
+                setHostModelId(e.target.value);
+              }}>
+              <option value="">только файл анимации</option>
+              {sameRigModels.length > 0 && (
+                <optgroup label="Тот же риг — как в приложении">
+                  {sameRigModels.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {otherModels.length > 0 && (
+                <optgroup label="Другие скелеты — перенос, только предпросмотр">
+                  {otherModels.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name} · {rigs.find((r) => r.id === model.rigId)?.name ?? 'без скелета'}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+            <span className="muted small">
+              Тот же риг: {sameRigModels.length}, другие скелеты: {otherModels.length}.
+            </span>
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={previewEffects.includes('holo_glitch')}
+                onChange={(e) => setPreviewEffects(e.target.checked ? ['holo_glitch'] : [])}
+                disabled={!hostUrl}
+              />
+              голо-глитч
+            </label>
+          </div>
+        )}
+
+        {isModel && <h3 className="studio-title">Посмотреть модель</h3>}
+        <div className={isModel ? 'studio-stage' : undefined}>
+        <ErrorBoundary label="Просмотр">
+          <Viewer
+            modelUrl={kind === 'animations' && hostUrl ? hostUrl : canonicalUrl}
+            {...(kind === 'animations' && hostUrl ? { animationUrl: canonicalUrl } : {})}
+            {...(kind === 'models' && guestUrl ? { animationUrl: guestUrl } : {})}
+            effects={{
+              holoGlitch: previewEffects.includes('holo_glitch'),
+              settings: glitch,
+              showZones,
+              rain: rainShown,
+              shimmer: shimmerPreview ? shimmer : null,
+              style,
+              wireframe: wirePreview ? wire : null,
+            }}
+            {...(isModel ? { onEffectState: setEffectState, probe } : {})}
+            placeholder={
+              // «Ждём» only while something is actually coming (11 §11.5): a
+              // failed conversion leaves the record at `error`, not `pending`.
+              entity.validation.status === 'error'
+                ? 'Модель не получилась — причина ниже, в разделе «Проверка»'
+                : entity.draftFiles.source
+                  ? 'Ждём конвертацию — превью строится по каноническому GLB'
+                  : 'Файл не загружен'
+            }
+            {...(isModel && entity.currentUploadId
+              ? {
+                  onThumbnail: async (blob: Blob) => {
+                    await uploadThumbnail(kind, entity.id, entity.currentUploadId as string, blob);
+                    toast.success('Превью снято.');
+                  },
+                }
+              : {})}
+          />
+        </ErrorBoundary>
+        </div>
+
+        {isModel && (
+          <aside className="studio-panel">
+            <div className="tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={panelTab === 'animations'}
+                className={panelTab === 'animations' ? 'on' : ''}
+                onClick={() => setPanelTab('animations')}
+              >
+                Анимации <span className="count">{compatibleAnimations.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={panelTab === 'effects'}
+                className={panelTab === 'effects' ? 'on' : ''}
+                onClick={() => setPanelTab('effects')}
+              >
+                Эффекты
+                {effectState.status === 'computing' ? (
+                  <span className="count">{Math.round(effectState.progress * 100)}%</span>
+                ) : (entity as ModelDoc).enabledEffects?.includes('holo_glitch') ? (
+                  <span className="dot" title="Включён для приложения" />
+                ) : null}
+              </button>
+              <button type="button" role="tab" aria-selected={panelTab === 'publish'} className={panelTab === 'publish' ? 'on' : ''}
+                      onClick={() => setPanelTab('publish')}>Публикация</button>
+              <button type="button" role="tab" aria-selected={panelTab === 'props'} className={panelTab === 'props' ? 'on' : ''}
+                      onClick={() => setPanelTab('props')}>Свойства</button>
+            </div>
+            <div className="studio-panel-body">
+              {panelTab === 'publish' && (
+                <>
+                  <PublishPanel kind={kind} entity={entity} />
+                  <EmbeddedAnimations model={entity as ModelDoc} animations={embeddedAnimations} />
+                </>
+              )}
+              {panelTab === 'props' && (
+                <div className="props-tab">
+                  {entity.metadata && <ModelScale model={entity as ModelDoc} />}
+                  {more}
+                </div>
+              )}
+              {panelTab === 'effects' && <FxStudioLink model={entity as ModelDoc} />}
+              {panelTab === 'effects' && (
+                <StylePanel modelId={entity.id} settings={style} onSettings={setEditedStyle} />
+              )}
+              {panelTab === 'animations' && (
+                <AnimationReviewList
+                  modelId={entity.id}
+                  modelRigId={entity.rigId}
+                  modelPublished={entity.status === 'published'}
+                  animations={compatibleAnimations}
+                  nativeIds={nativeAnimationIds}
+                  rigs={rigs}
+                  verdicts={verdicts}
+                  selectedId={guestAnimationId}
+                  onSelect={setGuestAnimationId}
+                />
+              )}
+              {panelTab === 'effects' && (
+                <EffectPanel
+                  modelId={entity.id}
+                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_glitch') ?? false}
+                  preview={previewEffects.includes('holo_glitch')}
+                  onPreview={(on) => setPreviewEffects(on ? ['holo_glitch'] : [])}
+                  settings={glitch}
+                  onSettings={setEditedGlitch}
+                  state={effectState}
+                  showZones={showZones}
+                  onShowZones={setShowZones}
+                  probe={probe}
+                  onProbe={setProbe}
+                />
+              )}
+              {panelTab === 'effects' && (
+                <ShimmerPanel
+                  modelId={entity.id}
+                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_shimmer') ?? false}
+                  preview={shimmerPreview}
+                  onPreview={setShimmerPreview}
+                  settings={shimmer}
+                  onSettings={setEditedShimmer}
+                />
+              )}
+              {panelTab === 'effects' && (
+                <RainPanel
+                  modelId={entity.id}
+                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_rain') ?? false}
+                  preview={rainPreview}
+                  onPreview={setRainPreview}
+                  settings={rain}
+                  onSettings={setEditedRain}
+                  signal={rainSignal}
+                  onSignal={setRainSignal}
+                />
+              )}
+              {panelTab === 'effects' && (
+                <WireframePanel
+                  modelId={entity.id}
+                  enabledForApp={(entity as ModelDoc).enabledEffects?.includes('holo_wireframe') ?? false}
+                  preview={wirePreview}
+                  onPreview={setWirePreview}
+                  settings={wire}
+                  onSettings={setEditedWire}
+                />
+              )}
+            </div>
+          </aside>
+        )}
+      </section>
+
+      {!isModel && <PublishPanel kind={kind} entity={entity} />}
+
+      {!isModel && (
+      <details
+        id="more"
+        className="more"
+        open={moreOpen}
+        onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}
+      >
+        <summary>Подробности и дополнительные действия</summary>
+        {more}
       </details>
+      )}
     </main>
   );
 }

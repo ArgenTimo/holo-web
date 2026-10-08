@@ -5,6 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ShortcutHelp } from './components/ShortcutHelp';
 import { Header } from './Header';
 import { useAuth } from './lib/auth';
+import { useFollowPlatform } from './lib/platform';
 import { useShortcuts, type Shortcut } from './lib/shortcuts';
 import { EntityDetail } from './pages/EntityDetail';
 import { Library } from './pages/Library';
@@ -30,6 +31,7 @@ const GLOBAL_SHORTCUTS: Omit<Shortcut, 'run'>[] = [
 
 function Shell() {
   const [helpOpen, setHelpOpen] = useState(false);
+  useFollowPlatform();
 
   const shortcuts = useMemo<Shortcut[]>(
     () => [{ key: '?', description: 'список клавиш', run: () => setHelpOpen(true) }],

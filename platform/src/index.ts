@@ -57,8 +57,9 @@ const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost):\d+$/;
 const hostOk = (h: IncomingHttpHeaders) => HOSTS.has(String(h.host ?? '').toLowerCase());
 /** a browser page of this computer (the hub, a studio) or a local program without an Origin */
 const originOk = (h: IncomingHttpHeaders) => !h.origin || LOCAL_ORIGIN.test(String(h.origin).toLowerCase());
-/** sockets: only programs (the hub's bridge) and this server's own pages */
-const wsOk = (h: IncomingHttpHeaders) => hostOk(h) && (!h.origin || [...HOSTS].some((x) => `http://${x}` === String(h.origin).toLowerCase()));
+/** sockets: programs (the hub's bridge), this server's own pages and the operator console (it follows the platform) */
+const WS_ORIGINS = new Set([...HOSTS].map((x) => `http://${x}`).concat([CONSOLE.toLowerCase(), CONSOLE.toLowerCase().replace('127.0.0.1', 'localhost')]));
+const wsOk = (h: IncomingHttpHeaders) => hostOk(h) && (!h.origin || WS_ORIGINS.has(String(h.origin).toLowerCase()));
 
 // ---------------------------------------------------------------- events
 const clients = new Set<WebSocket>();
