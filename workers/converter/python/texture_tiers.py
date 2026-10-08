@@ -26,16 +26,18 @@ from PIL import Image
 MAX_SIDE = 16384
 Image.MAX_IMAGE_PIXELS = MAX_SIDE * MAX_SIDE
 ALLOWED_FORMATS = ("PNG", "JPEG", "WEBP")
+MAX_TOTAL_PIXELS = 400_000_000      # all images of one GLB together (three 8192² maps = 201 M) — decoded at once
+MAX_GLB_BYTES = 2 * 1024 ** 3
 JSON_CHUNK, BIN_CHUNK = 0x4E4F534A, 0x004E4942
 
 
 def read_glb(path: Path) -> tuple[dict, bytes]:
+    if path.stat().st_size > MAX_GLB_BYTES:                 # before reading it into memory
+        raise ValueError("GLB larger than 2 GB")
     data = path.read_bytes()
     magic, version, _ = struct.unpack_from("<III", data, 0)
     if magic != 0x46546C67 or version != 2:
         raise ValueError("not a GLB v2")
-    if len(data) > 2 * 1024 ** 3:
-        raise ValueError("GLB larger than 2 GB")
     off, gltf, binary = 12, None, b""
     while off < len(data):
         length, kind = struct.unpack_from("<II", data, off)
@@ -132,6 +134,7 @@ def main() -> None:
     if len(gltf.get("buffers", [])) > 1 or any("uri" in b for b in gltf.get("buffers", [])):
         raise ValueError("only a self-contained GLB (one embedded buffer) is supported")
     decoded: dict[int, Image.Image] = {}
+    total = 0
     for i, im in enumerate(gltf.get("images", [])):
         if "bufferView" not in im:
             continue                                    # an external / data-URI image: left as it is
@@ -140,6 +143,9 @@ def main() -> None:
         img = Image.open(io.BytesIO(binary[start: start + v["byteLength"]]), formats=ALLOWED_FORMATS)
         if max(img.size) > MAX_SIDE:
             raise ValueError(f"image {i} is {img.size[0]}x{img.size[1]} — larger than {MAX_SIDE} px")
+        total += img.size[0] * img.size[1]
+        if total > MAX_TOTAL_PIXELS:                        # checked from the headers, before decoding this one
+            raise ValueError(f"images of this GLB exceed {MAX_TOTAL_PIXELS // 1_000_000} M pixels together")
         img.load()
         decoded[i] = img
     max_px = max((max(img.size) for img in decoded.values()), default=0)
