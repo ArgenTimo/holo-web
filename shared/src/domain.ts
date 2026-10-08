@@ -9,6 +9,7 @@
 import type { AnimationCategory, ModelKind, RuntimeFormat } from './catalog';
 import type { IssueSeverity, ValidationCode, ValidationStatus } from './validation';
 import type { JobProgress } from './job-progress';
+import type { QualityTier } from './quality';
 
 /**
  * The structural part of a Firestore `Timestamp` that both SDKs provide.
@@ -95,6 +96,13 @@ export interface FileSet {
   outputs: OutputFiles;
   /** PNG preview. Required to publish a model (04 §4.5). */
   thumbnail?: FileRef;
+  /**
+   * The canonical GLB with lighter textures, per quality tier (decision 0038). Only tiers smaller than the
+   * original are made. Models only.
+   */
+  tiers?: Partial<Record<QualityTier, FileRef>>;
+  /** The long side of the canonical GLB's largest texture, px (decision 0038); absent before tiers existed. */
+  textureMaxPx?: number;
 }
 
 export interface ModelMetadata {

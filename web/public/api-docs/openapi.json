@@ -985,6 +985,14 @@
           },
           "size_bytes": {
             "type": "number"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/QualityChoice",
+            "description": "GLB only (decision 0038): `original` — the canonical GLB, always first; `very_low` … `high` — the same model with its textures at most `texture_px` on the long side. A client that ignores this field gets the original, as before. `GET /catalog?quality=<tier>` leaves one GLB per model: the largest not above the tier."
+          },
+          "texture_px": {
+            "type": "number",
+            "description": "the long side of the file's largest texture, px (absent when unknown)"
           }
         },
         "required": [
@@ -1805,6 +1813,27 @@
         "$ref": "#/components/schemas/CatalogModel",
         "description": "`GET /api/v1/models/{id}` — a single published entry, unwrapped."
       },
+      "QualityChoice": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/QualityTier"
+          },
+          {
+            "type": "string",
+            "const": "original"
+          }
+        ],
+        "description": "`original` = the canonical GLB's own textures, whatever their size"
+      },
+      "QualityTier": {
+        "type": "string",
+        "enum": [
+          "very_low",
+          "low",
+          "medium",
+          "high"
+        ]
+      },
       "RigsResponse": {
         "type": "object",
         "properties": {
@@ -1827,8 +1856,7 @@
           "usdz",
           "fbx",
           "obj"
-        ],
-        "description": "Delivery formats a client may be handed (11 §11.4). `.blend` is deliberately absent. `obj` is a `.zip` — the `.obj`, its `.mtl` and the textures — and exists for models only: OBJ carries neither a skeleton nor an animation."
+        ]
       }
     }
   }

@@ -19,6 +19,8 @@ export const MANIFEST_VERSION = 1;
  * absent. `obj` is a `.zip` — the `.obj`, its `.mtl` and the textures — and
  * exists for models only: OBJ carries neither a skeleton nor an animation.
  */
+import { pickQuality, type QualityChoice, type QualityTier } from './quality';
+
 export type RuntimeFormat = 'glb' | 'usdz' | 'fbx' | 'obj';
 
 /** Only value in pre-MVP; the field exists so more kinds can be added (03 §3.1). */
@@ -44,6 +46,25 @@ export interface CatalogFile {
   url: string;
   content_hash: string;
   size_bytes: number;
+  /**
+   * GLB only (decision 0038): `original` — the canonical GLB, always first; `very_low` … `high` — the same model with
+   * its textures at most `texture_px` on the long side. A client that ignores this field gets the original, as before.
+   * `GET /catalog?quality=<tier>` leaves one GLB per model: the largest not above the tier.
+   */
+  quality?: QualityChoice;
+  /** the long side of the file's largest texture, px (absent when unknown) */
+  texture_px?: number;
+}
+
+/** A model entry narrowed to one GLB quality (decision 0038); other formats are left as they are. */
+export function onlyQuality<T extends { files: CatalogFile[] }>(entry: T, want: QualityChoice): T {
+  const glbs = entry.files.filter((file) => file.format === 'glb');
+  if (glbs.length <= 1) return entry;
+  const tiers = glbs.map((file) => file.quality).filter((q): q is QualityTier => !!q && q !== 'original');
+  const original = glbs.find((file) => !file.quality || file.quality === 'original');
+  const pick = pickQuality(tiers, original?.texture_px ?? null, want);
+  const keep = glbs.find((file) => (file.quality ?? 'original') === pick) ?? original ?? glbs[0]!;
+  return { ...entry, files: entry.files.filter((file) => file.format !== 'glb' || file === keep) };
 }
 
 /** A model's preview PNG. Same URL and hash rules as {@link CatalogFile}. */

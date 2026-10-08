@@ -16,12 +16,13 @@ import type {
   ModelDoc,
   ModelPublishedSnapshot,
 } from './domain';
+import type { QualityTier } from './quality';
 
 export interface FileCopy {
   from: string;
   to: string;
-  /** Which slot of the published `FileSet` this becomes. */
-  role: 'canonical' | 'thumbnail' | RuntimeFormat;
+  /** Which slot of the published `FileSet` this becomes (`tier:<name>` — a quality tier, decision 0038). */
+  role: 'canonical' | 'thumbnail' | RuntimeFormat | `tier:${QualityTier}`;
 }
 
 export interface PublishPlan {
@@ -66,6 +67,11 @@ function contentFingerprint(files: FileSet | null): string {
   for (const format of Object.keys(files.outputs).sort()) {
     const ref = files.outputs[format as RuntimeFormat];
     if (ref) parts.push(`${format}:${ref.contentHash}`);
+  }
+  // quality tiers (decision 0038): a model that gains them has new content to publish
+  for (const tier of Object.keys(files.tiers ?? {}).sort()) {
+    const ref = files.tiers?.[tier as QualityTier];
+    if (ref) parts.push(`tier:${tier}:${ref.contentHash}`);
   }
   return parts.join('|');
 }
@@ -147,6 +153,9 @@ export function planPublish(input: PlanInput): PublishPlan {
     }
     add(ref, format);
   }
+  for (const tier of Object.keys(input.draftFiles.tiers ?? {}).sort() as QualityTier[]) {
+    add(input.draftFiles.tiers?.[tier], `tier:${tier}`);
+  }
 
   const catalogChanged =
     input.status !== 'published' ||
@@ -185,6 +194,13 @@ export function publishedFileSetOf(
   }
 
   const published: FileSet = { outputs };
+  const tiers: NonNullable<FileSet['tiers']> = {};
+  for (const tier of Object.keys(draftFiles.tiers ?? {}) as QualityTier[]) {
+    const ref = refFor(`tier:${tier}`, draftFiles.tiers?.[tier]);
+    if (ref) tiers[tier] = ref;
+  }
+  if (Object.keys(tiers).length) published.tiers = tiers;
+  if (draftFiles.textureMaxPx) published.textureMaxPx = draftFiles.textureMaxPx;
   const canonical = refFor('canonical', draftFiles.canonical);
   if (canonical) published.canonical = canonical;
   const thumbnail = refFor('thumbnail', draftFiles.thumbnail);

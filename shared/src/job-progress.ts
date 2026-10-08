@@ -17,6 +17,7 @@ export type JobStageId =
   | 'upload'
   | `format:${string}`
   | 'inspect'
+  | 'tiers'
   | 'clips';
 
 /** What the converter writes onto `conversionJobs/{id}.progress`. */
@@ -54,6 +55,9 @@ export function jobStages(
   for (const format of job.targetFormats) {
     if (format === 'glb') continue;
     stages.push({ id: `format:${format}`, label: `Blender: формат ${format.toUpperCase()}`, weight: FORMAT_WEIGHT[format] ?? 10 });
+  }
+  if (job.mode !== 'extract_clip' && job.entityType === 'models') {
+    stages.push({ id: 'tiers', label: 'Уровни качества текстур', weight: 6 });
   }
   stages.push({ id: 'inspect', label: 'Проверяю и записываю', weight: 4 });
   if (job.mode === 'normalize' && job.entityType === 'models') {

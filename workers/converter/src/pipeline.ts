@@ -6,14 +6,17 @@
  * draft record — but only if this upload is still the current one (03 §3.4).
  */
 
+import { execFile } from 'node:child_process';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 
 import {
+  TIER_PX,
   outputFilename,
   recheckBones,
+  tierFilename,
   validateContent,
   type AnimationDoc,
   type ConversionJobDoc,
@@ -21,6 +24,7 @@ import {
   type FileRef,
   type JobStageId,
   type ModelDoc,
+  type QualityTier,
   type RigDoc,
   type RuntimeFormat,
   type Validation,
@@ -168,6 +172,47 @@ async function produceOutputs(
 }
 
 /**
+ * Quality tiers of a model (decision 0038): the canonical GLB with its textures downscaled — only the images change
+ * (python/texture_tiers.py). Tiers larger than the original are not made. A failure here does not fail the job: the
+ * model stays publishable in its original quality, and the reason is logged.
+ */
+async function produceTiers(
+  deps: PipelineDeps,
+  job: ConversionJobDoc,
+  canonicalLocal: string,
+  workDir: string,
+  now: Timestamp,
+): Promise<{ tiers: Partial<Record<QualityTier, FileRef>>; maxPx: number | null }> {
+  const wanted = deps.config.qualityTiers;
+  if (job.entityType !== 'models' || wanted.length === 0) return { tiers: {}, maxPx: null };
+  await enter(deps, 'tiers');
+  const outDir = join(workDir, 'tiers');
+  const res = await new Promise<{ ok: boolean; max_px?: number; tiers?: { px: number; path: string }[]; error?: string }>((done) => {
+    execFile(
+      deps.config.pythonBin,
+      [join(deps.config.pythonScriptsDir, 'texture_tiers.py'), canonicalLocal, outDir, ...wanted.map((t) => String(TIER_PX[t]))],
+      { timeout: deps.config.timeoutS * 1000, maxBuffer: 1 << 20 },
+      (error, stdout) => {
+        try { done(JSON.parse(String(stdout).trim().split('\n').pop() ?? '{}')); }
+        catch { done({ ok: false, error: error ? String(error.message) : 'no output' }); }
+      },
+    );
+  });
+  if (!res.ok) {
+    console.warn(`[converter] ${job.id}: уровни качества не сделаны — ${res.error}`);
+    return { tiers: {}, maxPx: null };
+  }
+  const tiers: Partial<Record<QualityTier, FileRef>> = {};
+  for (const tier of wanted) {
+    const made = res.tiers?.find((t) => t.px === TIER_PX[tier]);
+    if (!made) continue;
+    const uploaded = await uploadFile(made.path, draftPath(job, tierFilename(tier)), 'model/gltf-binary');
+    tiers[tier] = toFileRef(uploaded, now);
+  }
+  return { tiers, maxPx: res.max_px ?? null };
+}
+
+/**
  * Writes the result onto the draft — and only if this upload is still the one
  * the record points at (03 §3.4).
  */
@@ -253,6 +298,8 @@ async function finishWithCanonical(
       details: { blenderVersion, log: produced.run ? logOf(produced.run) : null },
     };
   }
+
+  const tiered = job.mode === 'extract_clip' ? { tiers: {}, maxPx: null } : await produceTiers(deps, job, canonicalLocal, workDir, now);
 
   await enter(deps, 'inspect');
   const bytes = await readStoredBytes(canonicalRef.path);
@@ -348,6 +395,9 @@ async function finishWithCanonical(
     {
       'draftFiles.canonical': canonicalRef,
       'draftFiles.outputs': produced.outputs,
+      ...(job.entityType === 'models'
+        ? { 'draftFiles.tiers': tiered.tiers, ...(tiered.maxPx ? { 'draftFiles.textureMaxPx': tiered.maxPx } : {}) }
+        : {}),
       metadata,
       validation: finalValidation,
       ...extra,

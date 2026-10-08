@@ -23,7 +23,7 @@ Pre-MVP. Runs locally on the Firebase Emulator Suite.
 Prerequisites (`docs/08-local-dev.md` §8.1): **Node 20**, **Firebase CLI**,
 **Java JDK 17+** (the Firestore and Storage emulators do not start without it),
 and **Blender 4.2+** — which is required, not optional: every upload is
-normalised through it.
+normalised through it. **python3 with Pillow and numpy** makes the texture quality tiers (decision 0038).
 
 ```bash
 npm install

@@ -30,6 +30,8 @@ import {
   type AnimationDoc,
   type Catalog,
   type CatalogAnimation,
+  QUALITY_TIERS,
+  TIER_PX,
   type CatalogFile,
   type CatalogImage,
   type CatalogModel,
@@ -121,6 +123,23 @@ function runtimeFiles(files: FileSet, fileUrls: FileUrlStrategy): CatalogFile[] 
       url: fileUrls.urlForPublishedFile(ref.path),
       content_hash: ref.contentHash,
       size_bytes: ref.sizeBytes,
+      // the canonical GLB is the «original» quality (decision 0038); only said when the model has tiers
+      ...(format === 'glb' && files.tiers && Object.keys(files.tiers).length
+        ? { quality: 'original' as const, ...(files.textureMaxPx ? { texture_px: files.textureMaxPx } : {}) }
+        : {}),
+    });
+  }
+  // quality tiers (decision 0038): lighter GLBs after the original, from the largest down
+  for (const tier of [...QUALITY_TIERS].reverse()) {
+    const ref = files.tiers?.[tier];
+    if (!ref) continue;
+    out.push({
+      format: 'glb',
+      url: fileUrls.urlForPublishedFile(ref.path),
+      content_hash: ref.contentHash,
+      size_bytes: ref.sizeBytes,
+      quality: tier,
+      texture_px: TIER_PX[tier],
     });
   }
   return out;

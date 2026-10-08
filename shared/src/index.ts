@@ -26,3 +26,4 @@ export * from './effect-reference';
 export * from './job-progress';
 export * from './dedup';
 export * from './effect-presets';
+export * from './quality';

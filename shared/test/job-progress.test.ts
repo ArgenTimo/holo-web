@@ -7,7 +7,7 @@ const modelFromZip = { mode: 'normalize', sourceFormat: 'zip', targetFormats: ['
 describe('jobStages', () => {
   it('lists a model upload from an archive in the order the converter runs it', () => {
     expect(jobStages(modelFromZip).map((s) => s.id)).toEqual([
-      'download', 'unpack', 'normalize', 'upload', 'format:usdz', 'format:fbx', 'inspect', 'clips',
+      'download', 'unpack', 'normalize', 'upload', 'format:usdz', 'format:fbx', 'tiers', 'inspect', 'clips',
     ]);
   });
 
@@ -15,8 +15,9 @@ describe('jobStages', () => {
     expect(jobStages({ ...modelFromZip, sourceFormat: 'fbx', entityType: 'animations' }).map((s) => s.id)).toEqual([
       'download', 'normalize', 'upload', 'format:usdz', 'format:fbx', 'inspect',
     ]);
+    // a model re-export makes its quality tiers again (decision 0038)
     expect(jobStages({ ...modelFromZip, mode: 'regenerate_outputs' }).map((s) => s.id)).toEqual([
-      'download', 'upload', 'format:usdz', 'format:fbx', 'inspect',
+      'download', 'upload', 'format:usdz', 'format:fbx', 'tiers', 'inspect',
     ]);
   });
 

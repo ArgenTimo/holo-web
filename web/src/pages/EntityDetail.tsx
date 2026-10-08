@@ -44,6 +44,7 @@ import { FxStudioLink } from '../components/FxStudioLink';
 import { StatusCard } from '../components/NextStep';
 import { PublishPanel } from '../components/PublishPanel';
 import { OUTPUT_FORMATS } from '../lib/config';
+import { QUALITY_TIERS, TIER_LABEL } from '@holo/shared';
 import { adoptRig, deleteEntity, regenerateOutputs, saveEntity } from '../lib/callables';
 import { describeCallableError } from '../lib/errors';
 import { useAnimations, useConversionJobs, useEntity, useModels, useRigs } from '../lib/entities';
@@ -498,6 +499,14 @@ export function EntityDetail({ kind }: { kind: EntityKind }) {
                         : 'отдаётся по API'
                       : 'не хватает для публикации'
                   }
+                />
+              ))}
+              {isModel && QUALITY_TIERS.filter((tier) => (entity as ModelDoc).draftFiles.tiers?.[tier]).reverse().map((tier) => (
+                <FileRow
+                  key={tier}
+                  label={`качество · ${TIER_LABEL[tier]}`}
+                  file={(entity as ModelDoc).draftFiles.tiers?.[tier]}
+                  note="тот же GLB с лёгкими текстурами — телефон выбирает ?quality= (решение 0038)"
                 />
               ))}
               {isModel && (

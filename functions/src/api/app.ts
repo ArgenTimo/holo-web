@@ -9,7 +9,11 @@
 import express, { type Express, type Router } from 'express';
 
 import {
+  QUALITY_TIERS,
   RUNTIME_FORMATS,
+  isQualityChoice,
+  onlyQuality,
+  type QualityChoice,
   glitchReference,
   isRuntimeFormat,
   type AnimationsResponse,
@@ -65,6 +69,15 @@ function buildV1Router(deps: ApiDependencies): Router {
     return raw;
   }
 
+  /** `?quality=` (decision 0038): one GLB per model — the largest not above the tier; absent = every GLB, original first */
+  function readQuality(raw: unknown): QualityChoice | undefined {
+    if (raw === undefined) return undefined;
+    if (!isQualityChoice(raw)) {
+      throw badRequest(`Unknown quality: ${String(raw)}. Expected one of original, ${QUALITY_TIERS.join(', ')}.`);
+    }
+    return raw;
+  }
+
   if (deps.loadCatalog) {
     const load = deps.loadCatalog;
     const etagOf = deps.catalogEtag ?? ((version: number) => `"c${version}"`);
@@ -73,8 +86,9 @@ function buildV1Router(deps: ApiDependencies): Router {
       '/catalog',
       asyncHandler(async (req, res) => {
         const format = readFormat(req.query['format']);
+        const quality = readQuality(req.query['quality']);
         const version = await deps.catalogVersion.currentVersion();
-        const etag = etagOf(version, format);
+        const etag = quality ? etagOf(version, format).replace(/"$/, `.q-${quality}"`) : etagOf(version, format);
 
         res.set('ETag', etag);
         res.set('Cache-Control', NO_CACHE);
@@ -100,7 +114,7 @@ function buildV1Router(deps: ApiDependencies): Router {
           console.error(`[catalog] skipped ${entry.kind}/${entry.id}: ${entry.reason}`);
         }
 
-        res.json(catalog);
+        res.json(quality ? { ...catalog, models: catalog.models.map((model) => onlyQuality(model, quality)) } : catalog);
       }),
     );
 
@@ -114,8 +128,9 @@ function buildV1Router(deps: ApiDependencies): Router {
         // A draft or unpublished entity is reported exactly like one that does
         // not exist (05 §5.4).
         if (!model) throw notFound('Model not found or not published');
+        const quality = readQuality(req.query['quality']);
 
-        res.set('Cache-Control', NO_CACHE).json(model);
+        res.set('Cache-Control', NO_CACHE).json(quality ? onlyQuality(model, quality) : model);
       }),
     );
 

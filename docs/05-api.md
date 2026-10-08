@@ -16,8 +16,8 @@ Only **published** content is ever returned.
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/health` | `{ "ok": true, "catalog_version": n }` |
-| GET | `/catalog` | Full catalog. Supports `If-None-Match` → `304` and `?format=` |
-| GET | `/models/{id}` | One published model entry |
+| GET | `/catalog` | Full catalog. Supports `If-None-Match` → `304`, `?format=` and `?quality=` (`very_low` · `low` · `medium` · `high` · `original` — one GLB per model, decision 0038) |
+| GET | `/models/{id}` | One published model entry; `?quality=` as for the catalog |
 | GET | `/effect-tracks/{model_id}/{animation_id}` | Where an effect goes for that animation on that model (decision 0027); linked from the catalog |
 | GET | `/animations?rig_id={id}&model_id={id}` | Published animations; optional rig filter; `model_id` — only those approved for that model (decision 0026) |
 | GET | `/rigs` | Rigs referenced by published content |

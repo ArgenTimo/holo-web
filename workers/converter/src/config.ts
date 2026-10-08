@@ -9,7 +9,9 @@ import {
   formatsForKind,
   resolveOutputFormats,
   sameOutputFormats,
+  QUALITY_TIERS,
   type EntityKind,
+  type QualityTier,
   type RuntimeFormat,
 } from '@holo/shared';
 
@@ -26,6 +28,19 @@ export interface ConverterConfig {
   leaseSeconds: number;
   /** 11 §11.5: at most one retry. */
   maxAttempts: number;
+  /** Quality tiers made for every model (decision 0038); `QUALITY_TIERS=` empty turns them off. */
+  qualityTiers: QualityTier[];
+  /** python3 with Pillow + numpy, for python/texture_tiers.py (decision 0038). */
+  pythonBin: string;
+  pythonScriptsDir: string;
+}
+
+function parseQualityTiers(raw: string | undefined): QualityTier[] {
+  if (raw === undefined) return [...QUALITY_TIERS];
+  const list = raw.split(',').map((x) => x.trim()).filter(Boolean);
+  const bad = list.filter((x) => !(QUALITY_TIERS as readonly string[]).includes(x));
+  if (bad.length) throw new Error(`QUALITY_TIERS: unknown ${bad.join(', ')} (allowed: ${QUALITY_TIERS.join(', ')})`);
+  return list as QualityTier[];
 }
 
 export function loadConverterConfig(env: NodeJS.ProcessEnv = process.env): ConverterConfig {
@@ -48,6 +63,9 @@ export function loadConverterConfig(env: NodeJS.ProcessEnv = process.env): Conve
     // own claim (11 §11.5).
     leaseSeconds: timeoutS * 2,
     maxAttempts: 2,
+    qualityTiers: parseQualityTiers(env['QUALITY_TIERS']),
+    pythonBin: env['PYTHON_BIN'] || 'python3',
+    pythonScriptsDir: resolve(__dirname, '../python'),
   };
 }
 
