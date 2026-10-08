@@ -1,5 +1,11 @@
 /**
  * Operator session (07 §7.1). One account, email and password.
+ *
+ * On this computer (the console opened at localhost / 127.0.0.1 — directly or in the holo platform's tab) there is
+ * no sign-in for now (the owner's request, 2026-10-08): the console signs in anonymously to the Auth emulator by
+ * itself. The rules are unchanged — they need a signed-in user, any user. Opened by a network address (another
+ * device on the LAN, where the emulators also listen) the email-and-password form stays: without it anyone on the
+ * network could edit the catalog.
  */
 
 import {
@@ -12,10 +18,14 @@ import {
 } from 'react';
 import {
   onAuthStateChanged,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
   type User,
 } from 'firebase/auth';
+
+/** the console is opened on this computer: no sign-in form */
+export const LOCAL_NO_SIGN_IN = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
 
 import { auth } from './firebase';
 
@@ -34,6 +44,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => onAuthStateChanged(auth, (next) => {
+    if (!next && LOCAL_NO_SIGN_IN) {
+      // nobody signed in on this computer: sign in by ourselves (stays «loading» until the emulator answers)
+      signInAnonymously(auth).catch((caught) => { console.error(caught); setLoading(false); });
+      return;
+    }
     setUser(next);
     setLoading(false);
   }), []);

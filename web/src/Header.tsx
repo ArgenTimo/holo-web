@@ -3,7 +3,7 @@ import { NavLink } from 'react-router-dom';
 
 import { StudioSwitch } from './components/StudioSwitch';
 
-import { useAuth } from './lib/auth';
+import { LOCAL_NO_SIGN_IN, useAuth } from './lib/auth';
 import { useCatalogVersion } from './lib/catalog-version';
 import { OUTPUT_FORMATS, PUBLIC_BASE_URL, publicBaseUrlIsUnreachable } from './lib/config';
 import { useConverterHealth } from './lib/converter-status';
@@ -98,12 +98,14 @@ export function Header() {
             Каталог, версия {catalogVersion ?? '—'} · форматы {OUTPUT_FORMATS.join(', ')}
           </div>
           <NavLink to="/rigs">Риги — скелеты и их кости</NavLink>
-          <div className="muted small">
-            {user?.email}{' '}
-            <button type="button" className="link" onClick={() => void signOutOperator()}>
-              Выйти
-            </button>
-          </div>
+          {!LOCAL_NO_SIGN_IN && (
+            <div className="muted small">
+              {user?.email}{' '}
+              <button type="button" className="link" onClick={() => void signOutOperator()}>
+                Выйти
+              </button>
+            </div>
+          )}
         </div>
       </details>
     </header>
