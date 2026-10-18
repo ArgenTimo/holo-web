@@ -10,7 +10,7 @@
  *             studio; a real holo-web would refuse the token);
  *   export  = the draft's canonical GLB (or the latest published one) copied to a local file for the platform;
  *   /ws     = Firestore snapshots → events (jobs, models).
- * The platform contract: holo-models-processor/holo-hub/docs/STUDIO_TEMPLATE.md.
+ * The platform contract: holo-hub/hub/docs/STUDIO_TEMPLATE.md.
  */
 
 import { spawn } from 'node:child_process';
